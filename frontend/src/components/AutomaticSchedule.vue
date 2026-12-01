@@ -32,7 +32,7 @@
           ><span><b>03</b> 采用所选日期方案</span>
         </div>
         <p class="method">
-          以人员档期已保存的现场组和视频人员为基础，不因该日手动派工而减少候选人员或改变方案。应用时替换所选日期尚未开始的排班；已开始整行和其他日期计划保留。现场先补足当月计量年度计划，再均衡季度片区覆盖，优先组合高德预计驾车时间短的站点；无有效坐标不自动派现场站点。
+          以人员档期已保存的现场组和视频人员为基础。现场按计量目标、季度覆盖和路网约束计算；遇到站间行程过远时，允许少排。应用时替换所选日期尚未开始的排班，保留已开始整行及其他日期计划。
         </p>
         <div class="quota-controls">
           <label
@@ -146,7 +146,7 @@
             </summary>
             <p class="basis-explanation">{{ basis.coverage.detail }}</p>
             <p>
-              本季度有任一现场检查记录即计覆盖，不依赖审核。忽略所选日期未开始的旧计划，保留未选日期的计划；先补齐低覆盖片区，再按驾车时间组合站点，不按直线距离。
+              本季度有任一现场检查记录即计覆盖，不依赖审核。普通现场参考名额倾向低覆盖片区；无法就近组合时，实际选站可偏离参考名额。
             </p>
             <div class="coverage-grid">
               <div
@@ -162,10 +162,15 @@
                   >已查 {{ region.checked }}/{{ region.total }}站 · 预留 {{ region.reserved }}站 ·
                   本次 {{ region.selected }}站</small
                 >
+                <small v-if="region.ordinary_target || region.ordinary_selected">
+                  普通现场：覆盖参考 {{ region.ordinary_target }} · 实际入选 {{ region.ordinary_selected }} 站
+                </small>
               </div>
             </div>
             <p v-if="!preview.regional_coverage?.length">暂无可供比较的现场片区覆盖数据。</p>
           </details>
+          <ScheduleDrivingAnalysis v-if="preview.driving?.analysis" :key="preview.day"
+            :driving="preview.driving" :method="preview.route_method" :stale="stale && !savedNotice" />
           <section class="scheme-summary" aria-label="智能排班方案概况">
             <h4 class="upcoming-title">智能排班方案 <small>仅预览，不自动修改排班表</small></h4>
             <div class="preview-summary">
@@ -216,7 +221,7 @@
                         }}<b v-if="station.metering_priority"> · 计量计划优先</b>
                       </p>
                       <small v-if="group.mode === 'offline'">{{ station.address }}</small>
-                      <span v-if="group.mode === 'offline' && drivingLeg(station, group)" class="driving-leg">
+                      <span v-if="group.mode === 'offline' && !hasProtectedRoute(group) && drivingLeg(station, group)" class="driving-leg">
                         从上一站驾车约 {{ drivingMinutes(drivingLeg(station, group).seconds) }} 分钟 ·
                         {{ drivingKilometers(drivingLeg(station, group).meters) }} 公里
                       </span>
@@ -225,7 +230,7 @@
                   <div v-if="group.mode === 'offline'" class="driving-summary">
                     <span><b>{{ drivingMinutes(group.driving_seconds) }}</b> 分钟 <small>站间预计行车</small></span>
                     <span><b>{{ drivingKilometers(group.driving_meters) }}</b> 公里 <small>驾车距离</small></span>
-                    <small>{{ group.stations.length < 2 ? '单站任务，无站间行程' : '按用时优化检查顺序' }}</small>
+                    <small>{{ hasProtectedRoute(group) ? '含已开始站点，完整路线见路网校验' : group.stations.length < 2 ? '单站任务，无站间行程' : '按用时优化检查顺序' }}</small>
                   </div>
                   <small
                     >本季度现场 {{ group.before.offline }} → {{ group.after.offline }} 组 · 视频
@@ -239,10 +244,6 @@
             当前没有可应用的新增组合。请核对所选日期已保存的人员分工、未检查站点及已开始任务；当前已确认派工可在独立窗口查看。
           </p>
           <p v-for="warning in preview.warnings" :key="warning" class="method">{{ warning }}</p>
-          <p v-if="preview.driving?.applicable" class="driving-source">
-            路网数据库 · 时间优先 · 采样于 {{ drivingDate(preview.driving.calculated_at) }}
-            <span>每周一09:30自动更新；站对只采一个方向，往返共用估算。此处只读数据库，不实时查询高德；不含办公室往返及检查时间。</span>
-          </p>
           <details v-if="preview.excluded.length" class="excluded">
             <summary>未参与自动派工的人员（{{ preview.excluded.length }}）</summary>
             <p v-for="person in preview.excluded" :key="person.name">
@@ -250,12 +251,15 @@
             </p>
           </details>
         </template>
-        <section v-if="preview?.groups.length" class="replace-confirmation">
+        <section v-if="batchReady || preview?.groups.length" class="replace-confirmation">
           <strong>应用将替换所选 {{ selectedDates.length }} 天尚未开始的排班</strong>
           <p>
             当前可替换 {{ preview.replacement?.stations || 0 }} 个站点任务，保留已开始的
             {{ preview.replacement?.protected || 0 }}
             个站点任务及其他日期计划。原派工、取消记录和新派工全程留痕，保存失败不会清空原计划。
+          </p>
+          <p v-if="batchFieldShortfall" class="batch-shortfall">
+            所选日期合计有 {{ batchFieldShortfall }} 个现场名额未填，不会为这些名额新增派工。
           </p>
           <label
             ><input
@@ -289,6 +293,7 @@ import { shanghaiToday } from '@/utils/staffScheduling'
 import { groupScheduleProposals } from '@/utils/scheduleProposals'
 import { scheduleBasis } from '@/utils/scheduleBasis'
 import PlanningDateSelection from '@/components/PlanningDateSelection.vue'
+import ScheduleDrivingAnalysis from '@/components/ScheduleDrivingAnalysis.vue'
 import { dateSelection, preferredPlanningDay } from '@/utils/datedPlans'
 const emit = defineEmits(['scheduled'])
 let permissions = {}
@@ -310,6 +315,10 @@ const dialog = ref(null),
   day = ref(shanghaiToday())
 const dateOptions = ref([]), selectedDates = ref([]), previews = ref({})
 const batchReady = computed(() => selectedDates.value.length > 0 && selectedDates.value.every(date => previews.value[date]?.groups.length))
+const batchFieldShortfall = computed(() => selectedDates.value.reduce((total, date) => {
+  const analysis = previews.value[date]?.driving?.analysis
+  return total + Math.max(0, (analysis?.field_slots || 0) - (analysis?.selected_stations || 0))
+}, 0))
 function showDay(date) { day.value = date; preview.value = previews.value[date] || null }
 function selectDates(values) {
   selectedDates.value = dateSelection(values, dateOptions.value)
@@ -322,9 +331,10 @@ const quotaSettings = ref(null)
 const proposalGroups = computed(() => groupScheduleProposals(preview.value?.groups))
 const drivingMinutes = (seconds) => Number.isFinite(seconds) ? Math.ceil(seconds / 60) : '—'
 const drivingKilometers = (meters) => Number.isFinite(meters) ? (meters / 1000).toFixed(1) : '—'
-const drivingDate = value => value ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) : '—'
 const drivingLeg = (station, group) => (group.driving_legs || []).find(leg => leg.destination_id === station.station_id)
 const basis = computed(() => scheduleBasis(preview.value))
+const hasProtectedRoute = group => group.driving_legs?.some(leg =>
+  [leg.origin_id, leg.destination_id].some(id => !group.stations.some(station => station.station_id === id)))
 const targetRegions = computed(() =>
   (preview.value?.metering_plan?.regions || []).filter((r) => r.target > 0),
 )
@@ -396,6 +406,7 @@ async function createPreview() {
   controller = new AbortController()
   loading.value = true
   error.value = ''
+  savedNotice.value = ''
   stale.value = true
   replaceConfirmed.value = false
   try {
@@ -496,8 +507,6 @@ onBeforeUnmount(() => {
 .driving-summary b { font-size: 20px; font-variant-numeric: tabular-nums; }
 .driving-summary small { display: block; font-size: 11px; color: #526f70; }
 .driving-leg { display: block; font-size: 12px; color: #246b69; padding-top: 7px; }
-.driving-source { padding: 12px; background: #edf4f9; border: 1px solid #bdd2e0; border-radius: 8px; color: #30546c; font-size: 12px; }
-.driving-source span { display: block; margin-top: 6px; line-height: 1.7; }
 .smart-flow {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -627,6 +636,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   font-weight: 700;
 }
+.batch-shortfall { font-weight:700; }
 .replace-confirmation input {
   width: 17px;
   height: 17px;

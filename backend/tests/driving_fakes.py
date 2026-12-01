@@ -22,7 +22,8 @@ class MemoryDrivingService:
         self.previews = {}
 
     def prepare(self, request):
-        points = {s['station_id']: s['point'] for s in request['stations']}
+        points = {s['station_id']: s['point'] for s in request['stations'] + [
+            anchor for group in request['anchors'] for anchor in group if anchor['point']]}
         class Matrix:
             from driving_errors import DrivingUnavailable as unavailable
             def incoming(self, destination, origins):
@@ -30,7 +31,8 @@ class MemoryDrivingService:
             def edge(self, a, b):
                 length = round(sum(abs(x-y) for x,y in zip(points[a], points[b])) * 100000)
                 return dict(seconds=length//10, meters=length)
-        return dict(request_key=request_key(request), trips=driving_groups(request, Matrix()),
+        trace = {}
+        return dict(request_key=request_key(request), trips=driving_groups(request, Matrix(), trace=trace), trace=trace,
                     calculated_at=datetime.now(timezone.utc).isoformat(), source='database', dataset_id=1,
                     cache_reused=True, api_requests=0, provider='amap')
 

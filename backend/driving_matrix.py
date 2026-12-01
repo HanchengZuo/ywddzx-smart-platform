@@ -75,12 +75,15 @@ class DrivingService:
                 cur.execute('''SELECT r.* FROM driving_matrix_state s JOIN driving_matrix_runs r
                     ON r.id=s.active_run_id WHERE s.id=1 AND r.status='published' ''')
                 run = cur.fetchone()
-                points = {s['station_id']: ','.join(f'{v:.6f}' for v in s['point']) for s in request['stations']}
+                anchors = [s for group in request['anchors'] for s in group if s['point']]
+                points = {s['station_id']: ','.join(f'{v:.6f}' for v in s['point']) for s in request['stations'] + anchors}
                 # Video-only previews need no road data, including initialization.
-                if not request['capacities'] or not points:
+                if not request['capacities'] or not request['stations']:
+                    trace = {}
+                    driving_groups(request, DatabaseMatrix({}, {}), trace=trace)
                     return dict(request_key=request_key(request), trips=[], dataset_id=run['id'] if run else None,
                                 calculated_at=run['finished_at'].isoformat() if run else None, api_requests=0,
-                                cache_reused=True, source='database', provider='amap')
+                                cache_reused=True, source='database', provider='amap', trace=trace)
                 if not run:
                     raise DrivingUnavailable('路网数据库正在初始化，完成后即可使用现场智能排班；请查看路网数据。')
                 saved = {s['station_id']: s['point'] for s in run['stations']}
@@ -93,9 +96,10 @@ class DrivingService:
                           dict(seconds=r['seconds'], meters=r['meters']) if r['reachable'] else None for r in cur.fetchall()}
         finally:
             conn.close()
-        trips = driving_groups(request, DatabaseMatrix(points, values))
+        trace = {}
+        trips = driving_groups(request, DatabaseMatrix(points, values), trace=trace)
         return dict(request_key=request_key(request), trips=trips, dataset_id=run['id'], source='database',
-                    provider='amap', calculated_at=run['finished_at'].isoformat(), api_requests=0, cache_reused=True)
+                    provider='amap', calculated_at=run['finished_at'].isoformat(), api_requests=0, cache_reused=True, trace=trace)
 
     def remember(self, token, actor, day, result):
         conn = self.connect()

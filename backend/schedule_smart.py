@@ -38,9 +38,12 @@ def replacement_summary(boards,day):
                 protected=sum(s['locked'] for g in tasks for s in g['stations']))
 
 
-def protected_daily_counts(boards,day):
-    return {(g['mode'],tuple(sorted(p['id'] for p in g['people']))):sum(s['locked'] for s in g['stations'])
-            for g in today_assignments(boards,day)}
+def protected_daily_stations(assignments):
+    result = {}
+    for group in assignments:
+        key = (group['mode'], tuple(sorted(p['id'] for p in group['people'])))
+        result.setdefault(key, {}).update((s['station_id'], s) for s in group['stations'] if s['locked'])
+    return result
 
 
 def apply_smart_plan(cur,actor,result,periods,day):

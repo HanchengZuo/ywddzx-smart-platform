@@ -54,6 +54,21 @@ class DrivingDispatchTests(unittest.TestCase):
             applied = self.apply(preview.json)
         self.assertEqual(applied.status_code, 200, applied.json)
 
+    def test_long_road_pairs_leave_slots_open_in_preview_and_confirmation(self):
+        self.cur.execute('UPDATE driving_matrix_pairs SET seconds=5200, meters=96300')
+        self.admin.commit()
+        response = self.preview()
+        self.assertEqual(response.status_code, 200, response.json)
+        preview = response.json
+        evidence = preview['driving']['analysis']
+        self.assertGreater(evidence['over_limit_pairs'], 0)
+        self.assertLess(evidence['selected_stations'], evidence['field_slots'])
+        self.assertTrue(all(len(team['route']) <= 1 for team in evidence['team_routes']))
+        self.assertTrue(any(team['remaining'] for team in evidence['team_routes']))
+        applied = self.apply(preview)
+        self.assertEqual(applied.status_code, 200, applied.json)
+        self.assertEqual(applied.json['driving']['analysis'], evidence)
+
     def test_permission_denial_and_route_failure_do_not_save_quotas_or_schedule(self):
         self.permissions.discard('edit_inspection_schedule')
         with patch.object(self.driving_service, 'prepare') as prepare:

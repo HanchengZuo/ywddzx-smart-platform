@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { groupScheduleProposals } from '../src/utils/scheduleProposals.js'
 
 const source = readFileSync(new URL('../src/components/AutomaticSchedule.vue', import.meta.url), 'utf8')
+const analysis = readFileSync(new URL('../src/components/ScheduleDrivingAnalysis.vue', import.meta.url), 'utf8')
 
 test('driving minutes/kilometres retain zero and missing values, and legs follow the returned direction', () => {
   const functions = source.slice(source.indexOf('const drivingMinutes'), source.indexOf('const basis'))
@@ -37,7 +38,17 @@ test('driving requests remain server-side, failures make an old preview non-appl
   assert.match(source, /stale\.value = true/)
   assert.match(source, /!batchReady \|\| stale \|\| !replaceConfirmed/)
   assert.match(source, /tokens: Object.fromEntries\(selectedDates.value.map/)
-  assert.match(source, /每周一09:30自动更新/)
-  assert.match(source, /站对只采一个方向/)
-  assert.match(source, /此处只读数据库/)
+  assert.match(analysis, /每周一09:30自动更新/)
+  assert.match(analysis, /站对只采一个方向/)
+  assert.match(analysis, /此处只读数据库/)
+})
+
+test('preview shows road evidence, coverage tradeoffs and unfilled teams without guessing client-side routes', () => {
+  assert.match(source, /:driving="preview.driving" :method="preview.route_method"/)
+  assert.match(source, /region.ordinary_target/)
+  assert.match(analysis, /analysis.eligible_pairs/)
+  assert.match(analysis, /analysis.over_limit_pairs/)
+  assert.match(analysis, /team.remaining/)
+  assert.match(analysis, /team.legs\[stop - 1\].seconds/)
+  assert.match(analysis, /已开始 · 保留/)
 })

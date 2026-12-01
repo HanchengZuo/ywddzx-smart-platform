@@ -74,6 +74,7 @@ test('batch preview sends all selected dates without saving station targets or m
     AbortController,
     loading: ref(false),
     error: ref(''),
+    savedNotice: ref(''),
     stale: ref(true),
     replaceConfirmed: ref(false),
     preview: ref(),

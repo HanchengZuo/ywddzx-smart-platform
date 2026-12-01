@@ -15,6 +15,53 @@ def request(stations=None, count=1, quota=2, required=(), coverage=None):
 
 
 class RouteTests(unittest.TestCase):
+    def test_distant_coverage_targets_do_not_force_far_pair_or_discard_close_cross_region_pair(self):
+        stations = [station(1, '甲'), station(2, '乙'), station(3, '丙')]
+        matrix = DatabaseMatrix({}, {(1, 2): dict(seconds=5200, meters=96300),
+                                     (1, 3): dict(seconds=450, meters=3800),
+                                     (2, 3): dict(seconds=5300, meters=97000)})
+        trace = {}
+        plan = driving_groups(request(stations, required=(1,)), matrix, trace=trace)
+        self.assertEqual(plan[0]['station_ids'], [1, 3])
+        self.assertEqual(trace['over_limit_pairs'], 2)
+        self.assertEqual(trace['eligible_pairs'], 1)
+
+    def test_metering_selects_viable_substitute_from_regional_quota_not_first_id(self):
+        stations = [station(i) for i in range(1, 4)]
+        matrix = DatabaseMatrix({}, {(1, 2): dict(seconds=3000, meters=42000),
+                                     (1, 3): dict(seconds=1400, meters=31000),
+                                     (2, 3): dict(seconds=480, meters=6200)})
+        data = driving_request(stations, 1, 2, [], [1, 2, 3], [2], metering_limits={'甲': 2})
+        self.assertEqual(driving_groups(data, matrix)[0]['metering_ids'], [2, 3])
+
+    def test_remote_or_unreachable_pairs_leave_slots_empty_and_keep_correct_team_index(self):
+        matrix = DatabaseMatrix({}, {(1, 2): None, (1, 3): dict(seconds=900, meters=35000),
+                                     (2, 3): dict(seconds=90, meters=2000)})
+        data = driving_request([station(2), station(3)], 2, 2, [], [], [1, 2], anchors=[[station(1)], []])
+        trace = {}
+        plan = driving_groups(data, matrix, trace=trace)
+        self.assertEqual([(g['team_index'], g['station_ids']) for g in plan], [(1, [2, 3])])
+        self.assertEqual(trace['teams'][0]['remaining'], 1)
+
+    def test_started_station_participates_without_becoming_new_dispatch(self):
+        matrix = DatabaseMatrix({}, {(1, 2): dict(seconds=4000, meters=70000),
+                                     (1, 3): dict(seconds=600, meters=6000),
+                                     (2, 3): dict(seconds=4100, meters=76000)})
+        data = driving_request([station(2), station(3)], 1, 2, [], [2], [1], anchors=[[station(1)]])
+        plan = driving_groups(data, matrix)
+        self.assertEqual(plan[0]['station_ids'], [3])
+        self.assertEqual(plan[0]['route_station_ids'], [1, 3])
+        self.assertEqual(plan[0]['metering_ids'], [])
+
+    def test_annual_only_station_cannot_fill_a_regular_slot_after_quota_is_used(self):
+        stations = [dict(station(i), ordinary=False) for i in (1, 2)]
+        data = driving_request(stations, 1, 2, [], [1, 2], [2], metering_limits={'甲': 1})
+        matrix = DatabaseMatrix({}, {(1, 2): dict(seconds=180, meters=1200)})
+        trace = {}
+        plan = driving_groups(data, matrix, trace=trace)
+        self.assertEqual(plan[0]['station_ids'], [1])
+        self.assertEqual(trace['teams'][0]['remaining'], 1)
+
     def test_shorter_time_wins_even_when_driving_distance_is_longer_and_stations_are_further_apart(self):
         stations=[station(1),station(2,longitude=121.11001),station(3)]
         matrix=DatabaseMatrix({}, {(1,2):dict(seconds=1800,meters=1000),

@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v13.8', date: '2026-12-01', title: '现场智能排班路网校验',
+    summary: '现场组优先组合近站，不再为凑足名额强行搭配远站。',
+    items: ['新增站与同组其他站预计驾车不超过30分钟且不超过30公里，已开始站点纳入距离校验。', '预览可查看计量目标、片区覆盖参考名额、路网批次、各组未填名额及逐段行程。'] },
   { version: 'v13.7.1', date: '2026-12-01', title: '待复核清单全屏对齐',
     summary: '待复核与巡检问题列表共用全屏控制及样式，统一缩放与表格滚动体验。',
     items: ['自动适配字段宽度，支持20%至100%缩放并保留本次访问的缩放选择。', '全屏下工具栏、分页保持可见，查看材料、提交复核及刷新保留全屏；退出恢复正常页面。'] },
