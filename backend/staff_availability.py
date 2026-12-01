@@ -7,7 +7,7 @@ from flask import g, jsonify, request
 from roles import SUPERVISOR_ROLES
 from staff_daily_teams import (team_days, team_members, without_member, validate_team_changes,
                               save_teams, group_assignments)
-from staff_dispatch_execution import execution_locks
+from staff_dispatch_execution import execution_locks, execution_locks_by_day
 from schedule_shelf_store import seed_daily_shelf
 from staff_schedule_history import dispatch_history, personal_records, cell_read_only_reason
 from staff_actuals import actuals_window, assert_actuals_window, merge_actual_modes
@@ -124,27 +124,35 @@ def planned_work(cur, start, end):
     return {key: sorted(modes) for key, modes in planned.items()}
 
 
-def today_summary(cur, day, *, window=None, actual=None, history=None):
+def today_summary(cur, day, people, *, window, saved=None, members=None, actual=None, history=None):
     """Today's person counts stay independent of the week being browsed."""
-    window = window or actuals_window(today())
-    people = available_people(cur,day,window=window)
+    key = day.isoformat()
+    if saved is None:
+        cur.execute('SELECT person_name,available FROM staff_availability WHERE day=%s', (day,))
+        saved = {(row['person_name'], key): row for row in cur.fetchall()}
+    if members is None:
+        members = team_members(team_days(cur, day, day+timedelta(days=1)))
+    planned = planned_work(cur, day, day+timedelta(days=1))
     ids = [uid for p in people for uid in p['history_ids']]
     if actual is None:
         actual = daily_modes(cur,ids,day,min(day+timedelta(days=1),window.as_of+timedelta(days=1)),include_ids=True,completed_only=True)
     if history is None:
         history = dispatch_history(cur,ids,day,day+timedelta(days=1),window.today,
-                                   defer_day=window.today if window.as_of<window.today else None)
+                                   defer_day=window.today if window.as_of<window.today else None, summary_only=True)
     counts = dict(free=0, busy=0, unknown=0, offline=0, online=0)
     for person in people:
-        records = [row for uid in person['history_ids'] for row in actual.get((uid, day.isoformat()), [])]
-        work = next((history[(uid,day.isoformat())]['summary'] for uid in person['history_ids'] if (uid,day.isoformat()) in history),{})
+        records = [row for uid in person['history_ids'] for row in actual.get((uid, key), [])]
+        work = next((history[(uid,key)]['summary'] for uid in person['history_ids'] if (uid,key) in history),{})
         records = merge_actual_modes(records,work)
-        modes = {row['mode'] for row in records} if records else set(person['planned_modes'])
+        assignment = members.get((person['id'], key))
+        modes = {row['mode'] for row in records} if records else set(planned.get((person['id'],key), []))
+        if not records and assignment:
+            modes.add(assignment['mode'])
         if modes:
             for mode in modes: counts[mode] += 1
         else:
-            key = 'free' if person['available'] is True else 'busy' if person['available'] is False else 'unknown'
-            counts[key] += 1
+            available = effective_availability(saved.get((person['display_name'],key), {}), day)
+            counts['free' if available is True else 'busy' if available is False else 'unknown'] += 1
     return counts
 
 
@@ -245,7 +253,8 @@ def staff_cell(day, saved, assigned, direct_actual, history, *, window=None, exe
     actual = merge_actual_modes(direct_actual if day<=window.as_of else [],work)
     groups = set(work.get('group_names', []))
     if assigned and assigned['mode'] == 'offline': groups.add(assigned['group_name'])
-    value = dict(available=effective_availability(saved,day),is_default=saved.get('is_default',day == today()),reason=saved.get('reason',''),
+    value = dict(available=saved.get('available', True if day == window.today else None),
+        is_default=saved.get('is_default',day == window.today),reason=saved.get('reason',''),
         history_status=saved.get('history_status'),daily_assignment=assigned,
         revision=saved.get('revision',0),updated_by_name=saved.get('updated_by_name',''),updated_at=saved.get('saved_at',''),
         planned_modes=sorted(set(work.get('modes',[])) | ({assigned['mode']} if assigned else set())),
@@ -255,7 +264,7 @@ def staff_cell(day, saved, assigned, direct_actual, history, *, window=None, exe
         has_actual=bool(actual))
     if execution_locked is not None and (assigned or work.get('has_dispatch')):
         value['execution_locked'] = execution_locked
-    value['read_only_reason'] = cell_read_only_reason(value,day,today())
+    value['read_only_reason'] = cell_read_only_reason(value,day,window.today)
     value['read_only'] = bool(value['read_only_reason'])
     return value
 
@@ -288,9 +297,10 @@ def staff_board(cur, week):
     window = actuals_window(today())
     ensure_today_availability(cur)
     start = week - timedelta(days=week.weekday()); end = start + timedelta(days=7)
-    days = working_days(cur, start, end)
-    cur.execute('SELECT COUNT(*) AS n FROM quality_work_calendar WHERE day>=%s AND day<%s', (start, end))
-    known = cur.fetchone()['n'] == 7
+    # Reuse the full calendar slice for both the display and the completeness check.
+    calendar = working_days(cur, start, end, include_nonworking=True)
+    known = len(calendar) == 7
+    days = [{k: v for k, v in d.items() if k != 'working'} for d in calendar if d['working']]
     people = roster_people(cur)
     cur.execute('''SELECT a.*,CASE WHEN a.is_default THEN '系统默认' ELSE
       COALESCE(NULLIF(TRIM(u.real_name),''),u.username,'未记录') END AS updated_by_name,
@@ -299,24 +309,25 @@ def staff_board(cur, week):
     saved = {(r['person_name'], r['day'].isoformat()): r for r in cur.fetchall()}
     history_ids = [uid for p in people for uid in p['history_ids']]
     history = dispatch_history(cur,history_ids,start,end,window.today,
-                               defer_day=window.today if window.as_of<window.today else None)
+                               defer_day=window.today if window.as_of<window.today else None, summary_only=True)
     teams = team_days(cur, start, end)
     members = team_members(teams)
     actual = daily_modes(cur,history_ids,start,min(end,window.as_of+timedelta(days=1)),include_ids=True,completed_only=True)
-    locks = {d['day']: execution_locks(cur, day_value(d['day'])) for d in days if day_value(d['day']) >= window.today}
+    dated = [(d['day'], day_value(d['day'])) for d in days]
+    locks = execution_locks_by_day(cur, [day for _, day in dated if day >= window.today])
+    locked_users = {day: locks[day]['field_members'] | locks[day]['video_members'] for day in locks}
     for p in people:
         p['cells'] = {}
-        for d in days:
-            v = saved.get((p['display_name'], d['day']), {})
-            assigned = next((members[(uid,d['day'])] for uid in p['history_ids'] if (uid,d['day']) in members),None)
-            work = next((history[(uid,d['day'])] for uid in p['history_ids'] if (uid,d['day']) in history),{})
-            p['cells'][d['day']] = staff_cell(day_value(d['day']),v,assigned,
-                [mode for uid in p['history_ids'] for mode in actual.get((uid,d['day']),[])],work,window=window,
-                execution_locked=bool(set(p['history_ids']) & (locks[d['day']]['field_members'] | locks[d['day']]['video_members']))
-                  if d['day'] in locks else None)
+        for key, day in dated:
+            v = saved.get((p['display_name'], key), {})
+            assigned = next((members[(uid,key)] for uid in p['history_ids'] if (uid,key) in members),None)
+            work = next((history[(uid,key)] for uid in p['history_ids'] if (uid,key) in history),{})
+            p['cells'][key] = staff_cell(day,v,assigned,
+                [mode for uid in p['history_ids'] for mode in actual.get((uid,key),[])],work,window=window,
+                execution_locked=not locked_users[day].isdisjoint(p['history_ids']) if day in locked_users else None)
     return dict(week=start.isoformat(), today=today().isoformat(), days=days, calendar_known=known, people=people,
-                today_summary=today_summary(cur,today(),window=window,
-                    **(dict(actual=actual,history=history) if start<=window.today<end else {})),**window.metadata(),
+                today_summary=today_summary(cur,window.today,people,window=window,
+                    **(dict(actual=actual,history=history,saved=saved,members=members) if start<=window.today<end else {})),**window.metadata(),
                 daily_teams=list(teams.values()))
 
 

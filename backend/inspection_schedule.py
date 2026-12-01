@@ -21,6 +21,7 @@ from annual_metering_plan import plan_state, register_metering_plan
 from schedule_row_state import linked_started_stations
 from schedule_video_exceptions import video_exceptions
 from schedule_completion import completed_record_sql
+from schedule_board_wire import WIRE_FORMAT, pack_schedule_board
 
 VIEW_PERMISSION = 'view_inspection_schedule'
 EDIT_PERMISSION = 'edit_inspection_schedule'
@@ -107,6 +108,7 @@ def record_cells(cur, station_ids, table_ids, start, end):
 
 
 def read_board(cur, chosen, start, end):
+    as_of = today()
     columns = table_columns(cur, chosen['mode'])
     stations = eligible_stations(cur, chosen)
     station_ids = [row['id'] for row in stations]
@@ -150,7 +152,7 @@ def read_board(cur, chosen, start, end):
                 revision=existing.get('revision', 0), updated_by_name=existing.get('updated_by_name', ''),
                 updated_at=existing.get('saved_at', ''),
                 scheduled_date=existing['scheduled_date'].isoformat() if existing.get('scheduled_date') else None,
-                overdue=bool(status=='assigned' and existing.get('scheduled_date') and existing['scheduled_date']<today()))
+                overdue=bool(status=='assigned' and existing.get('scheduled_date') and existing['scheduled_date']<as_of))
         locked=station['id'] in exceptions or station['id'] in linked_locks or any(
             c['record_count'] or c['unconfirmed_count'] for c in cells.values())
         for cell in cells.values():
@@ -166,11 +168,11 @@ def read_board(cur, chosen, start, end):
     eligible_keys = {(normalized_region(s['region']), str(s['station_name']).strip()) for s in stations}
     excluded = [dict(region=r,station_name=n) for r,n in fixed_roster(chosen['mode']) if (r,n) not in eligible_keys]
     evidence = dict(rows=[(r['station_id'],r['locked'],[(k,c['revision'],c['status'],c['pending_confirmation_count']) for k,c in r['cells'].items()]) for r in rows],
-                    shelf=[(s['id'],s['revision']) for s in shelf], quotas=dispatch_quotas['revision'], day=today().isoformat())
+                    shelf=[(s['id'],s['revision']) for s in shelf], quotas=dispatch_quotas['revision'], day=as_of.isoformat())
     token=hashlib.sha256(json.dumps(evidence).encode()).hexdigest()
     return dict(period=chosen, columns=columns, rows=rows, inspectors=inspectors, summary=summary,
                 shelf=shelf, dispatch_quotas=dispatch_quotas, board_token=token, roster_total=len(fixed_roster(chosen['mode'])), excluded_stations=excluded,
-                today=today().isoformat(), workdays=working_days(cur, start, end),
+                today=as_of.isoformat(), workdays=working_days(cur, start, end),
                 unmatched_people=[p['display_name'] for p in roster if not p['id']])
 
 
@@ -446,6 +448,8 @@ def register_inspection_schedule(app, *, connect, has_permission):
                 expire_shelf(cur)
                 result = read_board(cur, chosen, start, end)
                 conn.commit()
+                if data.get('wire') == WIRE_FORMAT:
+                    result = pack_schedule_board(result)
             response = jsonify(success=True, can_edit=can_edit, current_user_id=actor['id'], **result)
             response.headers['Cache-Control'] = 'private, no-store'
             return response

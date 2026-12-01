@@ -14,6 +14,10 @@
 
 参考：[Microsoft Authenticator添加其他帐户](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator)、[Fernet加密说明](https://cryptography.io/en/latest/fernet/)。
 
+## v14.0 档期与巡检排班加载提速
+
+巡检排班对新版页面启用无损的共享字段传输格式（`wire=shared-v1`），普通请求和写入响应保留原结构。将跨表的实绩锁定检查按站点和期间去重；人员档期复用周表数据，并一次读取所需日期的执行锁。前端用替换式快照，复用单元格展示结果。统计口径、编辑权限与冲突校验不变，无数据库迁移。
+
 ## v13.9 档期切换与站点定位核对
 
 人员档期固定两种显示模式的页头与工具栏布局。核对站点地址及高德加油站 POI 后，管理员可以用 `docker exec -i -w /app ywddzx-backend python driving_matrix_cli.py --coordinate-review < reviewed.json` 处理已审核的变更清单。清单为数组，每项包含 `station_id`、`station_name`、`poi_id`、`before`（原六位小数坐标字符串，无有效坐标时为 null）、`after`（高德 GCJ-02 经度,纬度）。收集期间继续使用旧定位与路网；未变坐标的站对复用原数据，受影响的站对补采，全部齐备后同事务更新坐标和有效批次。地址、巡检记录、派工和每周采集计划不变。

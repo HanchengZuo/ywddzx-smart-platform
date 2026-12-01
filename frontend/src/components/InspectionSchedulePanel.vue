@@ -283,7 +283,7 @@
                 ><input
                   v-if="multiSelect"
                   type="checkbox"
-                  :disabled="scheduleRowLocked(row)"
+                  :disabled="displayRows.get(row.station_id).locked"
                   :checked="rowSelected(row)"
                   :aria-label="'选择' + row.station_name + '全部可编辑项'"
                   @change="selectRow(row)"
@@ -291,15 +291,14 @@
               >
             </th>
             <td
-              v-for="column in board.columns"
+              v-for="{ column, cell, awaiting, preview, self, locked } in displayRows.get(row.station_id).cells"
               :key="column.key"
               :class="[
                 'matrix-cell',
-                row.cells[column.key].status,
-                { overdue: row.cells[column.key].overdue && !scheduleCellAwaitingConfirmation(row.cells[column.key]),
-                  'awaiting-confirmation': scheduleCellAwaitingConfirmation(row.cells[column.key]), 'row-locked': scheduleRowLocked(row) },
-                { 'is-self': !!scheduleSelfRole(row.cells[column.key], board.current_user_id) },
-                { 'filter-match': (cellColor || inspectorKeyword) && scheduleCellMatches(row.cells[column.key], cellColor, inspectorKeyword) },
+                cell.status,
+                { overdue: cell.overdue && !awaiting, 'awaiting-confirmation': awaiting, 'row-locked': locked },
+                { 'is-self': !!self },
+                { 'filter-match': (cellColor || inspectorKeyword) && scheduleCellMatches(cell, cellColor, inspectorKeyword) },
               ]"
               @dragover.prevent
               @drop.stop.prevent="dropOn(row, $event)"
@@ -309,8 +308,8 @@
                 class="cell-button"
                 :draggable="
                   canEdit &&
-                  !scheduleRowLocked(row) &&
-                  row.cells[column.key].status === 'assigned' &&
+                  !locked &&
+                  cell.status === 'assigned' &&
                   !loading &&
                   !shelfSaving
                 "
@@ -326,58 +325,58 @@
                   !online ||
                   !!error ||
                   blocked ||
-                  row.cells[column.key].status === 'unavailable' ||
-                  (multiSelect && !scheduleCellEditable(row.cells[column.key], canEdit))
+                  cell.status === 'unavailable' ||
+                  (multiSelect && !scheduleCellEditable(cell, canEdit))
                 "
-                :aria-label="`${row.station_name}，${column.label}，${scheduleCellAwaitingConfirmation(row.cells[column.key]) ? '已录问题待检查人确认' : scheduleStatusLabels[row.cells[column.key].status]}${inspectorPreview(row.cells[column.key]) ? '，' + inspectorPreview(row.cells[column.key]) : ''}`"
+                :aria-label="`${row.station_name}，${column.label}，${awaiting ? '已录问题待检查人确认' : scheduleStatusLabels[cell.status]}${preview ? '，' + preview : ''}`"
                 @click="multiSelect ? selectRow(row) : openCell(row, column)"
               >
                 <span class="mobile-column-label" aria-hidden="true">{{ column.label }}</span>
                 <span
-                  v-if="scheduleSelfRole(row.cells[column.key], board.current_user_id)"
+                  v-if="self"
                   class="self-badge"
-                  >{{ scheduleSelfRole(row.cells[column.key], board.current_user_id) }}</span
+                  >{{ self }}</span
                 >
                 <span class="cell-names">{{
-                  (fieldMode === 'offline' && row.cells[column.key].status === 'assigned'
-                    ? row.cells[column.key].plan_team?.name
+                  (fieldMode === 'offline' && cell.status === 'assigned'
+                    ? cell.plan_team?.name
                     : '') ||
-                  inspectorPreview(row.cells[column.key]) ||
-                  (row.cells[column.key].status === 'completed'
+                  preview ||
+                  (cell.status === 'completed'
                     ? '未记录检查人'
-                    : row.cells[column.key].status === 'unavailable'
-                      ? row.cells[column.key].unavailable_reason || '不可安排'
-                      : row.cells[column.key].unconfirmed_count
+                    : cell.status === 'unavailable'
+                      ? cell.unavailable_reason || '不可安排'
+                      : cell.unconfirmed_count
                         ? '已登记视频巡检'
-                        : canEdit && !scheduleRowLocked(row)
+                        : canEdit && !locked
                           ? '＋ 选择检查人'
                           : '尚未排班')
                 }}</span>
-                <small v-if="row.cells[column.key].status === 'completed'"
-                  >已检查 · {{ row.cells[column.key].last_inspection_date }}</small
+                <small v-if="cell.status === 'completed'"
+                  >已检查 · {{ cell.last_inspection_date }}</small
                 ><small
-                  v-else-if="row.cells[column.key].status === 'exception'"
+                  v-else-if="cell.status === 'exception'"
                   class="exception-reason"
-                  >视频异常免检 · {{ row.cells[column.key].video_exception?.reason }}</small
-                ><small v-else-if="scheduleCellAwaitingConfirmation(row.cells[column.key])"
+                  >视频异常免检 · {{ cell.video_exception?.reason }}</small
+                ><small v-else-if="awaiting"
                   >已录问题 · 待检查人确认</small
-                ><small v-else-if="row.cells[column.key].unconfirmed_count"
-                  >未录问题 · 空表待确认{{ row.cells[column.key].overdue ? ' · 逾期' : '' }}</small
-                ><small v-else-if="row.cells[column.key].status === 'assigned'"
-                  >{{ row.cells[column.key].scheduled_date || '待补计划日期'
-                  }}{{ row.cells[column.key].overdue ? ' · 逾期未录问题' : ''
-                  }}{{ scheduleRowLocked(row) ? ' · 整站已锁定' : canEdit ? ' · 调整' : '' }}</small
+                ><small v-else-if="cell.unconfirmed_count"
+                  >未录问题 · 空表待确认{{ cell.overdue ? ' · 逾期' : '' }}</small
+                ><small v-else-if="cell.status === 'assigned'"
+                  >{{ cell.scheduled_date || '待补计划日期'
+                  }}{{ cell.overdue ? ' · 逾期未录问题' : ''
+                  }}{{ locked ? ' · 整站已锁定' : canEdit ? ' · 调整' : '' }}</small
                 >
                 <small
                   v-if="
-                    row.cells[column.key].status === 'completed' &&
-                    row.cells[column.key].assignees.length
+                    cell.status === 'completed' &&
+                    cell.assignees.length
                   "
                   class="original-plan"
                 >
                   计划：{{
-                    row.cells[column.key].plan_team?.name ||
-                    row.cells[column.key].assignees.map((p) => p.display_name).join('、')
+                    cell.plan_team?.name ||
+                    cell.assignees.map((p) => p.display_name).join('、')
                   }}
                 </small>
               </button>
@@ -747,6 +746,7 @@ import {
   onDeactivated,
   onMounted,
   ref,
+  shallowRef,
   useId,
   watch,
 } from 'vue'
@@ -774,6 +774,7 @@ import {
   scheduleCellMatches,
   scheduleCellAwaitingConfirmation,
 } from '@/utils/inspectionSchedule'
+import { scheduleBoardWire, unpackScheduleBoard } from '@/utils/scheduleBoardWire'
 
 const props = defineProps({ mode: { type: String, required: true }, focusDay: { type: String, default: '' } })
 const fieldMode = props.mode === 'annual' ? 'offline' : props.mode
@@ -788,7 +789,7 @@ function coverageQuery(value) {
 }
 const draft = ref({ ...currentCoveragePeriod(), ...datePeriod(props.focusDay), mode: props.mode })
 const years = Array.from({ length: 101 }, (_, i) => 2100 - i)
-const board = ref(null),
+const board = shallowRef(null),
   loading = ref(false),
   saving = ref(false),
   blocked = ref(false)
@@ -829,7 +830,6 @@ let controller,
   active = false,
   lastSyncedAt = 0,
   serial = 0,
-  switchTimer,
   trigger
 const canEdit = computed(() =>
   Boolean(board.value?.can_edit && online.value && !error.value && !blocked.value),
@@ -839,6 +839,18 @@ const rows = computed(() =>
 )
 const regions = computed(() => [...new Set((board.value?.rows || []).map((row) => row.region))])
 const counts = computed(() => scheduleCounts(rows.value))
+const displayRows = computed(() => {
+  const data = board.value
+  return new Map((data?.rows || []).map(row => {
+    const locked = scheduleRowLocked(row)
+    const cells = data.columns.map(column => {
+      const cell = row.cells[column.key]
+      return { column, cell, locked, awaiting: scheduleCellAwaitingConfirmation(cell),
+        preview: inspectorPreview(cell), self: scheduleSelfRole(cell, data.current_user_id) }
+    })
+    return [row.station_id, { locked, cells }]
+  }))
+})
 const regionStarts = computed(
   () =>
     new Set(
@@ -1178,7 +1190,7 @@ async function loadBoard() {
   loading.value = true
   try {
     const response = await axios.get('/api/inspection-schedule', {
-      params: coverageQuery(draft.value),
+      params: { ...coverageQuery(draft.value), wire: scheduleBoardWire },
       signal: controller.signal,
       timeout: 15000,
     })
@@ -1187,7 +1199,11 @@ async function loadBoard() {
         !Array.isArray(response.data.columns) || !response.data.columns.length || !response.data.period) {
       throw Object.assign(new Error(response.data?.error || '排班数据不完整，请重试。'), { code: 'INVALID_SCHEDULE_RESPONSE' })
     }
-    board.value = response.data
+    try {
+      board.value = unpackScheduleBoard(response.data)
+    } catch (err) {
+      throw Object.assign(err, { code: 'INVALID_SCHEDULE_RESPONSE' })
+    }
     shelf.value = (response.data.shelf || []).filter(shelfHasCapacity)
     if (!shelf.value.some((item) => item.key === pickedShelf.value)) pickedShelf.value = null
     if (!board.value.can_edit) {
@@ -1404,10 +1420,7 @@ watch(
     error.value = ''
     notice.value = ''
     loading.value = true
-    clearTimeout(switchTimer)
-    switchTimer = setTimeout(() => {
-      loadBoard().catch(() => {})
-    }, 180)
+    loadBoard().catch(() => {})
   },
 )
 watch([keyword, region, state, cellColor, inspectorKeyword], () => {
@@ -1432,7 +1445,6 @@ onDeactivated(() => {
   controller?.abort()
   peopleSerial++
   peopleController?.abort()
-  clearTimeout(switchTimer)
   loading.value = false
   polling.pause()
   closeCell(true)
@@ -1443,7 +1455,6 @@ onBeforeUnmount(() => {
   controller?.abort()
   peopleSerial++
   peopleController?.abort()
-  clearTimeout(switchTimer)
   polling.dispose()
   dialog.value?.close()
   document.removeEventListener('visibilitychange', visibilityChanged)

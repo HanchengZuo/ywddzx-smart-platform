@@ -330,7 +330,7 @@
 
 <script setup>
 import axios from 'axios'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   offsetDay,
   shanghaiToday,
@@ -371,7 +371,7 @@ function warn(message) {
   warningSequence.value++
 }
 const week = ref(shanghaiToday()),
-  board = ref(null),
+  board = shallowRef(null),
   loading = ref(false),
   saving = ref(false)
 const error = ref(''),
@@ -433,8 +433,15 @@ const legendItems = [
 ]
 const stats = computed(() => staffTodaySummary(board.value))
 const weekCaption = computed(() => (board.value ? board.value.week + ' 起的一周' : '工作日档期'))
+const cellStates = computed(() => {
+  const data = board.value
+  return new Map((data?.people || []).map(person => [
+    person.display_name,
+    Object.fromEntries(data.days.map(day => [day.day, staffCellPresentation(person.cells[day.day], day.day, data.today)])),
+  ]))
+})
 function state(person, day) {
-  return staffCellPresentation(person.cells[day.day], day.day, board.value.today)
+  return cellStates.value.get(person.display_name)[day.day]
 }
 function compactCellTitle(person, day) {
   const current = state(person, day)

@@ -32,10 +32,11 @@ def lock_schedule(cur):
     cur.execute('SELECT pg_advisory_xact_lock(9801,1)')
 
 
-def working_days(cur, start, end):
+def working_days(cur, start, end, *, include_nonworking=False):
     cur.execute('SELECT day,working,source FROM quality_work_calendar WHERE day >= %s AND day < %s ORDER BY day', (start, end))
     return [dict(day=row['day'].isoformat(), weekday='星期' + '一二三四五六日'[row['day'].weekday()],
-                 source=row['source']) for row in cur.fetchall() if row['working']]
+                 source=row['source'], **({'working': row['working']} if include_nonworking else {}))
+            for row in cur.fetchall() if include_nonworking or row['working']]
 
 
 def require_workday(cur, day, *, allow_past=False):

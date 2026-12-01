@@ -13,6 +13,7 @@ import {
   scheduleCellColor,
   scheduleCellAwaitingConfirmation,
 } from '../src/utils/inspectionSchedule.js'
+import { unpackScheduleBoard } from '../src/utils/scheduleBoardWire.js'
 
 const people = [1, 2, 3].map((id) => ({ id, display_name: '人员' + id }))
 
@@ -287,6 +288,7 @@ function boardLoader(initialBoard = null) {
     updatedTime: { value: '' }, region: { value: '' }, regions: { value: [] },
     draft: { value: { mode: 'offline', year: 2026, quarter: 4 } },
     coverageQuery: value => value, shelfHasCapacity: () => true, closeCell: () => {},
+    scheduleBoardWire: 'shared-v1', unpackScheduleBoard,
     axios: { get: async (...args) => { requests.push(args); return { data: payload } } },
   })
   vm.runInContext(panelSource.slice(panelSource.indexOf('async function loadBoard()'), panelSource.indexOf('async function retryBoard()')), context)
@@ -297,10 +299,29 @@ test('initial board request is attempted despite an offline hint and a successfu
   const { context, requests, payload, load } = boardLoader()
   assert.equal(await load(), true)
   assert.equal(requests.length, 1)
+  assert.equal(requests[0][1].params.wire, 'shared-v1')
   assert.equal(context.board.value, payload)
   assert.equal(context.online.value, true)
   assert.equal(context.error.value, '')
   assert.equal(context.loading.value, false)
+})
+
+test('compact board restores inherited locks, empty fields and shared metadata without mutating the response', () => {
+  const original = {
+    columns: [{ key: 'site' }, { key: 'video' }],
+    rows: [{ locked: true, cells: [{ status: 'completed', assignees: 0, plan_team: 1, revision: 3 }, { applicable: false, row_locked: false }] }],
+    wire: { format: 'shared-v1', cell_defaults: { status: 'unassigned', assignees: [], applicable: true },
+      reference_fields: ['assignees', 'plan_team'], shared: [[{ id: 7 }], { name: '外勤组' }] },
+  }
+  const before = structuredClone(original)
+  const unpacked = unpackScheduleBoard(original)
+  assert.deepEqual(unpacked.rows[0].cells, {
+    site: { status: 'completed', assignees: [{ id: 7 }], applicable: true, row_locked: true, plan_team: { name: '外勤组' }, revision: 3 },
+    video: { status: 'unassigned', assignees: [], applicable: false, row_locked: false },
+  })
+  assert.deepEqual(original, before)
+  original.rows[0].cells[0].plan_team = 18
+  assert.throws(() => unpackScheduleBoard(original), /排班数据不完整/)
 })
 
 test('connection errors retain the last board, disable edits and can recover without a browser online event', async () => {

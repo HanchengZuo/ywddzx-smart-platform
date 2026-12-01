@@ -7,29 +7,36 @@ def linked_started_stations(cur, chosen, station_ids):
         return set()
     # Only the same saved team/day links the two field boards. Independent plans
     # must not inherit one another's locks, nor may linked plans evade a start.
-    cur.execute('''SELECT DISTINCT src.station_id
-      FROM inspection_schedule_cells src JOIN inspection_schedule_cells linked
-        ON linked.station_id=src.station_id AND linked.mode<>src.mode
-        AND linked.mode IN ('offline','annual') AND linked.scheduled_date=src.scheduled_date
-        AND linked.inspector_ids=src.inspector_ids
-      JOIN stations s ON s.id=src.station_id
-      JOIN inspections ins ON ins.station_id=linked.station_id
-      JOIN inspection_tables t ON t.id=ins.inspection_table_id
-      WHERE src.mode=%s AND src.year=%s AND src.period_number=%s
-        AND src.station_id=ANY(%s) AND jsonb_array_length(src.inspector_ids)>0
-        AND linked.year=EXTRACT(YEAR FROM linked.scheduled_date)::int
-        AND linked.period_number=CASE WHEN linked.mode='annual' THEN 1
-          ELSE EXTRACT(QUARTER FROM linked.scheduled_date)::int END
-        AND t.is_active=TRUE AND (SELECT COUNT(*) FROM inspection_tables definition
-          WHERE definition.table_name=t.table_name AND definition.checklist_mode=t.checklist_mode AND definition.is_active=TRUE)=1 AND (
-          (linked.mode='offline' AND t.checklist_mode='offline' AND t.table_name=ANY(%s)) OR
-          (linked.mode='annual' AND ((t.checklist_mode='offline' AND t.table_name=%s) OR
-            (t.checklist_mode='online' AND t.table_name=%s AND s.monitoring_status='未运行'))))
-        AND ins.inspection_date>=date_trunc(CASE WHEN linked.mode='annual' THEN 'year' ELSE 'quarter' END,linked.scheduled_date)
-        AND ins.inspection_date<date_trunc(CASE WHEN linked.mode='annual' THEN 'year' ELSE 'quarter' END,linked.scheduled_date)
-          +CASE WHEN linked.mode='annual' THEN INTERVAL '1 year' ELSE INTERVAL '3 months' END''',
-      (chosen['mode'],chosen['year'],1 if chosen['mode']=='annual' else chosen['quarter'],station_ids,
-       [c[2] for c in COLUMNS['offline']],COLUMNS['annual'][0][2],COLUMNS['annual'][1][2]))
+    linked_mode = 'offline' if chosen['mode'] == 'annual' else 'annual'
+    table_names = [c[2] for c in COLUMNS[linked_mode]]
+    # Check each linked station/period once, not once per pair of checklist cells.
+    cur.execute('''WITH sources AS MATERIALIZED (
+        SELECT DISTINCT station_id,scheduled_date,inspector_ids
+        FROM inspection_schedule_cells
+        WHERE mode=%s AND year=%s AND period_number=%s AND station_id=ANY(%s)
+          AND scheduled_date IS NOT NULL AND jsonb_array_length(inspector_ids)>0
+      ), linked_periods AS MATERIALIZED (
+        SELECT DISTINCT linked.station_id,
+          date_trunc(CASE WHEN linked.mode='annual' THEN 'year' ELSE 'quarter' END,linked.scheduled_date::timestamp)::date AS start_day
+        FROM sources src JOIN inspection_schedule_cells linked
+          ON linked.station_id=src.station_id AND linked.scheduled_date=src.scheduled_date
+          AND linked.inspector_ids=src.inspector_ids AND linked.mode=%s
+        WHERE linked.year=EXTRACT(YEAR FROM linked.scheduled_date)::int
+          AND linked.period_number=CASE WHEN linked.mode='annual' THEN 1 ELSE EXTRACT(QUARTER FROM linked.scheduled_date)::int END
+      ), definitions AS (
+        SELECT MIN(id) AS id,checklist_mode FROM inspection_tables
+        WHERE is_active=TRUE AND table_name=ANY(%s)
+          AND checklist_mode=CASE WHEN table_name=%s THEN 'online' ELSE 'offline' END
+        GROUP BY table_name,checklist_mode HAVING COUNT(*)=1
+      )
+      SELECT DISTINCT lp.station_id FROM linked_periods lp JOIN stations s ON s.id=lp.station_id
+      WHERE EXISTS (
+        SELECT 1 FROM inspections ins JOIN definitions t ON t.id=ins.inspection_table_id
+        WHERE ins.station_id=lp.station_id
+          AND ins.inspection_date>=lp.start_day AND ins.inspection_date<lp.start_day+%s::interval
+          AND (t.checklist_mode='offline' OR s.monitoring_status='未运行')
+      )''', (chosen['mode'], chosen['year'], 1 if chosen['mode']=='annual' else chosen['quarter'], station_ids,
+              linked_mode, table_names, COLUMNS['annual'][1][2], '1 year' if linked_mode=='annual' else '3 months'))
     return {r['station_id'] for r in cur.fetchall()}
 
 

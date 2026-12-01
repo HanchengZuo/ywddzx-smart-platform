@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.0', date: '2026-12-01', title: '档期与巡检排班加载提速',
+    summary: '减少重复查询、排班数据传输和单元格渲染计算，保留实时业务校验。',
+    items: ['排班列表共享人员与分组信息，切换周期无需额外等待。', '周档期复用日历、人员及实绩数据，合并派工锁定查询。'] },
   { version: 'v13.9', date: '2026-12-01', title: '档期切换与站点坐标核对',
     summary: '稳定人员档期模式切换位置，支持核准站点坐标与补采路网一并发布。',
     items: ['极简和全量模式沿用同一个页头与操作栏，保留账号的显示偏好。', '坐标核对补采只更新受影响站对，发布前校验原坐标；失败保留原定位与上一批路网。'] },

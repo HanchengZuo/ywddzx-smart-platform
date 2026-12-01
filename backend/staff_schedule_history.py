@@ -34,16 +34,29 @@ def summarize_tasks(tasks):
                 actual_modes=[dict(mode=mode,count=len(record_ids[mode]) or count) for mode,count in sorted(modes.items())])
 
 
-def dispatch_history(cur, user_ids, start, end, as_of, *, details=False, defer_day=None):
+def dispatch_history(cur, user_ids, start, end, as_of, *, details=False, defer_day=None, summary_only=False):
     if not user_ids:
         return {}
     proof = """jsonb_agg(jsonb_build_object('id',m.id,'day',m.inspection_date::text,
       'inspector_name',COALESCE(NULLIF(TRIM(u.real_name),''),u.username,'未记录检查人'))
       ORDER BY m.inspection_date,m.id)""" if details else "'[]'::jsonb"
+    selected = """SELECT task.id,task.user_id,task.mode,task.station_id,task.station_name,task.table_id,task.column_key,
+      task.scheduled_date,task.status,task.year,task.period_number,
+      CASE WHEN task.plan_team->>'name' IS NOT NULL THEN jsonb_build_object('name',task.plan_team->>'name') END AS plan_team
+      FROM inspection_schedule_tasks task""" if summary_only else """SELECT task.*,
+        COALESCE(ev.actor_name,NULLIF(TRIM(actor.real_name),''),actor.username,'未记录') AS assigned_by_name
+        FROM inspection_schedule_tasks task LEFT JOIN inspection_schedule_events ev ON ev.id=task.dispatch_event_id
+        LEFT JOIN users actor ON actor.id=task.created_by"""
+    display_fields = '' if summary_only else """
+      task.table_name,task.team_ids,task.dispatch_event_id,task.assigned_by_name,
+      waiver.reason AS exception_reason,waiver.reporter_name AS exception_reporter,
+      to_char(task.created_at,'YYYY-MM-DD HH24:MI:SS') AS assigned_at,
+      to_char(task.cancelled_at,'YYYY-MM-DD HH24:MI:SS') AS cancelled_at,
+      CASE WHEN task.status='cancelled' THEN NULL ELSE c.last_inspection_date END AS last_inspection_date,
+      CASE WHEN task.status='cancelled' THEN '[]'::jsonb ELSE COALESCE(c.records,'[]'::jsonb) END AS records,"""
+    user_join = 'LEFT JOIN users u ON u.id=m.inspector_id' if details else ''
     cur.execute(f'''WITH selected AS MATERIALIZED (
-      SELECT task.*,COALESCE(ev.actor_name,NULLIF(TRIM(actor.real_name),''),actor.username,'未记录') AS assigned_by_name
-      FROM inspection_schedule_tasks task LEFT JOIN inspection_schedule_events ev ON ev.id=task.dispatch_event_id
-      LEFT JOIN users actor ON actor.id=task.created_by
+      {selected}
       WHERE task.user_id=ANY(%s) AND task.scheduled_date>=%s AND task.scheduled_date<%s
     ), keys AS MATERIALIZED (
       SELECT DISTINCT station_id,table_id,scheduled_date FROM selected
@@ -59,18 +72,13 @@ def dispatch_history(cur, user_ids, start, end, as_of, *, details=False, defer_d
       SELECT m.station_id,m.table_id,m.scheduled_date,COUNT(*) AS record_count,
         array_agg(DISTINCT m.id) AS record_ids,
         MAX(m.inspection_date)::text AS last_inspection_date,{proof} AS records
-      FROM matched m LEFT JOIN users u ON u.id=m.inspector_id
+      FROM matched m {user_join}
       GROUP BY m.station_id,m.table_id,m.scheduled_date
-    ) SELECT task.id,task.user_id,task.mode,task.station_id,task.station_name,task.table_id,task.table_name,
-      task.column_key,task.scheduled_date::text AS day,task.status,task.team_ids,task.plan_team,
-      task.dispatch_event_id,task.assigned_by_name,
-      waiver.id AS exception_id,waiver.reason AS exception_reason,waiver.reporter_name AS exception_reporter,
-      to_char(task.created_at,'YYYY-MM-DD HH24:MI:SS') AS assigned_at,
-      to_char(task.cancelled_at,'YYYY-MM-DD HH24:MI:SS') AS cancelled_at,
+    ) SELECT task.id,task.user_id,task.mode,task.station_id,task.station_name,task.table_id,
+      task.column_key,task.scheduled_date::text AS day,task.status,task.plan_team,
+      {display_fields} waiver.id AS exception_id,
       CASE WHEN task.status='cancelled' THEN 0 ELSE COALESCE(c.record_count,0) END AS record_count,
-      CASE WHEN task.status='cancelled' THEN '{{}}' ELSE COALESCE(c.record_ids,'{{}}') END AS record_ids,
-      CASE WHEN task.status='cancelled' THEN NULL ELSE c.last_inspection_date END AS last_inspection_date,
-      CASE WHEN task.status='cancelled' THEN '[]'::jsonb ELSE COALESCE(c.records,'[]'::jsonb) END AS records
+      CASE WHEN task.status='cancelled' THEN '{{}}' ELSE COALESCE(c.record_ids,'{{}}') END AS record_ids
     FROM selected task LEFT JOIN coverage c ON c.station_id=task.station_id AND c.table_id=task.table_id
       AND c.scheduled_date=task.scheduled_date
     LEFT JOIN inspection_schedule_video_exceptions waiver ON task.status<>'cancelled' AND task.mode='online'
@@ -79,7 +87,8 @@ def dispatch_history(cur, user_ids, start, end, as_of, *, details=False, defer_d
     result = defaultdict(list)
     for row in cur.fetchall():
         result[(row['user_id'],row['day'])].append(dict(row))
-    return {key:dict(summary=summarize_tasks(tasks),tasks=[{k:v for k,v in task.items() if k!='record_ids'} for task in tasks])
+    return {key:dict(summary=summarize_tasks(tasks),
+                     tasks=[] if summary_only else [{k:v for k,v in task.items() if k!='record_ids'} for task in tasks])
             for key,tasks in result.items()}
 
 

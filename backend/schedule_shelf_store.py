@@ -47,13 +47,18 @@ def shelf_items(cur, mode, start, end, *, quotas=None):
 
 def expire_shelf(cur, *, already_locked=False):
     """Lazy daily cleanup; reads never wait behind an ongoing dispatch."""
+    day = today()
     if not already_locked:
+        cur.execute("""SELECT EXISTS(SELECT 1 FROM inspection_schedule_shelf
+            WHERE status='waiting' AND scheduled_date<%s) AS expired""", (day,))
+        if not cur.fetchone()['expired']:
+            return
         cur.execute('SELECT pg_try_advisory_xact_lock(9801,1) AS acquired')
         if not cur.fetchone()['acquired']:
             return
     cur.execute('''UPDATE inspection_schedule_shelf SET status='discarded',revision=revision+1,
       updated_by=NULL,updated_at=CURRENT_TIMESTAMP WHERE status='waiting' AND scheduled_date<%s
-      RETURNING id,scheduled_date,name''', (today(),))
+      RETURNING id,scheduled_date,name''', (day,))
     for row in cur.fetchall():
         event(cur, dict(id=None, real_name='系统自动清理'), row['id'], 'expired',
               dict(day=row['scheduled_date'].isoformat(), name=row['name'], reason='过期待选安排自动清理，未来安排保留'))

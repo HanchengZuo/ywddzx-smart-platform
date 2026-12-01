@@ -68,6 +68,23 @@ class ScheduleTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv('INSPECTION_SCHEDULE_DB_TEST') == '1', 'isolated database opt-in')
 class ScheduleDatabaseTest(unittest.TestCase):
+    def test_compact_board_matches_legacy_and_keeps_permission_metadata(self):
+        query = 'mode=offline&year=2026&quarter=4'
+        old = self.client.get('/api/inspection-schedule?' + query).json
+        packed = self.client.get('/api/inspection-schedule?' + query + '&wire=shared-v1')
+        self.assertEqual(packed.status_code, 200)
+        self.assertEqual(packed.headers['Cache-Control'], 'private, no-store')
+        compact = packed.json
+        wire = compact.pop('wire')
+        for row in compact['rows']:
+            cells = {}
+            for col, val in zip(compact['columns'], row['cells']):
+                cell = dict(wire['cell_defaults'], row_locked=row['locked'])
+                cell.update({k: wire['shared'][v] if k in wire['reference_fields'] else v for k, v in val.items()})
+                cells[col['key']] = cell
+            row['cells'] = cells
+        self.assertEqual(compact, old)
+
     def setUp(self):
         import app as core
         self.config = core.get_db_config()
