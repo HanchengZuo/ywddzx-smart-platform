@@ -1,0 +1,27 @@
+.table-zoom-control {
+  display:inline-flex; align-items:center; gap:10px; min-height:40px; padding:0 12px;
+  border:1px solid #dbe4ee; border-radius:12px; background:#f8fafc; color:#475569; font-size:13px; font-weight:900;
+}
+.table-zoom-control input { width:150px; accent-color:#2563eb; }
+.fullscreen-table-card {
+  position:fixed; inset:16px; z-index:900; display:flex; flex-direction:column; min-height:0; min-width:0;
+  padding:18px; box-sizing:border-box; overflow:hidden;
+  background:radial-gradient(circle at 8% 0%,rgba(37,99,235,.1),transparent 32%),rgba(255,255,255,.98);
+}
+.fullscreen-table-card:fullscreen { inset:0; width:100vw; height:100vh; border-radius:0; box-shadow:none; }
+.fullscreen-table-card .table-card-head,
+.fullscreen-table-card .pagination-bar { flex-shrink:0; }
+.fullscreen-table-card .table-scroll-wrap { flex:1; min-height:0; min-width:0; }
+.fullscreen-table-card .table-scroll { max-height:none; height:100%; overflow:auto; }
+.fullscreen-table-card .issues-table { zoom:var(--issue-table-zoom); }
+.fullscreen-overlay-host { display:none; }
+.fullscreen-table-card .fullscreen-overlay-host { position:absolute; inset:0; z-index:9000; display:block; pointer-events:none; }
+.fullscreen-overlay-host .image-modal,
+.fullscreen-overlay-host .issue-photo-preview-overlay,
+.fullscreen-overlay-host .photo-editor-overlay,
+.fullscreen-overlay-host .drawer-mask { z-index:9500; pointer-events:auto; }
+.fullscreen-overlay-host .audit-center-notice,
+.fullscreen-overlay-host .message-toast { z-index:9500; }
+.fullscreen-overlay-host .audit-center-notice { top:18px; left:16px; right:16px; margin-inline:auto; }
+.fullscreen-overlay-host .message-toast { pointer-events:none; }
+.fullscreen-overlay-host .queue-action-toast { pointer-events:auto; }

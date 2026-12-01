@@ -113,6 +113,7 @@ test('post-review refresh retains list height throughout network wait and on err
         nonOilQueueView: { value: '' }, isNonOilDepartmentQueue: { value: false },
         reviewRequestParams: () => ({}), mobileReviewFilters: value => value, showActionToast: () => {},
         axios: { get: () => request, isCancel: () => false }, preserveList,
+        initialized: true, beginFullscreenDomPreservation: () => false, finishFullscreenDomPreservation: async () => {},
       }
       const promise = runInNewContext(`(() => { ${source.slice(source.indexOf('const fetchMyIssues ='), source.indexOf('const applyFilters ='))}; return fetchMyIssues({ preserveList }) })()`, context)
       assert.equal(issues.value.length, preserveList ? 1 : 0)

@@ -316,16 +316,21 @@
       </div>
     </div>
 
-    <div ref="tableCardRef" class="table-card card-surface" :class="{ 'fullscreen-table-card': tableFullscreen, 'review-table-card': isReviewQueue }">
+    <div ref="tableCardRef" class="table-card card-surface" :class="{ 'fullscreen-table-card': tableFullscreen, 'review-table-card': isReviewQueue }"
+      :style="{ '--issue-table-zoom': tableZoom, '--review-table-min-width': `${myIssueTableMinWidth}px` }">
       <div class="table-card-head">
         <div>
           <div class="filter-kicker">待办清单</div>
           <h3>{{ isNonOilDepartmentQueue ? nonOilQueueTitle : tableFullscreen ? '全屏查看待办' : '待办明细' }}</h3>
         </div>
         <div class="table-view-actions">
+          <label v-if="tableFullscreen" class="table-zoom-control">
+            <span>缩放 {{ Math.round(tableZoom * 100) }}%</span>
+            <input v-model.number="tableZoom" type="range" min="0.2" max="1" step="0.02"
+              aria-label="表格缩放" @input="rememberTableZoom" />
+          </label>
           <NonOilReviewQueueSwitch v-if="isNonOilDepartmentQueue && !isMobileView" :view="nonOilQueueView"
             :counts="nonOilWaitingCounts" @select="switchNonOilQueue" />
-          <button v-if="isReviewQueue && !isMobileView" class="btn btn-secondary" type="button" :aria-pressed="tableFullscreen" @click="toggleTableFullscreen">{{ tableFullscreen ? '退出全屏' : '全屏显示' }}</button>
         <div ref="columnSettingsRef" class="column-settings-wrap">
           <button class="btn btn-secondary column-settings-btn" type="button" @click.stop="toggleColumnSettings">
             字段显示 {{ visibleMyIssueColumns.length }}/{{ myIssueColumnDefinitions.length }}
@@ -356,11 +361,13 @@
             </div>
           </div>
         </div>
+          <button v-if="isReviewQueue && !isMobileView" class="btn btn-secondary" type="button" :aria-pressed="tableFullscreen" @click="toggleTableFullscreen">{{ tableFullscreen ? '退出全屏' : '全屏显示' }}</button>
       </div>
       </div>
       <div class="table-scroll-wrap">
         <div ref="tableScrollRef" class="table-scroll">
           <table class="issues-table">
+            <colgroup v-if="isReviewQueue"><col v-for="column in visibleMyIssueColumns" :key="column.key" :style="{ width: `${column.width}px` }" /></colgroup>
             <thead>
               <tr>
                 <th v-if="isMyIssueColumnVisible('id')">ID</th>
@@ -501,7 +508,7 @@
 
       <TableHorizontalNavigator v-if="isReviewQueue" :target="tableScrollRef" label="待办清单"
         :disabled="isMobileView || tableFullscreen || columnSettingsOpen || actionDrawer.visible || !!flowDialog || standardDetailState.visible || previewState.visible"
-        :refresh-key="`${page}:${paginatedData.length}:${visibleMyIssueColumns.length}`" />
+        :refresh-key="`${page}:${paginatedData.length}:${visibleMyIssueColumns.length}:${tableZoom}`" />
       <div class="pagination-bar">
         <div class="pagination-summary">共 {{ resultTotal }} 条</div>
         <div class="pagination-controls">
@@ -757,6 +764,7 @@ import FilterSummary from '@/components/FilterSummary.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { captureIssueListPosition, restoreIssueListPosition } from '@/utils/myIssueViewport'
+import { createTableFullscreen } from '@/utils/tableFullscreen'
 import axios from 'axios'
 import {
   clearFileInputsById,
@@ -871,30 +879,12 @@ const visibleReviewFilterDefinitions = computed(() => isMobileReview.value ? mob
 const showMobileFilters = ref(false)
 const columnSettingsOpen = ref(false)
 const tableCardRef = ref(null), tableScrollRef = ref(null), overlayHostRef = ref(null), tableFullscreen = ref(false)
-let previousBodyOverflow = ''
-async function exitTableFullscreen() {
-  tableFullscreen.value = false
-  document.body.style.overflow = previousBodyOverflow
-  if (document.fullscreenElement === tableCardRef.value) {
-    try { await document.exitFullscreen() } catch { /* Fixed-position fallback is already restored. */ }
-  }
-}
-async function toggleTableFullscreen() {
-  if (tableFullscreen.value) return exitTableFullscreen()
-  previousBodyOverflow = document.body.style.overflow
-  tableFullscreen.value = true
-  document.body.style.overflow = 'hidden'
-  columnSettingsOpen.value = false
-  await nextTick()
-  try { await tableCardRef.value?.requestFullscreen?.() } catch { /* Use a fixed-position fullscreen when unsupported. */ }
-}
-function handleFullscreenChange() {
-  if (!document.fullscreenElement && tableFullscreen.value) {
-    tableFullscreen.value = false
-    document.body.style.overflow = previousBodyOverflow
-  }
-}
+const tableZoom = ref(1)
 function handleFullscreenKey(event) {
+  if (event.key === 'Escape' && columnSettingsOpen.value) {
+    columnSettingsOpen.value = false
+    return
+  }
   if (event.key === 'Escape' && transferItem.value) {
     if (!transferring.value) transferItem.value = null
     return
@@ -905,29 +895,29 @@ function handleFullscreenKey(event) {
 const MY_ISSUES_COLUMNS_STORAGE_KEY = 'my_issues_visible_columns_v1'
 const MY_ISSUES_MOBILE_STATION_STORAGE_KEY = 'my_issues_mobile_station_filter_v1'
 const myIssueColumnDefinitions = [
-  { key: 'id', label: 'ID', group: '基础信息' },
-  { key: 'month', label: '检查月度', group: '基础信息' },
-  { key: 'time', label: '检查时间', group: '基础信息' },
-  { key: 'issue_category', label: '巡检问题类别', group: '基础信息' },
-  { key: 'region', label: '站点所属地', group: '基础信息' },
-  { key: 'station', label: '站点', group: '基础信息' },
-  { key: 'inspection_table_name', label: '检查表', group: '规范问题' },
-  { key: 'inspection_sign_status', label: '检查表签名状态', group: '规范问题' },
-  { key: 'standard_id', label: '规范ID', group: '规范问题' },
-  { key: 'standard_detail', label: '规范详情', group: '规范问题' },
-  { key: 'description', label: '问题描述', group: '规范问题' },
-  { key: 'issue_photo', label: '问题照片', group: '规范问题' },
-  { key: 'rectification_result', label: '站点整改结果', group: '整改复核' },
-  { key: 'rectification_note', label: '站点反馈整改说明', group: '整改复核' },
-  { key: 'rectification_at', label: '整改时间', group: '整改复核' },
-  { key: 'rectification_photo', label: '站点反馈整改照片', group: '整改复核' },
-  { key: 'review_result', label: '问题复核结果', group: '整改复核' },
-  { key: 'review_note', label: '问题复核说明', group: '整改复核' },
-  { key: 'reviewer', label: '问题复核人员', group: '整改复核' },
-  { key: 'review_at', label: '问题复核时间', group: '整改复核' },
-  { key: 'review_photo', label: '问题复核照片', group: '整改复核' },
-  { key: 'status', label: '问题状态', group: '状态操作' },
-  { key: 'action', label: '操作', group: '状态操作' }
+  { key: 'id', label: 'ID', group: '基础信息', width: 72 },
+  { key: 'month', label: '检查月度', group: '基础信息', width: 104 },
+  { key: 'time', label: '检查时间', group: '基础信息', width: 148 },
+  { key: 'issue_category', label: '巡检问题类别', group: '基础信息', width: 128 },
+  { key: 'region', label: '站点所属地', group: '基础信息', width: 126 },
+  { key: 'station', label: '站点', group: '基础信息', width: 150 },
+  { key: 'inspection_table_name', label: '检查表', group: '规范问题', width: 146 },
+  { key: 'inspection_sign_status', label: '检查表签名状态', group: '规范问题', width: 136 },
+  { key: 'standard_id', label: '规范ID', group: '规范问题', width: 150 },
+  { key: 'standard_detail', label: '规范详情', group: '规范问题', width: 250 },
+  { key: 'description', label: '问题描述', group: '规范问题', width: 250 },
+  { key: 'issue_photo', label: '问题照片', group: '规范问题', width: 104 },
+  { key: 'rectification_result', label: '站点整改结果', group: '整改复核', width: 136 },
+  { key: 'rectification_note', label: '站点反馈整改说明', group: '整改复核', width: 210 },
+  { key: 'rectification_at', label: '整改时间', group: '整改复核', width: 148 },
+  { key: 'rectification_photo', label: '站点反馈整改照片', group: '整改复核', width: 120 },
+  { key: 'review_result', label: '问题复核结果', group: '整改复核', width: 136 },
+  { key: 'review_note', label: '问题复核说明', group: '整改复核', width: 210 },
+  { key: 'reviewer', label: '问题复核人员', group: '整改复核', width: 190 },
+  { key: 'review_at', label: '问题复核时间', group: '整改复核', width: 148 },
+  { key: 'review_photo', label: '问题复核照片', group: '整改复核', width: 120 },
+  { key: 'status', label: '问题状态', group: '状态操作', width: 210 },
+  { key: 'action', label: '操作', group: '状态操作', width: 128 }
 ]
 const defaultMyIssueColumnKeys = new Set([
   'id',
@@ -979,6 +969,13 @@ const resultTotal = computed(() => isReviewQueue.value ? serverTotal.value : fil
 const visibleMyIssueColumns = computed(() => (
   myIssueColumnDefinitions.filter((column) => myIssueColumnVisibility.value[column.key])
 ))
+const myIssueTableMinWidth = computed(() => Math.max(980, 96 + visibleMyIssueColumns.value.reduce((total, column) => total + column.width, 0)))
+const fullscreenController = createTableFullscreen({ active: tableFullscreen, zoom: tableZoom, target: tableCardRef,
+  minWidth: myIssueTableMinWidth, nextTick, window, document })
+const { exit: exitTableFullscreen, toggle: toggleTableFullscreen, change: handleFullscreenChange,
+  fit: setAutoTableZoom, restoreZoom: applyRememberedOrAutoTableZoom, rememberZoom: rememberTableZoom,
+  beginPreservation: beginFullscreenDomPreservation, finishPreservation: finishFullscreenDomPreservation } = fullscreenController
+watch(myIssueTableMinWidth, () => { if (tableFullscreen.value) setAutoTableZoom() })
 const myIssueTableColspan = computed(() => Math.max(1, visibleMyIssueColumns.value.length))
 const groupedMyIssueColumns = computed(() => {
   const groups = []
@@ -1051,6 +1048,7 @@ watch([page, pageSize], (_next, previous) => {
   if (acceptingPage) return
   if (_next[1] !== previous[1]) { acceptingPage = true; page.value = 1; acceptingPage = false }
   if (isReviewQueue.value && initialized) fetchMyIssues()
+  if (tableFullscreen.value) tableScrollRef.value?.scrollTo({ top: 0, left: tableScrollRef.value.scrollLeft, behavior: 'smooth' })
 }, { flush: 'sync' })
 
 watch(totalPage, (value) => {
@@ -1334,6 +1332,7 @@ const fetchMyIssues = async ({ preserveList = false } = {}) => {
   }
 
   const sequence = ++listSequence
+  const preserveFullscreen = beginFullscreenDomPreservation()
   listController?.abort()
   listController = new AbortController()
   listError.value = ''
@@ -1362,7 +1361,10 @@ const fetchMyIssues = async ({ preserveList = false } = {}) => {
     listError.value = error?.response?.data?.error || error.message || '获取待办问题失败。'
     showActionToast(listError.value, 'error')
   } finally {
-    if (sequence === listSequence) loading.value = false
+    if (sequence === listSequence) {
+      loading.value = false
+      if (initialized) await finishFullscreenDomPreservation(preserveFullscreen)
+    }
   }
 }
 
@@ -1714,6 +1716,7 @@ const statusClass = (status) => {
 
 const updateResponsiveState = () => {
   const nextIsMobile = window.matchMedia?.('(max-width: 768px)').matches ?? false
+  if (tableFullscreen.value) applyRememberedOrAutoTableZoom()
   if (nextIsMobile === isMobileView.value) return
   isMobileView.value = nextIsMobile
   if (nextIsMobile && tableFullscreen.value) exitTableFullscreen()
@@ -1739,7 +1742,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', handleFullscreenChange)
   document.removeEventListener('keydown', handleFullscreenKey)
-  if (tableFullscreen.value) exitTableFullscreen()
+  fullscreenController.dispose()
   listSequence++; listController?.abort(); optionsController?.abort(); initialized = false
   document.removeEventListener('click', handleClickOutside)
   window.removeEventListener('resize', updateResponsiveState)
@@ -1784,10 +1787,7 @@ onBeforeUnmount(() => {
 .mobile-review-queue { padding:10px; }
 .review-table-card .table-scroll { max-height:none; overflow-x:auto; }
 .review-table-card .table-scroll-wrap { min-width:0; }
-.fullscreen-table-card { position:fixed; inset:0; height:100dvh; z-index:3000; box-sizing:border-box; margin:0; padding:20px; border-radius:0; overflow:auto; overscroll-behavior:contain; background:#fff; }
-.fullscreen-table-card:fullscreen { width:100%; max-width:none; }
-.fullscreen-table-card .table-card-head { position:sticky; top:-20px; z-index:55; background:white; padding:16px 0; }
-.fullscreen-overlay-host { position:relative; z-index:4000; }
+.review-table-card .issues-table { width:100%; min-width:var(--review-table-min-width); }
 .queue-action-toast { position:fixed; z-index:16000; top:22px; left:50%; transform:translateX(-50%); display:flex; align-items:flex-start; gap:12px; width:max-content; max-width:min(560px,calc(100vw - 32px)); padding:16px 18px; box-sizing:border-box; border:1px solid #bdd9e9; border-radius:12px; box-shadow:0 12px 36px #17384c26; color:#214c68; background:#f2f8fc; }
 .queue-action-toast.success { color:#176452; border-color:#a8d4c1; background:#effaf5; }
 .queue-action-toast.error { color:#9c3337; border-color:#e6b9bc; background:#fff4f4; }
@@ -3846,3 +3846,4 @@ onBeforeUnmount(() => {
   }
 }
 </style>
+<style scoped src="../../styles/tableFullscreen.css"></style>

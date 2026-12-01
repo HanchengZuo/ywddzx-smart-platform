@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v13.7.1', date: '2026-12-01', title: '待复核清单全屏对齐',
+    summary: '待复核与巡检问题列表共用全屏控制及样式，统一缩放与表格滚动体验。',
+    items: ['自动适配字段宽度，支持20%至100%缩放并保留本次访问的缩放选择。', '全屏下工具栏、分页保持可见，查看材料、提交复核及刷新保留全屏；退出恢复正常页面。'] },
   { version: 'v13.7', date: '2026-11-18', title: '排班待确认蓝色标记',
     summary: '已录问题但尚未确认的巡检单元格单独标蓝，支持按蓝色筛选。',
     items: ['黄色仅标记逾期未录问题的计划；蓝色标记有问题待检查人确认，确认完成后转绿色。', '视频完成口径、原排班和整站锁定不变，颜色可与姓名或用户名组合筛选。'] },

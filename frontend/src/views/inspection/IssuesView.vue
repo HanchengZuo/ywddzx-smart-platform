@@ -505,7 +505,7 @@
           <label v-if="tableFullscreen" class="table-zoom-control">
             <span>缩放 {{ Math.round(tableZoom * 100) }}%</span>
             <input v-model.number="tableZoom" type="range" min="0.2" max="1" step="0.02"
-              @input="rememberTableZoom" />
+              aria-label="表格缩放" @input="rememberTableZoom" />
           </label>
           <div ref="columnSettingsRef" class="column-settings-wrap">
             <button class="btn btn-secondary column-settings-btn" type="button" @click.stop="toggleColumnSettings">
@@ -1372,6 +1372,7 @@ import {
 } from '@/utils/issueAudit'
 import DateRangePicker from '@/components/DateRangePicker.vue'
 import { descriptionFilterError } from '@/utils/issueDescriptionFilter'
+import { createTableFullscreen } from '@/utils/tableFullscreen'
 import { issueExportFilterChips, beginIssueExportDownload } from '@/utils/issueExport'
 import { roleReviewColumns, roleReviewGroups } from '@/utils/roleReviewColumns'
 
@@ -1512,9 +1513,6 @@ const tableZoom = ref(1)
 const overlayTeleportTarget = computed(() => (
   tableFullscreen.value && fullscreenOverlayHostRef.value ? fullscreenOverlayHostRef.value : 'body'
 ))
-let fullscreenDomMutationGuard = false
-let fullscreenDomMutationTimer = null
-let rememberedFullscreenZoom = null
 const columnSettingsOpen = ref(false)
 const currentRole = localStorage.getItem('user_role') || localStorage.getItem('role') || ''
 const nonOilReviewColumns = currentRole === 'non_oil' ? roleReviewColumns : []
@@ -1883,6 +1881,11 @@ const issueTableMinWidth = computed(() => {
   const baseWidth = visibleIssueColumns.value.reduce((total, column) => total + column.width, operationWidth)
   return Math.max(980, baseWidth + 96)
 })
+const fullscreenController = createTableFullscreen({ active: tableFullscreen, zoom: tableZoom, target: tableCardRef,
+  minWidth: issueTableMinWidth, nextTick, window, document })
+const { fit: setAutoTableZoom, restoreZoom: applyRememberedOrAutoTableZoom, rememberZoom: rememberTableZoom,
+  toggle: toggleTableFullscreen, change: handleTableFullscreenChange,
+  beginPreservation: beginFullscreenDomPreservation, finishPreservation: finishFullscreenDomPreservation } = fullscreenController
 
 const isIssueColumnVisible = (key) => {
   if (hideInspectorContactInfo.value && hiddenInspectorColumnKeys.has(key)) return false
@@ -3401,120 +3404,6 @@ const toggleIssueExcellent = async (item) => {
   }
 }
 
-const calculateAutoTableZoom = () => {
-  const tableWidth = issueTableMinWidth.value
-  const viewportWidth = Math.max(window.innerWidth || tableWidth, 320)
-  const horizontalPadding = tableFullscreen.value ? 64 : 40
-  const nextZoom = (viewportWidth - horizontalPadding) / tableWidth
-  return Number(Math.min(1, Math.max(0.2, nextZoom)).toFixed(2))
-}
-
-const setAutoTableZoom = () => {
-  tableZoom.value = calculateAutoTableZoom()
-}
-
-const applyRememberedOrAutoTableZoom = () => {
-  tableZoom.value = rememberedFullscreenZoom ?? calculateAutoTableZoom()
-}
-
-const rememberTableZoom = () => {
-  rememberedFullscreenZoom = tableZoom.value
-}
-
-const enterTableFullscreen = async () => {
-  const fullscreenTarget = tableCardRef.value
-  try {
-    if (fullscreenTarget?.requestFullscreen && !document.fullscreenElement) {
-      await fullscreenTarget.requestFullscreen()
-    }
-  } catch {
-    // 浏览器拒绝原生全屏时，仍保留页面内全屏兜底。
-  }
-  tableFullscreen.value = true
-  await nextTick()
-  applyRememberedOrAutoTableZoom()
-}
-
-const beginFullscreenDomPreservation = () => {
-  const shouldPreserve = tableFullscreen.value || document.fullscreenElement === tableCardRef.value
-  if (!shouldPreserve) return false
-  fullscreenDomMutationGuard = true
-  if (fullscreenDomMutationTimer) {
-    clearTimeout(fullscreenDomMutationTimer)
-    fullscreenDomMutationTimer = null
-  }
-  return true
-}
-
-const finishFullscreenDomPreservation = async (shouldPreserve) => {
-  if (!shouldPreserve) return
-  await nextTick()
-  tableFullscreen.value = true
-  applyRememberedOrAutoTableZoom()
-  if (!document.fullscreenElement && tableCardRef.value?.requestFullscreen) {
-    try {
-      await tableCardRef.value.requestFullscreen()
-    } catch {
-      // 异步保存后浏览器可能拒绝重新进入原生全屏，保留页面内全屏兜底。
-    }
-  }
-  await nextTick()
-  tableFullscreen.value = true
-  applyRememberedOrAutoTableZoom()
-  fullscreenDomMutationTimer = window.setTimeout(() => {
-    fullscreenDomMutationGuard = false
-    fullscreenDomMutationTimer = null
-  }, 450)
-}
-
-const exitTableFullscreen = async () => {
-  rememberedFullscreenZoom = tableZoom.value
-  fullscreenDomMutationGuard = false
-  if (fullscreenDomMutationTimer) {
-    clearTimeout(fullscreenDomMutationTimer)
-    fullscreenDomMutationTimer = null
-  }
-  try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen()
-    }
-  } catch {
-    // 退出原生全屏失败不影响页面状态恢复。
-  }
-  tableFullscreen.value = false
-  tableZoom.value = 1
-}
-
-const toggleTableFullscreen = () => {
-  if (tableFullscreen.value || document.fullscreenElement === tableCardRef.value) {
-    exitTableFullscreen()
-    return
-  }
-  enterTableFullscreen()
-}
-
-const handleTableFullscreenChange = () => {
-  if (document.fullscreenElement === tableCardRef.value) {
-    tableFullscreen.value = true
-    applyRememberedOrAutoTableZoom()
-    return
-  }
-  if (!document.fullscreenElement && tableFullscreen.value) {
-    if (fullscreenDomMutationGuard) {
-      tableFullscreen.value = true
-      nextTick(() => {
-        if (tableFullscreen.value) {
-          applyRememberedOrAutoTableZoom()
-        }
-      })
-      return
-    }
-    tableFullscreen.value = false
-    tableZoom.value = 1
-  }
-}
-
-
 const nextPage = () => {
   goToPage(page.value + 1)
 }
@@ -3760,7 +3649,9 @@ const statusClass = (status) => {
 
 const updateResponsiveState = () => {
   const nextIsMobile = window.matchMedia?.('(max-width: 768px)').matches ?? false
-  if (tableFullscreen.value) {
+  if (nextIsMobile && tableFullscreen.value) {
+    fullscreenController.exit()
+  } else if (tableFullscreen.value) {
     applyRememberedOrAutoTableZoom()
   }
   if (nextIsMobile === isMobileView.value) return
@@ -3768,7 +3659,14 @@ const updateResponsiveState = () => {
   pageSize.value = nextIsMobile ? 5 : 20
 }
 
+const handleTableFullscreenKey = (event) => {
+  if (event.key !== 'Escape') return
+  if (columnSettingsOpen.value) { columnSettingsOpen.value = false; return }
+  if (tableFullscreen.value && !document.fullscreenElement && !previewState.value.visible && !editDialog.value.visible && !standardDetailState.value.visible && !issueFlowHistory.value.visible && !exportDialog.value.visible) fullscreenController.exit()
+}
+
 onMounted(() => {
+  document.addEventListener('keydown', handleTableFullscreenKey)
   document.addEventListener('click', handleClickOutside)
   window.addEventListener('paste', handleWindowEditIssuePhotoPaste)
   updateResponsiveState()
@@ -3778,6 +3676,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleTableFullscreenKey)
   document.removeEventListener('click', handleClickOutside)
   window.removeEventListener('paste', handleWindowEditIssuePhotoPaste)
   window.removeEventListener('resize', updateResponsiveState)
@@ -3792,9 +3691,7 @@ onBeforeUnmount(() => {
   if (auditNoticeTimer) {
     clearTimeout(auditNoticeTimer)
   }
-  if (fullscreenDomMutationTimer) {
-    clearTimeout(fullscreenDomMutationTimer)
-  }
+  fullscreenController.dispose()
   if (listImagesReadyTimer) {
     clearTimeout(listImagesReadyTimer)
   }
@@ -4942,97 +4839,6 @@ onBeforeUnmount(() => {
   background: #eff6ff;
   color: #1d4ed8;
   box-shadow: 0 8px 16px rgba(37, 99, 235, 0.08);
-}
-
-.table-zoom-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px solid #dbe4ee;
-  border-radius: 12px;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 13px;
-  font-weight: 900;
-}
-
-.table-zoom-control input {
-  width: 150px;
-  accent-color: #2563eb;
-}
-
-.fullscreen-table-card {
-  position: fixed;
-  inset: 16px;
-  z-index: 900;
-  display: flex;
-  flex-direction: column;
-  padding: 18px;
-  background:
-    radial-gradient(circle at 8% 0%, rgba(37, 99, 235, 0.1), transparent 32%),
-    rgba(255, 255, 255, 0.98);
-}
-
-.fullscreen-table-card:fullscreen {
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.fullscreen-table-card .table-scroll-wrap {
-  flex: 1;
-  min-height: 0;
-}
-
-.fullscreen-table-card .table-scroll {
-  max-height: none;
-  height: 100%;
-  overflow: auto;
-}
-
-.fullscreen-table-card .issues-table {
-  zoom: var(--issue-table-zoom);
-}
-
-.fullscreen-overlay-host {
-  display: none;
-}
-
-.fullscreen-table-card .fullscreen-overlay-host {
-  position: absolute;
-  inset: 0;
-  z-index: 9000;
-  display: block;
-  pointer-events: none;
-}
-
-.fullscreen-overlay-host .image-modal,
-.fullscreen-overlay-host .issue-photo-preview-overlay,
-.fullscreen-overlay-host .photo-editor-overlay,
-.fullscreen-overlay-host .audit-center-notice,
-.fullscreen-overlay-host .message-toast {
-  z-index: 9500;
-}
-
-.fullscreen-overlay-host .audit-center-notice {
-  top: 18px;
-  left: 16px;
-  right: 16px;
-  margin-inline: auto;
-}
-
-.fullscreen-overlay-host .image-modal,
-.fullscreen-overlay-host .issue-photo-preview-overlay,
-.fullscreen-overlay-host .photo-editor-overlay {
-  pointer-events: auto;
-}
-
-.fullscreen-overlay-host .message-toast {
-  pointer-events: none;
 }
 
 .table-scroll-wrap {
@@ -7815,3 +7621,4 @@ onBeforeUnmount(() => {
   }
 }
 </style>
+<style scoped src="../../styles/tableFullscreen.css"></style>
