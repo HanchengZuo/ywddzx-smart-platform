@@ -316,7 +316,7 @@
           <article v-for="run in data.runs" :key="run.id">
             <div>
               <strong
-                >{{ run.slot === 'initial-v1' ? '首次初始化' : '每周更新'
+                >{{ run.slot === 'initial-v1' ? '首次初始化' : run.slot.startsWith('coordinate-review-') ? '坐标核对补采' : '每周更新'
                 }}<small>批次 #{{ run.id }}</small></strong
               ><span>{{ date(run.started_at) }}</span>
             </div>

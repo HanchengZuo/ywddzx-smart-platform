@@ -14,6 +14,10 @@
 
 参考：[Microsoft Authenticator添加其他帐户](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator)、[Fernet加密说明](https://cryptography.io/en/latest/fernet/)。
 
+## v13.9 档期切换与站点定位核对
+
+人员档期固定两种显示模式的页头与工具栏布局。核对站点地址及高德加油站 POI 后，管理员可以用 `docker exec -i -w /app ywddzx-backend python driving_matrix_cli.py --coordinate-review < reviewed.json` 处理已审核的变更清单。清单为数组，每项包含 `station_id`、`station_name`、`poi_id`、`before`（原六位小数坐标字符串，无有效坐标时为 null）、`after`（高德 GCJ-02 经度,纬度）。收集期间继续使用旧定位与路网；未变坐标的站对复用原数据，受影响的站对补采，全部齐备后同事务更新坐标和有效批次。地址、巡检记录、派工和每周采集计划不变。
+
 ## v13.8 现场排班路网校验
 
 现场智能方案只读取发布的高德路网估算。新增站须与组内其他站（含保留的已开始站点）同时满足30分钟、30公里的预计驾车上限。可行组合优先补计量区域配额，再兼顾站数、季度覆盖与路线用时；不足时不凑远站。预览展示覆盖参考与实际入选、路网批次及逐段行程，视频派工及整批确认规则不变，无数据库迁移。

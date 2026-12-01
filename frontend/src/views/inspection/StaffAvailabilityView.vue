@@ -1,10 +1,9 @@
 <template>
   <div class="staff-page">
-    <header class="staff-head surface" :class="{ 'staff-head--compact': compact }">
+    <header class="staff-head surface">
       <div>
         <span class="kicker">排班系统<span class="staff-kicker-en"> / STAFF AVAILABILITY</span></span>
         <h2>人员档期</h2>
-        <p v-if="!compact">谁有空、谁在现场、谁做视频，一眼看清本周安排。</p>
       </div>
       <div class="head-meta">
         <div class="head-actions">
@@ -17,7 +16,6 @@
           />
           <span class="access">{{ board?.can_edit ? '可维护档期' : '只读查看' }}</span>
         </div>
-        <small v-if="!compact">工作日排班 · 全局共享</small>
       </div>
     </header>
     <section class="surface staff-board" :class="{ 'staff-board--compact': compact }">
@@ -30,7 +28,7 @@
         </div>
         <div class="week-caption">
           <strong>{{ weekCaption }}</strong>
-          <small v-if="!compact">{{ board?.days.length || 0 }} 个工作日 · 点击单个档期查看或设置</small>
+          <small>{{ board?.days.length || 0 }} 个工作日</small>
         </div>
         <div class="board-mode" role="group" aria-label="档期显示模式">
           <button type="button" :aria-pressed="!compact" @click="setCompact(false)">全量模式</button>
@@ -355,6 +353,7 @@ try {
   // The switch still works when browser storage is unavailable.
 }
 function setCompact(value) {
+  if (value === compact.value) return
   compact.value = value
   try {
     if (displayModeKey) localStorage.setItem(displayModeKey, value ? 'compact' : 'full')
@@ -793,6 +792,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   color: #18344f;
   container-type: inline-size;
+  overflow-anchor: none;
 }
 .surface {
   background: #fff;
@@ -801,7 +801,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 8px 28px #102b4510;
 }
 .staff-head {
-  padding: 26px 28px;
+  padding: 14px 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -820,20 +820,11 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 h2 {
-  font-size: 30px;
-  margin: 10px 0;
+  font-size: 24px;
+  margin: 4px 0 0;
   letter-spacing: 2px;
 }
-.staff-head p {
-  margin: 0;
-  color: #c2d5e4;
-  font-size: 13px;
-  line-height: 1.8;
-}
 .head-meta {
-  display: grid;
-  gap: 12px;
-  justify-items: end;
   flex-shrink: 0;
 }
 .head-actions {
@@ -849,17 +840,13 @@ h2 {
   border-radius: 7px;
   font-size: 12px;
 }
-.head-meta small {
-  color: #abc7db;
-  font-size: 11px;
-}
 .week-controls {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  gap: 10px 14px;
   flex-wrap: wrap;
-  padding: 22px;
+  padding: 12px 22px;
 }
 .week-picker {
   display: flex;
@@ -1508,22 +1495,16 @@ input {
 }
 @container (max-width: 760px) {
   .staff-head {
-    padding: 20px;
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .head-meta small {
-    display: none;
+    gap: 8px 12px;
+    padding: 12px 14px;
+    flex-wrap: wrap;
   }
   h2 {
-    font-size: 26px;
-  }
-  .staff-head p {
-    font-size: 12px;
+    font-size: 20px;
+    letter-spacing: 0;
   }
   .week-controls {
-    padding: 16px;
-    gap: 14px;
+    padding: 12px 16px;
   }
   .week-caption {
     text-align: left;
@@ -1644,9 +1625,6 @@ input {
     flex-direction: column;
     gap: 12px;
   }
-  .head-meta {
-    justify-items: start;
-  }
   .staff-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1657,20 +1635,6 @@ input {
   .week-picker input {
     flex: 1;
   }
-}
-.staff-head--compact {
-  padding-block: 12px;
-}
-.staff-head--compact h2 {
-  margin: 4px 0 0;
-  font-size: 24px;
-}
-.staff-board--compact .week-controls {
-  gap: 8px 12px;
-  padding-block: 10px;
-}
-.staff-board--compact .week-caption {
-  margin-inline-start: auto;
 }
 .staff-board--compact .staff-stats {
   display: flex;
@@ -1759,18 +1723,7 @@ input {
   line-height: 1.3;
 }
 @container (max-width: 760px) {
-  .staff-head--compact {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    padding-inline: 14px;
-  }
-  .staff-head--compact h2 {
-    font-size: 20px;
-    letter-spacing: 0;
-  }
-  .staff-head--compact .staff-kicker-en,
+  .staff-kicker-en,
   .staff-board--compact .legend > span {
     display: none;
   }
@@ -1791,9 +1744,6 @@ input {
   }
   .staff-grid--compact .staff-cell {
     min-height: 32px;
-  }
-  .staff-board--compact .week-caption {
-    margin-inline-start: 0;
   }
 }
 </style>

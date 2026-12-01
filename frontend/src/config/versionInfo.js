@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v13.9', date: '2026-12-01', title: '档期切换与站点坐标核对',
+    summary: '稳定人员档期模式切换位置，支持核准站点坐标与补采路网一并发布。',
+    items: ['极简和全量模式沿用同一个页头与操作栏，保留账号的显示偏好。', '坐标核对补采只更新受影响站对，发布前校验原坐标；失败保留原定位与上一批路网。'] },
   { version: 'v13.8', date: '2026-12-01', title: '现场智能排班路网校验',
     summary: '现场组优先组合近站，不再为凑足名额强行搭配远站。',
     items: ['新增站与同组其他站预计驾车不超过30分钟且不超过30公里，已开始站点纳入距离校验。', '预览可查看计量目标、片区覆盖参考名额、路网批次、各组未填名额及逐段行程。'] },

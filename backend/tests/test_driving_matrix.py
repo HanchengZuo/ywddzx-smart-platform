@@ -77,6 +77,62 @@ class MatrixDatabaseTests(unittest.TestCase):
     def collect(self, **kwargs):
         return run_refresh(self.connect, now=self.clock, fetch=fake_distance, sleep=lambda _: None, **kwargs)
 
+    def coordinate_review(self):
+        stations, _ = station_snapshot(self.cur)
+        original = stations[0]
+        return [dict(station_id=original['station_id'], station_name=original['station_name'],
+                     before=original['point'], after='121.290000,31.210000', poi_id='B00FIX0001')]
+
+    def test_coordinate_review_reuses_only_unchanged_pairs_and_publishes_with_coordinates(self):
+        old = seed_ready(self)
+        review = self.coordinate_review()
+        result = self.collect(coordinate_review=review)
+        self.assertEqual((result['updated_stations'], result['pairs']), (1, 10))
+        self.assertEqual(station_snapshot(self.cur)[0][0]['point'], review[0]['after'])
+        self.cur.execute("""SELECT r.id,r.completed_pairs, r.api_requests FROM driving_matrix_state s
+            JOIN driving_matrix_runs r ON r.id=s.active_run_id""")
+        self.assertEqual(tuple(self.cur.fetchone().values()), (result['run_id'],10,4))
+        self.cur.execute("""SELECT COUNT(*) AS n FROM driving_matrix_pairs a JOIN driving_matrix_pairs b
+            USING(origin_id,destination_id,sampled_at,seconds,meters) WHERE a.run_id=%s AND b.run_id=%s""",
+            (old,result['run_id']))
+        self.assertEqual(self.cur.fetchone()['n'],6)
+        with self.assertRaisesRegex(DrivingUnavailable, '已变化'):
+            self.collect(coordinate_review=review)
+
+    def test_failed_coordinate_collection_keeps_original_positions_and_published_matrix(self):
+        old = seed_ready(self)
+        review = self.coordinate_review()
+        def fail(*_):
+            self.assertEqual(station_snapshot(self.cur)[0][0]['point'], review[0]['before'])
+            raise DrivingUnavailable('test upstream error')
+        with self.assertRaises(DrivingUnavailable):
+            run_refresh(self.connect, now=self.clock, fetch=fail, sleep=lambda _: None, coordinate_review=review)
+        self.cur.execute('SELECT active_run_id FROM driving_matrix_state')
+        self.assertEqual(self.cur.fetchone()['active_run_id'],old)
+        self.assertEqual(station_snapshot(self.cur)[0][0]['point'],review[0]['before'])
+        self.assertEqual(self.collect(coordinate_review=review)['updated_stations'],1)
+
+    def test_coordinate_review_rejects_reusing_another_stations_pin(self):
+        seed_ready(self)
+        review = self.coordinate_review()
+        review[0]['after'] = station_snapshot(self.cur)[0][1]['point']
+        with self.assertRaisesRegex(DrivingUnavailable, '重合'):
+            self.collect(coordinate_review=review)
+
+    def test_coordinate_review_does_not_overwrite_a_concurrent_station_change(self):
+        old = seed_ready(self)
+        review = self.coordinate_review()
+        def edit_during_collection(*args):
+            self.cur.execute('UPDATE stations SET longitude=121.251000 WHERE id=1')
+            self.admin.commit()
+            return fake_distance(*args)
+        with self.assertRaisesRegex(DrivingUnavailable, '采集期间站点已变化'):
+            run_refresh(self.connect, now=self.clock, fetch=edit_during_collection, sleep=lambda _: None,
+                        coordinate_review=review)
+        self.cur.execute('SELECT active_run_id FROM driving_matrix_state')
+        self.assertEqual(self.cur.fetchone()['active_run_id'],old)
+        self.assertTrue(station_snapshot(self.cur)[0][0]['point'].startswith('121.251000,'))
+
     def test_initial_collects_each_unordered_pair_once_and_every_read_is_offline(self):
         fetch = Mock(side_effect=fake_distance)
         result = run_refresh(self.connect, now=self.clock, fetch=fetch, sleep=lambda _: None)
