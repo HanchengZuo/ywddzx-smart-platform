@@ -107,4 +107,4 @@ def send(subscription, payload, config):
     with NoRedirectSession() as session:
         return webpush(subscription_info=validate_subscription(subscription),data=json.dumps(payload,ensure_ascii=False),
             vapid_private_key=config['private_key'],vapid_claims={'sub':config['subject']},
-            ttl=86400,timeout=12,requests_session=session)
+            ttl=config.get('message_ttl',86400),timeout=12,requests_session=session)

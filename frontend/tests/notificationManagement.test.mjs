@@ -99,6 +99,7 @@ test('compose preserves idempotency on uncertain send, disables changes while se
 
 test('management filters complete server-side send history by business source without changing user filters', async () => {
   const calls = []
+  const moves = []
   const s = setup(managementPath, {
     get: async (url, { params }) => {
       calls.push(params)
@@ -116,7 +117,10 @@ test('management filters complete server-side send history by business source wi
   })
   s.keyword.value = '浦东'
   await s.filter()
-  await s.filterLogs('appeal_area')
+  s.logsSection.value = { scrollIntoView: () => moves.push('scroll'),
+    querySelector: () => ({ focus: () => moves.push('focus') }) }
+  await s.filterLogs('appeal_area', true)
+  assert.deepEqual(moves, ['scroll', 'focus'])
   assert.deepEqual(calls.at(-1), {
     keyword: '浦东',
     status: '',

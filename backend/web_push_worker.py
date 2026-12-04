@@ -3,6 +3,7 @@ import threading
 import uuid
 from psycopg2.extras import RealDictCursor
 from web_push import configuration, send, unseal
+from web_push_schedule import local_now, schedule_ttl
 
 
 def deliver_one(connect, secret, config=None, sender=send, recipients=None):
@@ -12,9 +13,10 @@ def deliver_one(connect, secret, config=None, sender=send, recipients=None):
     lease=str(uuid.uuid4())
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute('''SELECT * FROM web_push_deliveries WHERE
-              (status='queued' AND available_at<=now()) OR (status='sending' AND lease_until<now())
-              ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1''')
+            cur.execute('''SELECT d.* FROM web_push_deliveries d JOIN web_push_messages m ON m.id=d.message_id
+              WHERE ((d.status='queued' AND d.available_at<=now()) OR (d.status='sending' AND d.lease_until<now()))
+                AND (%s OR m.source IS DISTINCT FROM 'daily_schedule')
+              ORDER BY d.id FOR UPDATE OF d SKIP LOCKED LIMIT 1''', (schedule_ttl(local_now()) > 0,))
             job=cur.fetchone()
             if not job:
                 conn.commit();return False
@@ -30,6 +32,9 @@ def deliver_one(connect, secret, config=None, sender=send, recipients=None):
                 conn.commit();return True
             cur.execute('SELECT kind,source,entity_id,push_hint,event_key FROM web_push_messages WHERE id=%s',(job['message_id'],))
             message=cur.fetchone()
+            ttl = schedule_ttl(local_now()) if message['source']=='daily_schedule' else None
+            if ttl == 0:
+                conn.commit();return False
             if message['kind']=='business':
                 from web_push_business import delivery_allowed
                 if not recipients or not delivery_allowed(cur,message,job['user_id'],recipients):
@@ -45,7 +50,8 @@ def deliver_one(connect, secret, config=None, sender=send, recipients=None):
             payload.update(scene=message['source'],hint=message['push_hint'])
         code=None;status='failed';error='推送发送失败，请检查密钥、网络及设备设置。';retry=False
         try:
-            response=sender(unseal(device['subscription_cipher'],secret),payload,config)
+            response=sender(unseal(device['subscription_cipher'],secret),payload,
+                            config if ttl is None else dict(config, message_ttl=ttl))
             code=getattr(response,'status_code',None)
             if code in (200,201,202): status='accepted';error=''
             elif code in (404,410): status='expired';error='订阅已失效，请在设备上重新授权。'

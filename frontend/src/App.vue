@@ -984,8 +984,8 @@ const isRoot = computed(() => authState.role === 'root')
 const isImpersonating = computed(() => Boolean(authState.impersonation?.active))
 const canOpenHeaderNotifications = computed(() =>
   messageUnreadCount.value > 0 && Boolean(authState.token) && !authState.mustChangePassword && !isImpersonating.value)
-const openHeaderNotifications = () => {
-  if (canOpenHeaderNotifications.value) headerNotifications.value?.open()
+const openHeaderNotifications = (event) => {
+  if (canOpenHeaderNotifications.value) headerNotifications.value?.open(event.currentTarget)
 }
 const applyHeaderUnread = (count, changed) => {
   messageUnreadRevision++

@@ -251,6 +251,7 @@ def main():
                     ('staff_availability', {'person_name', 'day', 'available', 'reason', 'revision', 'updated_by', 'history_status', 'is_default'}),
                     ('staff_daily_teams', {'day', 'assignments', 'revision', 'updated_by'}),
                     ('staff_daily_team_events', {'day', 'before_value', 'after_value', 'actor_id'}),
+                    ('web_push_schedule_changes', {'day', 'user_id', 'changed_at'}),
                     ('inspection_schedule_shelf', {'mode', 'scheduled_date', 'inspector_ids', 'plan_team', 'revision', 'status'}),
                     ('inspection_schedule_shelf_events', {'shelf_id', 'action', 'details', 'actor_id'}),
                     ('inspection_schedule_quotas', {'offline_count', 'online_count', 'revision', 'updated_by'}),

@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <dialog ref="dialog" id="header-notifications" class="inbox-popover" aria-labelledby="header-inbox-title"
+    <dialog ref="dialog" id="header-notifications" class="inbox-popover" :style="placement" aria-labelledby="header-inbox-title"
       @close="reset" @click.self="close">
       <section class="inbox-sheet">
         <header class="inbox-heading">
@@ -50,6 +50,8 @@ const loading = ref(false)
 const submitting = ref(false)
 const remaining = ref(0)
 const error = ref('')
+const placement = ref({})
+let anchor
 let controller, serial = 0, disposed = false
 
 const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -105,15 +107,30 @@ async function load() {
     if (ticket === serial) loading.value = false
   }
 }
-function open() {
+function positionAtTrigger() {
+  if (!anchor) return
+  const rect = anchor.getBoundingClientRect()
+  if (!rect.width) return close()
+  const top = Math.min(Math.max(rect.bottom + 8, 12), Math.max(12, window.innerHeight - 160))
+  placement.value = {
+    '--inbox-top': `${top}px`,
+    '--inbox-right': `${Math.max(12, window.innerWidth - rect.right)}px`,
+  }
+}
+function open(trigger) {
   if (!dialog.value || dialog.value.open || submitting.value || !getStoredAuthToken()) return
   reset()
+  anchor = trigger
+  positionAtTrigger()
   dialog.value.showModal()
+  if (anchor) window.addEventListener('resize', positionAtTrigger)
   emit('visibility', true)
   load()
 }
 function reset() {
   if (dialog.value?.open) return
+  if (anchor) window.removeEventListener('resize', positionAtTrigger)
+  anchor = null
   serial++
   controller?.abort()
   items.value = []
@@ -133,6 +150,7 @@ const openAgenda = () => {
 onBeforeUnmount(() => {
   disposed = true
   controller?.abort()
+  if (anchor) window.removeEventListener('resize', positionAtTrigger)
   close()
   emit('visibility', false)
 })
@@ -141,8 +159,10 @@ defineExpose({ open })
 
 <style scoped>
 .inbox-popover {
-  position: fixed; inset: min(70px, 9vh) 20px auto auto; margin: 0; padding: 0;
-  width: min(414px, calc(100vw - 40px)); max-width: none; max-height: min(590px, 82dvh);
+  --inbox-top: 70px; --inbox-right: 20px;
+  position: fixed; inset: var(--inbox-top) var(--inbox-right) auto auto; margin: 0; padding: 0;
+  width: min(414px, calc(100vw - var(--inbox-right) - 12px)); max-width: none;
+  max-height: min(590px, calc(100dvh - var(--inbox-top) - 12px));
   overflow: auto; overscroll-behavior: contain; border: 1px solid #cbdde4; border-radius: 16px;
   background: #fff; color: #183b50; box-shadow: 0 18px 48px #16364936;
 }

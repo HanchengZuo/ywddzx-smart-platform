@@ -50,7 +50,7 @@
           </dl>
           <footer>
             <strong>{{ source.total }} <small>条留痕</small></strong
-            ><button @click="filterLogs(source.key)">查看记录</button>
+            ><button type="button" @click="filterLogs(source.key, true)">查看记录</button>
           </footer>
         </article>
       </div>
@@ -125,10 +125,10 @@
         ><button :disabled="loading || page * 30 >= total" @click="changePage(1)">下一页</button>
       </nav>
     </section>
-    <section class="notification-surface">
+    <section ref="logsSection" class="notification-surface notification-logs" aria-labelledby="notification-logs-title">
       <header class="notification-section-title">
         <div>
-          <h3>消息发送记录</h3>
+          <h3 id="notification-logs-title" tabindex="-1">消息发送记录</h3>
           <p>服务接收按设备计数，不代表已显示或已阅读；“确认收到”由用户本人反馈。</p>
         </div>
         <label
@@ -142,7 +142,12 @@
           </select></label
         >
       </header>
-      <article v-for="record in records" :key="record.id" class="notification-message">
+      <p class="notification-muted" role="status">{{ logSource ? sourceLabel({ source: logSource, kind: logSource }) : '全部来源' }} ·
+        {{ loading ? '正在读取记录…' : error ? '未能读取记录' : `共 ${recordsTotal} 条记录` }}</p>
+      <div v-if="!loading && error" class="notification-error" role="alert">
+        {{ error }} <button type="button" @click="load">重试</button>
+      </div>
+      <article v-for="record in loading || error ? [] : records" :key="record.id" class="notification-message">
         <header>
           <h4>{{ record.title }}</h4>
           <time>{{ formatTime(record.created_at) }}</time>
@@ -165,7 +170,7 @@
           ><button @click="viewDeliveries(record)">查看投递明细</button>
         </footer>
       </article>
-      <p v-if="!records.length" class="notification-empty">暂无发送记录</p>
+      <p v-if="!loading && !error && !records.length" class="notification-empty">当前来源暂无发送记录</p>
       <nav class="notification-pagination">
         <button :disabled="loading || logPage <= 1" @click="changeLogPage(-1)">上一批记录</button
         ><span>{{ logPage }} / {{ Math.max(1, Math.ceil(recordsTotal / 30)) }}</span
@@ -236,6 +241,7 @@ const users = ref([]),
   compose = ref(false),
   sources = ref([]),
   logSource = ref(''),
+  logsSection = ref(null),
   detail = ref(null)
 const metrics = [
   { key: 'total', label: '有效用户' },
@@ -333,9 +339,13 @@ const changeLogPage = (offset) => {
 const sourceLabel = (record) =>
   sources.value.find((entry) => entry.key === record.source)?.name ||
   (record.kind === 'test' ? '设备测试' : record.kind === 'manual' ? '手动通知' : '业务提醒')
-const filterLogs = (source) => {
+const filterLogs = (source, reveal = false) => {
   logSource.value = source
   logPage.value = 1
+  if (reveal) {
+    logsSection.value?.scrollIntoView({ block: 'start' })
+    logsSection.value?.querySelector('h3')?.focus({ preventScroll: true })
+  }
   return load()
 }
 const sent = (message) => {
@@ -385,3 +395,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', keydown)
 })
 </script>
+<style scoped>
+.notification-logs { scroll-margin-top: 92px; }
+</style>
