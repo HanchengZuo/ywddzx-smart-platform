@@ -182,6 +182,45 @@ class PushDatabaseTests(unittest.TestCase):
         self.assertEqual(self.call('/api/management/notifications/send','post',user=2,json={}).status_code,403)
         self.assertEqual(self.client.get('/api/notifications',headers={'X-User':'2','X-Impersonated':'1'}).status_code,403)
 
+    def test_unread_batches_only_acknowledge_visible_ids_for_the_current_recipient(self):
+        first = self.dispatch([2,3])
+        unseen = self.dispatch([2])
+        other = self.dispatch([3])
+        path = '/api/notifications/unread'
+        ack = path + '/read'
+        result = self.call(path,user=2)
+        self.assertEqual(result.headers['Cache-Control'],'private, no-store')
+        self.assertEqual({row['id'] for row in result.json['items']},{first,unseen})
+        self.assertEqual(self.call('/api/notifications',user=2).json['unread'],2)
+        later = self.dispatch([2])
+        for _ in range(2):
+            marked = self.call(ack,'post',user=2,json={'ids':[first,other]})
+            self.assertEqual(marked.status_code,200,marked.json)
+            self.assertEqual(marked.json['unread'],2)
+        self.assertEqual({row['id'] for row in self.call(path,user=2).json['items']},{unseen,later})
+        self.assertEqual({row['id'] for row in self.call(path,user=3).json['items']},{first,other})
+        history = self.call('/api/notifications',user=2).json
+        self.assertEqual(history['total'],3)
+        read = next(row for row in history['items'] if row['id']==first)
+        self.assertIsNotNone(read['read_at'])
+        self.assertIsNone(read['confirmed_at'])
+        self.assertEqual(self.call(ack,'post',user=2,json={'ids':[first]*21}).status_code,400)
+        self.assertEqual(self.call(ack,'post',user=2,json={'ids':['invalid']}).status_code,400)
+        self.assertEqual(self.client.get(path).status_code,401)
+        self.assertEqual(self.client.get(path,headers={'X-User':'2','X-Impersonated':'1'}).status_code,403)
+
+    def test_confirming_test_delivery_does_not_clear_unread(self):
+        self.register()
+        response = self.call('/api/notifications/test','post',user=2,json={
+            'device_key':self.key,'request_id':str(uuid.uuid4())})
+        self.assertEqual(response.status_code,202,response.json)
+        path = f"/api/notifications/{response.json['id']}/confirm-delivery"
+        self.assertEqual(self.call(path,'post',user=3).status_code,404)
+        self.assertEqual(self.call(path,'post',user=2).status_code,200)
+        row = self.call('/api/notifications',user=2).json['items'][0]
+        self.assertIsNotNone(row['confirmed_at'])
+        self.assertIsNone(row['read_at'])
+
     def test_message_locator_resolves_old_pages_and_never_exposes_another_inbox(self):
         ids=[str(uuid.uuid4()) for _ in range(43)]
         with self.connect() as conn,conn.cursor() as cur:

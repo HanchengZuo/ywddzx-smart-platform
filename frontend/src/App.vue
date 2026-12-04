@@ -146,8 +146,9 @@
     <header class="mobile-topbar">
       <button class="mobile-menu-btn" type="button" @click="toggleMobileMenu">☰</button>
       <div class="mobile-topbar-title">{{ sidebarTitle }}</div>
-      <button class="mobile-notification-button" type="button" @click="go('/notifications')"
-        :aria-label="`通知中心，${messageUnreadCount}条未读`">信
+      <button class="mobile-notification-button" type="button" @click="openHeaderNotifications"
+        aria-haspopup="dialog" :aria-expanded="headerNotificationsOpen" :aria-disabled="!canOpenHeaderNotifications"
+        :aria-label="`通知，${messageUnreadCount}条未读`">信
         <span v-if="messageUnreadCount > 0" class="notification-unread-badge">{{ messageUnreadCount > 99 ? '99+' : messageUnreadCount }}</span>
       </button>
       <ScheduleTaskInbox v-if="!authState.mustChangePassword && (isSupervisor || scheduleTaskPendingCount > 0)" :key="'mobile:' + authState.userId" compact :count="scheduleTaskPendingCount" :agenda="scheduleAgenda" @count="scheduleTaskPendingCount = $event" />
@@ -479,8 +480,9 @@
             </div>
           </div>
           <ScheduleTaskInbox v-if="!authState.mustChangePassword && (isSupervisor || scheduleTaskPendingCount > 0)" :key="authState.userId" :count="scheduleTaskPendingCount" :agenda="scheduleAgenda" @count="scheduleTaskPendingCount = $event" />
-          <button class="header-notification-button" type="button" @click="go('/notifications')"
-            :aria-label="`通知中心，${messageUnreadCount}条未读`">通知
+          <button class="header-notification-button" type="button" @click="openHeaderNotifications"
+            aria-haspopup="dialog" :aria-expanded="headerNotificationsOpen" :aria-disabled="!canOpenHeaderNotifications"
+            :aria-label="`通知，${messageUnreadCount}条未读`">通知
             <span v-if="messageUnreadCount > 0" class="notification-unread-badge">{{ messageUnreadCount > 99 ? '99+' : messageUnreadCount }}</span>
           </button>
           <div class="header-user-card">
@@ -512,6 +514,9 @@
         <router-view v-if="!authState.mustChangePassword" />
       </main>
       <PushNotificationBridge v-if="!authState.mustChangePassword && !isImpersonating" :key="authState.userId" :user-id="authState.userId" />
+      <HeaderNotifications v-if="authState.token && !authState.mustChangePassword && !isImpersonating"
+        :key="authState.token" ref="headerNotifications"
+        @unread="applyHeaderUnread" @visibility="headerNotificationsOpen = $event" />
     </div>
 
     <div v-if="authState.mustChangePassword" class="force-password-overlay" role="dialog" aria-modal="true">
@@ -662,6 +667,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import PushNotificationBridge from './components/PushNotificationBridge.vue'
+import HeaderNotifications from './components/HeaderNotifications.vue'
 import axios from 'axios'
 import { createAdaptivePolling } from './utils/adaptivePolling'
 import { useRoute, useRouter } from 'vue-router'
@@ -794,6 +800,9 @@ const loginVersionModalOpen = ref(false)
 const sessionCheckIntervalMs = 60 * 1000
 const notificationRefreshIntervalMs = 60 * 1000
 const messageUnreadCount = ref(0)
+const headerNotifications = ref(null)
+const headerNotificationsOpen = ref(false)
+let messageUnreadRevision = 0
 const notificationCacheTtlMs = 15 * 1000
 const notificationForceMinIntervalMs = 3000
 const serverResourceRefreshIntervalMs = 30 * 1000
@@ -973,6 +982,16 @@ const passwordRuleStatus = computed(() => {
 })
 const isRoot = computed(() => authState.role === 'root')
 const isImpersonating = computed(() => Boolean(authState.impersonation?.active))
+const canOpenHeaderNotifications = computed(() =>
+  messageUnreadCount.value > 0 && Boolean(authState.token) && !authState.mustChangePassword && !isImpersonating.value)
+const openHeaderNotifications = () => {
+  if (canOpenHeaderNotifications.value) headerNotifications.value?.open()
+}
+const applyHeaderUnread = (count, changed) => {
+  messageUnreadRevision++
+  messageUnreadCount.value = count
+  if (changed) window.dispatchEvent(new Event('header-notifications-read'))
+}
 const canSwitchAccounts = computed(() => isRoot.value || isImpersonating.value)
 const isSupervisor = computed(() => isSupervisorRole(authState.role))
 const isStationManager = computed(() => authState.role === 'station_manager')
@@ -1549,8 +1568,8 @@ const scheduleNotificationTrailingRefresh = () => {
   }, Math.max(0, notificationForceMinIntervalMs - (Date.now() - notificationSummaryStartedAt)))
 }
 
-const applyNotificationSummary = (payload = {}) => {
-  messageUnreadCount.value = Number(payload.message_unread_count || 0)
+const applyNotificationSummary = (payload = {}, updateUnread = true) => {
+  if (updateUnread) messageUnreadCount.value = Number(payload.message_unread_count || 0)
   certificateUnreadCount.value = Number(payload.certificate_unread_count || 0)
   feedbackUnreadCount.value = Number(payload.feedback_unread_count || 0)
   inspectionSignPendingCount.value = Number(payload.inspection_sign_pending_count || 0)
@@ -1619,10 +1638,11 @@ const refreshNotificationSummary = async ({ force = false, markFeedback = route.
 
   clearNotificationTrailingRefresh()
   notificationSummaryStartedAt = now
+  const unreadRevision = messageUnreadRevision
   notificationSummaryInFlight = axios.get('/api/notifications/summary', { timeout: 15000 })
     .then((response) => {
       if (getStoredAuthToken() !== token) return
-      applyNotificationSummary(response.data || {})
+      applyNotificationSummary(response.data || {}, unreadRevision === messageUnreadRevision)
       if (markFeedback) feedbackUnreadCount.value = 0
       notificationSummaryFetchedAt = Date.now()
     })
@@ -4336,6 +4356,8 @@ textarea:focus {
 .header-notification-button:hover { background:#dcefeb; border-color:#73aba3; }
 .mobile-notification-button { position:relative; flex-shrink:0; width:32px; height:34px; padding:0;
   border:1px solid #bcd9d5; border-radius:10px; background:#eff8f6; color:#0f6861; font:inherit; font-weight:700; }
+.header-notification-button[aria-disabled='true'],
+.mobile-notification-button[aria-disabled='true'] { cursor:default; background:#f5f8fa; color:#556777; border-color:#dce5eb; }
 .mobile-notification-button .notification-unread-badge { position:absolute; right:-6px; top:-6px; min-width:16px; height:16px; font-size:10px; padding:0 3px; }
 .notification-unread-badge {
   display:inline-flex; align-items:center; justify-content:center; min-width:19px; height:19px;

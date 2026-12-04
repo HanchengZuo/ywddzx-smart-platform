@@ -148,7 +148,7 @@
           <h3>
             系统消息 <small>{{ unread }} 条未读</small>
           </h3>
-          <p>推送服务已接收不等于设备已显示。收到系统通知后，可手动确认，帮助排查设备接收情况。</p>
+          <p>这里保留消息历史；通过右上角「通知」查看未读消息时，系统会自动更新已读状态。</p>
         </div>
       </header>
       <article
@@ -185,12 +185,10 @@
               class="notification-action-link"
               >前往办理</RouterLink
             >
-            <button v-if="!item.read_at" :disabled="busy || refreshing" @click="mark(item, false)">
-              标为已读</button
-            ><button
-              v-if="!item.confirmed_at"
+            <button
+              v-if="item.kind === 'test' && !item.confirmed_at"
               :disabled="busy || refreshing"
-              @click="mark(item, true)"
+              @click="confirmTestDelivery(item)"
             >
               确认收到系统推送
             </button>
@@ -387,11 +385,12 @@ const testPush = () =>
     await read()
     notice.value = '测试通知已进入队列，通常30秒左右开始投递。收到系统通知后请确认。'
   })
-const mark = (item, confirm) =>
+const confirmTestDelivery = (item) =>
   action(async () => {
-    await axios.post(`/api/notifications/${item.id}/read`, { confirm }, { timeout: 10000 })
+    await axios.post(`/api/notifications/${item.id}/confirm-delivery`, {}, { timeout: 10000 })
     await read()
   })
+const refreshInboxAfterHeader = () => read().catch(() => {})
 const changePage = (offset) => {
   if (busy.value || refreshing.value) return
   page.value += offset
@@ -407,6 +406,7 @@ watch(
   },
 )
 onMounted(() => {
+  window.addEventListener('header-notifications-read', refreshInboxAfterHeader)
   refresh()
   timer = setInterval(() => {
     if (!document.hidden && !busy.value && !refreshing.value && !reading.value)
@@ -416,6 +416,7 @@ onMounted(() => {
   }, 15000)
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('header-notifications-read', refreshInboxAfterHeader)
   alive = false
   readSerial++
   readController?.abort()

@@ -14,6 +14,10 @@
 
 参考：[Microsoft Authenticator添加其他帐户](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator)、[Fernet加密说明](https://cryptography.io/en/latest/fernet/)。
 
+## v14.1 顶部未读通知速览
+
+桌面与手机顶部「通知」仅在有未读消息时打开弹窗，不改变当前页面。每次最多展示20条，呈现后按当前账号及本批消息ID自动标为已读；未展示和新到达的消息保留角标。通知中心继续保留历史与设备测试确认，测试回执不替代已读状态。系统推送定位到具体消息的行为不变，无数据库迁移。
+
 ## v14.0 档期与巡检排班加载提速
 
 巡检排班对新版页面启用无损的共享字段传输格式（`wire=shared-v1`），普通请求和写入响应保留原结构。将跨表的实绩锁定检查按站点和期间去重；人员档期复用周表数据，并一次读取所需日期的执行锁。前端用替换式快照，复用单元格展示结果。统计口径、编辑权限与冲突校验不变，无数据库迁移。

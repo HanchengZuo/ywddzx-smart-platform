@@ -9,6 +9,7 @@ from web_push_business import SOURCES
 
 CAPABILITIES={'supported','unsupported','ios_install_required','insecure','unknown'}
 PERMISSIONS={'default','granted','denied','unavailable'}
+UNREAD_BATCH_SIZE = 20
 
 
 def public_device(row):
@@ -113,6 +114,39 @@ def register_web_push(app, *, connect, has_permission):
                 configured=config['ready'],public_key=config['public_key'],page=page,focus_found=found)
         return run(operation)
 
+    @bp.get('/api/notifications/unread')
+    def unread_batch():
+        def operation(cur, user):
+            cur.execute('''SELECT m.id,m.title,m.body,m.kind,m.source,m.action_path,m.entity_id,m.sender_name,m.created_at
+              FROM web_push_recipients r JOIN web_push_messages m ON m.id=r.message_id
+              WHERE r.user_id=%s AND r.read_at IS NULL ORDER BY m.created_at DESC,m.id LIMIT %s''',
+                        (user['id'], UNREAD_BATCH_SIZE))
+            response = jsonify(items=cur.fetchall())
+            response.headers['Cache-Control'] = 'private, no-store'
+            return response
+        return run(operation)
+
+    @bp.post('/api/notifications/unread/read')
+    def read_batch():
+        def operation(cur, user):
+            ids = source().get('ids')
+            if not isinstance(ids, list) or not 1 <= len(ids) <= UNREAD_BATCH_SIZE:
+                raise ValueError('未读通知批次无效，请重新查看。')
+            if any(not isinstance(value, str) or len(value) != 36 for value in ids):
+                raise ValueError('通知标识无效。')
+            try:
+                ids = [str(uuid.UUID(value)) for value in ids]
+            except ValueError:
+                raise ValueError('通知标识无效。') from None
+            cur.execute('''UPDATE web_push_recipients SET read_at=now()
+              WHERE user_id=%s AND message_id=ANY(%s::uuid[]) AND read_at IS NULL''', (user['id'], ids))
+            cur.execute('SELECT count(*) AS unread FROM web_push_recipients WHERE user_id=%s AND read_at IS NULL',
+                        (user['id'],))
+            response = jsonify(success=True, **cur.fetchone())
+            response.headers['Cache-Control'] = 'private, no-store'
+            return response
+        return run(operation)
+
     @bp.put('/api/notifications/preference')
     def preference():
         def operation(cur,user):
@@ -213,8 +247,18 @@ def register_web_push(app, *, connect, has_permission):
               WHERE d.device_hash=%s AND d.user_id=%s AND d.active AND COALESCE(p.enabled,TRUE)''',(token,user['id']))
             row=cur.fetchone()
             if not row: raise ValueError('请先开启通知并订阅当前设备。')
-            identifier=enqueue(cur,user,[user['id']],'浏览器推送测试','这是当前设备的测试通知。收到系统通知后，请点击下方“确认收到系统推送”。','test',data.get('request_id'),str(row['id']))
+            identifier=enqueue(cur,user,[user['id']],'浏览器推送测试','这是当前设备的测试通知。收到系统推送后，可在通知中心的测试记录中确认。','test',data.get('request_id'),str(row['id']))
             return jsonify(success=True,id=identifier),202
+        return run(operation)
+
+    @bp.post('/api/notifications/<uuid:identifier>/confirm-delivery')
+    def confirm_delivery(identifier):
+        def operation(cur, user):
+            cur.execute('''UPDATE web_push_recipients r SET confirmed_at=COALESCE(r.confirmed_at,now())
+              FROM web_push_messages m WHERE r.message_id=m.id AND m.id=%s AND m.kind='test'
+              AND r.user_id=%s RETURNING r.message_id''', (str(identifier), user['id']))
+            if not cur.fetchone(): return jsonify(error='测试通知不存在或无权查看。'),404
+            return jsonify(success=True)
         return run(operation)
 
     @bp.post('/api/notifications/<uuid:identifier>/read')

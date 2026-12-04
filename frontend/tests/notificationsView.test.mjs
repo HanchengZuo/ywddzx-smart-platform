@@ -37,6 +37,8 @@ function setup(overrides = {}) {
     window: {
       Notification: { permission: 'granted' },
       dispatchEvent: (event) => events.push(event.type),
+      addEventListener() {},
+      removeEventListener() {},
     },
     document: { hidden: false, getElementById: () => null },
     Event,

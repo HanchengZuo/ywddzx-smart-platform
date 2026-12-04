@@ -35,6 +35,7 @@ test('forced notification refreshes are coalesced and one trailing request still
     notificationSummaryStartedAt: 0, notificationSummaryFetchedAt: 0, notificationSummaryInFlight: null,
     notificationSummaryTrailingTimer: null, notificationSummaryPending: false,
     notificationForceMinIntervalMs: 3000, notificationCacheTtlMs: 15000,
+    messageUnreadRevision: 0,
     axios: { get: async () => { requests++; return { data: {} } } },
     applyNotificationSummary: () => applied++,
     window: {
@@ -56,4 +57,25 @@ test('forced notification refreshes are coalesced and one trailing request still
   assert.equal(requests, 2)
   assert.equal(applied, 2)
   assert.equal(timers.size, 0)
+})
+
+test('a pending summary refresh cannot resurrect a badge cleared by the notification popover', async () => {
+  let resolve, applied
+  const context = {
+    Date: { now: () => 10000 }, route: { path: '/' }, isLoginPage: { value: false },
+    isPasswordChangeModeActive: () => false, isUsableAuthToken: () => true, getStoredAuthToken: () => 'session',
+    notificationSummaryStartedAt: 0, notificationSummaryFetchedAt: 0, notificationSummaryInFlight: null,
+    notificationSummaryTrailingTimer: null, notificationSummaryPending: false, messageUnreadRevision: 0,
+    notificationForceMinIntervalMs: 3000, notificationCacheTtlMs: 15000,
+    axios: { get: () => new Promise(done => { resolve = done }) },
+    applyNotificationSummary: (payload, updateUnread) => { applied = [payload.message_unread_count, updateUnread] },
+    window: { clearTimeout() {} },
+  }
+  const refresh = runInNewContext(section('clearNotificationTrailingRefresh', 'applyNotificationSummary') +
+    section('refreshNotificationSummary', 'resetServerResourceState') + '\nrefreshNotificationSummary', context)
+  const pending = refresh({ force: true })
+  context.messageUnreadRevision++
+  resolve({ data: { message_unread_count: 2 } })
+  await pending
+  assert.deepEqual(applied, [2, false])
 })

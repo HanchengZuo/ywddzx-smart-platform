@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.1', date: '2026-12-04', title: '顶部未读通知速览',
+    summary: '点击顶部未读角标即可在当前页面查看通知，查看后自动清除对应未读状态。',
+    items: ['桌面和手机均支持通知弹窗；无未读消息时不打开，也不跳转。', '通知中心保留历史和设备测试确认，不再手动标记已读。'] },
   { version: 'v14.0', date: '2026-12-01', title: '档期与巡检排班加载提速',
     summary: '减少重复查询、排班数据传输和单元格渲染计算，保留实时业务校验。',
     items: ['排班列表共享人员与分组信息，切换周期无需额外等待。', '周档期复用日历、人员及实绩数据，合并派工锁定查询。'] },
