@@ -423,6 +423,38 @@ class PushDatabaseTests(unittest.TestCase):
         data=self.call('/api/management/notifications?log_page=2').json
         self.assertEqual(data['records'],[]);self.assertEqual(data['records_total'],1)
 
+    def test_management_dates_filter_all_logs_before_pagination_in_shanghai_time(self):
+        entries=[
+            ('开始前','manual','2026-12-03 15:59:59+00'),
+            ('当天起点','manual','2026-12-03 16:00:00+00'),
+            ('当天末尾','manual','2026-12-04 15:59:59.999999+00'),
+            ('次日起点','manual','2026-12-04 16:00:00+00'),
+            ('测试消息','test','2026-12-04 01:00:00+00'),
+        ]+[(f'批次{i}','manual','2026-12-04 00:00:00+00') for i in range(29)]
+        with self.connect() as conn,conn.cursor() as cur:
+            cur.executemany('''INSERT INTO web_push_messages(id,request_id,sender_name,title,body,kind,created_at)
+                VALUES(%s,%s,'管理员',%s,'记录',%s,%s)''',
+                [(str(uuid.uuid4()),str(uuid.uuid4()),*entry) for entry in entries])
+        endpoint='/api/management/notifications'
+        query='log_source=manual&log_date_start=2026-12-04&log_date_end=2026-12-04'
+        first=self.call(f'{endpoint}?{query}').json
+        second=self.call(f'{endpoint}?{query}&log_page=2').json
+        self.assertEqual(first['records_total'],31)
+        self.assertEqual(first['records'][0]['title'],'当天末尾')
+        self.assertEqual(len(first['records']),30)
+        self.assertEqual([record['title'] for record in second['records']],['当天起点'])
+        self.assertEqual(self.call(f'{endpoint}?log_date_start=2026-12-04').json['records_total'],33)
+        self.assertEqual(self.call(f'{endpoint}?log_date_end=2026-12-03').json['records_total'],1)
+        self.assertEqual(self.call(f'{endpoint}?log_date_end=2026-12-02').json['records_total'],0)
+        self.assertEqual(self.call(f'{endpoint}?{query}',user=2).status_code,403)
+
+    def test_management_rejects_invalid_or_reversed_dates(self):
+        endpoint='/api/management/notifications'
+        for query in ('log_date_start=2026-02-30','log_date_end=20261204',
+                      'log_date_start=2026-12-05&log_date_end=2026-12-04'):
+            with self.subTest(query=query):
+                self.assertEqual(self.call(f'{endpoint}?{query}').status_code,400)
+
     def test_rate_limit_preserves_existing_messages_and_limits_new_requests(self):
         for _ in range(5):self.dispatch()
         response=self.call('/api/management/notifications/send','post',json={

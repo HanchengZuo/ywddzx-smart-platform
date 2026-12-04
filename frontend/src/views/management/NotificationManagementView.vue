@@ -131,18 +131,29 @@
           <h3 id="notification-logs-title" tabindex="-1">消息发送记录</h3>
           <p>服务接收按设备计数，不代表已显示或已阅读；“确认收到”由用户本人反馈。</p>
         </div>
-        <label
-          >消息来源<select v-model="logSource" @change="filterLogs(logSource)">
+      </header>
+      <form class="notification-log-filters" @submit.prevent="filterLogDates">
+        <label class="notification-log-source">
+          消息来源
+          <select v-model="logSource" @change="filterLogs(logSource)">
             <option value="">全部记录</option>
             <option v-for="source in sources" :key="source.key" :value="source.key">
               {{ source.name }}
             </option>
             <option value="manual">手动通知</option>
             <option value="test">设备测试</option>
-          </select></label
-        >
-      </header>
+          </select>
+        </label>
+        <label>开始日期<input v-model="logDateStart" type="date" @input="logDateError = ''" /></label>
+        <label>结束日期<input v-model="logDateEnd" type="date" @input="logDateError = ''" /></label>
+        <div class="notification-log-actions">
+          <button class="primary" :disabled="loading">筛选日期</button>
+          <button type="button" :disabled="!canClearLogDates" @click="clearLogDates">清除日期</button>
+        </div>
+      </form>
+      <p v-if="logDateError" class="notification-error" role="alert">{{ logDateError }}</p>
       <p class="notification-muted" role="status">{{ logSource ? sourceLabel({ source: logSource, kind: logSource }) : '全部来源' }} ·
+        {{ logPeriodLabel }} ·
         {{ loading ? '正在读取记录…' : error ? '未能读取记录' : `共 ${recordsTotal} 条记录` }}</p>
       <div v-if="!loading && error" class="notification-error" role="alert">
         {{ error }} <button type="button" @click="load">重试</button>
@@ -170,7 +181,7 @@
           ><button @click="viewDeliveries(record)">查看投递明细</button>
         </footer>
       </article>
-      <p v-if="!loading && !error && !records.length" class="notification-empty">当前来源暂无发送记录</p>
+      <p v-if="!loading && !error && !records.length" class="notification-empty">当前筛选条件下暂无发送记录</p>
       <nav class="notification-pagination">
         <button :disabled="loading || logPage <= 1" @click="changeLogPage(-1)">上一批记录</button
         ><span>{{ logPage }} / {{ Math.max(1, Math.ceil(recordsTotal / 30)) }}</span
@@ -220,7 +231,7 @@
 </template>
 <script setup>
 import { AREA_ROLE_LABELS } from '@/utils/roles'
-import { onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import axios from 'axios'
 import { pushDeviceStatus } from '../../utils/webPush'
 import NotificationCompose from '../../components/NotificationCompose.vue'
@@ -241,8 +252,22 @@ const users = ref([]),
   compose = ref(false),
   sources = ref([]),
   logSource = ref(''),
+  logDateStart = ref(''),
+  logDateEnd = ref(''),
+  logDateError = ref(''),
+  logDates = ref({ start: '', end: '' }),
   logsSection = ref(null),
   detail = ref(null)
+const logPeriodLabel = computed(() => {
+  const { start, end } = logDates.value
+  if (start && end) return start === end ? start : `${start} 至 ${end}`
+  if (start) return `${start} 起`
+  if (end) return `截至 ${end}`
+  return '不限日期'
+})
+const canClearLogDates = computed(() => Boolean(
+  logDateStart.value || logDateEnd.value || logDates.value.start || logDates.value.end,
+))
 const metrics = [
   { key: 'total', label: '有效用户' },
   { key: 'enabled', label: '已开通推送' },
@@ -280,7 +305,7 @@ const roleLabel = (value) =>
     development_plan: '发展计划部',
   })[value] || value
 const formatTime = (value) =>
-  value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未上报'
+  value ? new Date(value).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' }) : '尚未上报'
 let applied = { keyword: '', status: '' },
   generation = 0,
   alive = true
@@ -307,13 +332,15 @@ async function load() {
         page: page.value,
         log_page: logPage.value,
         log_source: logSource.value,
+        ...(logDates.value.start && { log_date_start: logDates.value.start }),
+        ...(logDates.value.end && { log_date_end: logDates.value.end }),
       },
     })
     if (!alive || id !== generation) return
     users.value = data.items
     summary.value = data.summary
     records.value = data.records
-    recordsTotal.value = data.records_total || data.records.length
+    recordsTotal.value = data.records_total ?? data.records.length
     total.value = data.total
     configured.value = data.configured
     sources.value = data.sources || []
@@ -348,12 +375,27 @@ const filterLogs = (source, reveal = false) => {
   }
   return load()
 }
+const filterLogDates = () => {
+  const start = logDateStart.value
+  const end = logDateEnd.value
+  if (start && end && start > end) {
+    logDateError.value = '开始日期不能晚于结束日期。'
+    return
+  }
+  logDateError.value = ''
+  logDates.value = { start, end }
+  return filterLogs(logSource.value)
+}
+const clearLogDates = () => {
+  logDateStart.value = ''
+  logDateEnd.value = ''
+  return filterLogDates()
+}
 const sent = (message) => {
   compose.value = false
   notice.value = message
   logSource.value = ''
-  logPage.value = 1
-  return load()
+  return clearLogDates()
 }
 async function view(url, label) {
   const current = { title: label, items: [], loading: true, error: '' }
@@ -397,4 +439,33 @@ onBeforeUnmount(() => {
 </script>
 <style scoped>
 .notification-logs { scroll-margin-top: 92px; }
+.notification-log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 14px;
+  padding: 12px;
+  border: 1px solid #dce7ef;
+  border-radius: 10px;
+  background: #f6f9fb;
+}
+.notification-log-filters label {
+  display: grid;
+  flex: 1 1 140px;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+.notification-log-filters .notification-log-source { flex-basis: 180px; }
+.notification-log-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 700px) {
+  .notification-log-filters { column-gap: 8px; }
+  .notification-log-filters label { flex-basis: 44%; }
+  .notification-log-filters .notification-log-source,
+  .notification-log-actions { flex-basis: 100%; }
+}
 </style>

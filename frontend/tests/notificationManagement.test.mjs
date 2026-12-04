@@ -133,3 +133,36 @@ test('management filters complete server-side send history by business source wi
   const source = readFileSync(new URL(managementPath, import.meta.url), 'utf8')
   assert.ok(!source.includes('type="checkbox"'))
 })
+
+test('send history combines applied dates with source, resets page and clears only dates', async () => {
+  const calls = []
+  const s = setup(managementPath, {
+    get: async (url, { params }) => {
+      calls.push(params)
+      return { data: { items: [], records: [], summary: {}, records_total: 0, total: 0 } }
+    },
+  })
+  await s.filterLogs('daily_schedule')
+  await s.changeLogPage(1)
+  s.logDateStart.value = '2026-12-04'
+  s.logDateEnd.value = '2026-12-03'
+  await s.filterLogDates()
+  assert.match(s.logDateError.value, /不能晚于/)
+  assert.equal(calls.length, 2)
+  s.logDateEnd.value = '2026-12-05'
+  await s.filterLogDates()
+  assert.equal(s.logPeriodLabel.value, '2026-12-04 至 2026-12-05')
+  assert.equal(calls.at(-1).log_page, 1)
+  assert.equal(calls.at(-1).log_source, 'daily_schedule')
+  assert.equal(calls.at(-1).log_date_start, '2026-12-04')
+  assert.equal(calls.at(-1).log_date_end, '2026-12-05')
+  await s.filterLogs('manual', true)
+  assert.equal(calls.at(-1).log_date_start, '2026-12-04')
+  await s.changeLogPage(1)
+  assert.equal(calls.at(-1).log_date_end, '2026-12-05')
+  await s.clearLogDates()
+  assert.equal(s.logPeriodLabel.value, '不限日期')
+  assert.equal(calls.at(-1).log_source, 'manual')
+  assert.equal(calls.at(-1).log_page, 1)
+  assert.ok(!('log_date_start' in calls.at(-1)) && !('log_date_end' in calls.at(-1)))
+})

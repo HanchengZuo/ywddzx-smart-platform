@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.2.1', date: '2026-12-04', title: '消息发送记录日期筛选',
+    summary: '发送记录支持按北京时间选择发送日期，可与消息来源组合查询。',
+    items: ['开始、结束日期可单独使用；结束日期包含当天，可一键清除日期。'] },
   { version: 'v14.2', date: '2026-12-04', title: '通知入口与巡检提醒合并',
     summary: '未读弹窗贴近触发入口，业务记录可定位；巡检安排确认站点后合并发送。',
     items: ['北京时间08:00至20:00处理巡检推送，连续调整合并，同方案不重复通知。', '外勤同组共用一条记录，内勤只看本人任务；消息展示日期、组别、外勤或内勤和站点。'] },

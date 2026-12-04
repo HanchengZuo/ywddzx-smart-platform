@@ -1,6 +1,6 @@
 """Authenticated device ownership, personal inbox and permission-scoped administration."""
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from flask import Blueprint, g, jsonify, request
 from psycopg2.extras import RealDictCursor
 from web_push import configuration, device_key, device_labels, digest, seal, validate_subscription
@@ -10,6 +10,18 @@ from web_push_business import SOURCES
 CAPABILITIES={'supported','unsupported','ios_install_required','insecure','unknown'}
 PERMISSIONS={'default','granted','denied','unavailable'}
 UNREAD_BATCH_SIZE = 20
+
+
+def parse_log_date(value):
+    if not value:
+        return None
+    try:
+        day = date.fromisoformat(value)
+        if day.isoformat() == value:
+            return day
+    except ValueError:
+        pass
+    raise ValueError('发送日期格式无效，请选择有效日期。')
 
 
 def public_device(row):
@@ -302,8 +314,22 @@ def register_web_push(app, *, connect, has_permission):
             log_source=request.args.get('log_source','')
             if log_source not in ('','manual','test',*[entry['key'] for entry in SOURCES]):
                 raise ValueError('消息来源无效。')
-            log_where="WHERE (%s='' OR m.source=%s OR m.kind=%s)"
-            log_args=[log_source]*3
+            start_date=parse_log_date(request.args.get('log_date_start'))
+            end_date=parse_log_date(request.args.get('log_date_end'))
+            if start_date and end_date and start_date > end_date:
+                raise ValueError('开始日期不能晚于结束日期。')
+            log_conditions=[]
+            log_args=[]
+            if log_source:
+                log_conditions.append('(m.source=%s OR m.kind=%s)')
+                log_args.extend([log_source,log_source])
+            if start_date:
+                log_conditions.append("m.created_at >= (%s::timestamp AT TIME ZONE 'Asia/Shanghai')")
+                log_args.append(start_date)
+            if end_date:
+                log_conditions.append("m.created_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Asia/Shanghai')")
+                log_args.append(end_date)
+            log_where='WHERE '+' AND '.join(log_conditions) if log_conditions else ''
             cur.execute('SELECT count(*) AS n FROM web_push_messages m '+log_where,log_args)
             records_total=cur.fetchone()['n']
             cur.execute('''SELECT m.id,m.title,m.body,m.sender_name,m.created_at,m.kind,m.source,m.entity_id,m.action_path,
