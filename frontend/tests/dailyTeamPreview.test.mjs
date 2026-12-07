@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFileSync } from 'node:fs'
-import { reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { personnelApplyPlan } from '../src/utils/datedPlans.js'
 import {
   movePreviewStudent,
@@ -21,6 +21,25 @@ test('unassigned managers default to field duty regardless of history, without o
     rotation: { people: [{ id: 1, preferred: 'online' }] },
   }
   assert.deepEqual({ ...script.initialSession(data).managerModes }, { 1: 'offline', 2: 'online', 3: 'online' })
+})
+
+test('attendance headers toggle numeric sort while preserving the original order of ties and source rows', () => {
+  const source = readFileSync(new URL('../src/components/DailyInspectionTeams.vue', import.meta.url), 'utf8')
+  const people = [{ id: 1, offline: 26, online: 2 }, { id: 2, offline: 7, online: 10 },
+    { id: 3, offline: 7, online: 0 }, { id: 4, offline: 3, online: 7 }]
+  const script = vm.createContext({ ref, computed, rotation: ref({ people }) })
+  vm.runInContext(source.slice(source.indexOf('const rotationSortColumns'), source.indexOf('const rotationById')) +
+    '\n globalThis.rows = () => displayedRotationRows.value.map(row => row.id);', script)
+  assert.deepEqual(script.rows(), [1, 2, 3, 4])
+  script.sortRotationRows('offline')
+  assert.deepEqual(script.rows(), [4, 2, 3, 1])
+  script.sortRotationRows('offline')
+  assert.deepEqual(script.rows(), [1, 2, 3, 4])
+  script.sortRotationRows('online')
+  assert.deepEqual(script.rows(), [3, 1, 4, 2])
+  script.sortRotationRows('online')
+  assert.deepEqual(script.rows(), [2, 4, 1, 3])
+  assert.deepEqual(people.map(row => row.id), [1, 2, 3, 4])
 })
 
 function fixture() {

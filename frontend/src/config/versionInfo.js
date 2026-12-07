@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.3.3', date: '2026-12-07', title: '个人出勤明细排序',
+    summary: '点击外勤或内勤表头可按出勤天数升序、降序排列。',
+    items: ['排序只改变明细显示，不影响轮换和分组结果。'] },
   { version: 'v14.3.2', date: '2026-12-07', title: '管理人员默认现场巡检',
     summary: '一键安排巡检默认给未分工的管理人员选择现场带队，可手动改为视频巡检。',
     items: ['历史建议仍可查看，已保存分工和实绩约束不变。'] },
