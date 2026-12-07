@@ -27,7 +27,7 @@
         @dismiss="warningToast = ''"
       />
       <div class="team-body">
-        <PlanningDateSelection :model-value="selectedDates" :options="dateOptions" :disabled="loading || saving" @update:model-value="selectDates" />
+        <PlanningDateSelection title="选择安排日期" :model-value="selectedDates" :options="dateOptions" :disabled="loading || saving" @update:model-value="selectDates" />
         <nav v-if="selectedDates.length > 1" class="planning-day-tabs" aria-label="逐日配置巡检方案">
           <button v-for="date in selectedDates" :key="date" type="button" :class="{ active: activeDay === date }" :disabled="loading || saving" @click="activateDay(date)">
             {{ date }}<small>{{ sessionFor(date)?.preview ? '待采用草案' : sessionFor(date)?.context?.updated_at ? '已保存安排' : '待确定分工' }}</small>
@@ -49,20 +49,25 @@
           <p v-if="!context.people.length" class="warning">该日没有有空且账号匹配的人员，请取消选择该日期，或先调整人员档期。</p>
           <details
             v-if="editable && context.working"
-            class="manager-step"
+            class="planning-stage manager-step"
             :open="!(preview?.groups || context.groups).length"
           >
             <summary class="step-heading">
               <b>01</b>
-              <div>
+              <div class="step-copy">
                 <strong>确定管理人员分工</strong
                 ><small
                   >该日有空的 {{ managers.length }} 位管理人员 ·
                   {{ students.length }} 位大学生</small
                 >
               </div>
+              <span class="stage-status" :class="{ ready: managersAssigned === managers.length }">
+                {{ managers.length ? `已选 ${managersAssigned} / ${managers.length}` : '无管理人员' }}
+              </span>
+              <span class="stage-chevron" aria-hidden="true"></span>
             </summary>
-            <div v-for="person in managers" :key="person.id" class="manager-row">
+            <div class="manager-rows">
+              <div v-for="person in managers" :key="person.id" class="manager-row">
               <div>
                 <strong
                   >{{ person.display_name }}
@@ -92,65 +97,73 @@
                   视频巡检 · 内勤
                 </option>
               </select>
-            </div>
-            <p v-if="!managers.length" class="warning">
-              该日没有有空的管理人员，大学生只能安排视频巡检，不会形成无带队人的外勤组。
-            </p>
-            <p class="method">
-              管理人员分工可参考历史建议；确认后，系统按内外勤实绩轮换大学生。每个外勤组先保障至少1名持证成员，再尽量排满5人，人数不足时均匀分配，其余排内勤。
-            </p>
-            <button
-              type="button"
-              class="primary"
-              :disabled="!batchReady || loading || saving"
-              @click="createPreview"
-            >
-              智能生成巡检方案（{{ selectedDates.length }}天）
-            </button>
-            <p v-if="hasDispatchedMembers" class="method">
-              智能生成保留已派站外勤组和已有任务实绩的人员；未开工人员仍可在下方拖动调整后采用。
-            </p>
-          </details>
-          <details v-if="rotation" class="rotation-panel" :open="rotation.ran">
-            <summary class="rotation-title">
-              <div>
-                <strong>内外勤均衡依据</strong>
-                <small>{{ rotation.start }} 至 {{ rotation.end }} · {{ rotation.lookback }} 天实绩</small>
               </div>
-              <span :class="['rotation-status', { ran: rotation.ran }]">
-                {{ rotation.ran ? '算法已运行' : '待生成方案' }}
-              </span>
-            </summary>
-            <div class="rotation-content">
-              <p>按人、按巡检方式各计出勤天数，同一天同一方式只计一次；视频须已确认完成，只有派工不计实绩。</p>
-              <ol class="rotation-steps">
-                <li><b>01</b> 保留人工分工和派工、实绩约束</li>
-                <li><b>02</b> 先满足准驾，每个外勤组最多 {{ rotation.capacity }} 人</li>
-                <li><b>03</b> 外勤天数减内勤天数，差值越小越优先外勤</li>
-              </ol>
-              <p v-if="rotation.ran">{{ rotationSummary }}<template v-if="preview?.moves?.length"> 下表保留算法原始结果，拖动后的结果见下方分组。</template></p>
-              <div class="rotation-table-wrap">
-                <table class="rotation-table">
-                  <thead><tr><th>人员</th><th>外勤</th><th>内勤</th><th>轮换倾向</th><th>{{ rotation.ran ? '生成结果' : '安排规则' }}</th></tr></thead>
-                  <tbody>
-                    <tr v-for="row in rotation.people" :key="row.id">
-                      <th scope="row">{{ row.name }}</th>
-                      <td>{{ row.offline }} 天</td>
-                      <td>{{ row.online }} 天</td>
-                      <td :class="{ 'rotation-emphasis': row.preferred }">{{ rotationPreference(row) }}</td>
-                      <td><strong v-if="row.proposed">{{ modeName(row.proposed) }} · </strong>{{ rotationBasis(row) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <p v-if="!managers.length" class="warning">该日无有空的管理人员，只能安排视频巡检。</p>
+              <p v-else class="manager-note">轮换建议可手动调整；已派站外勤组和已有实绩的分工在生成时保留。</p>
             </div>
           </details>
-          <section class="result-step">
-            <div class="step-heading">
+          <section v-if="rotation && editable && context.working" class="planning-stage rotation-panel" aria-labelledby="daily-rotation-title">
+            <header class="step-heading">
               <b>02</b>
-              <div>
-                <strong>{{ preview ? '待采用的所选日期巡检方案' : '当前生效的所选日期巡检安排' }}</strong
-                ><small>{{
+              <div class="step-copy">
+                <h4 id="daily-rotation-title">内外勤均衡算法</h4>
+                <small>回看 {{ rotation.lookback }} 天 · {{ rotation.start }} 至 {{ rotation.end }}</small>
+              </div>
+              <span class="stage-status" :class="{ ready: rotation.ran }">
+                {{ rotation.ran ? '算法已运行' : '尚未运行' }}
+              </span>
+            </header>
+            <div class="rotation-content">
+              <div class="rotation-sources">
+                <article class="field-source">
+                  <strong>外勤 · 巡检记录与派站名单</strong>
+                  <p>本人有现场记录，或当天在外勤站点派工名单中，均计外勤。只分组未派站不计。</p>
+                </article>
+                <article class="video-source">
+                  <strong>内勤 · 本人确认完成的记录</strong>
+                  <p>按本人参与且已确认完成的视频巡检记录统计，仅派工不计。</p>
+                </article>
+              </div>
+              <p class="rotation-rule"><b>轮换规则</b> 同人、同日、同方式只计 1 天。外勤天数减内勤天数，差值越小越优先外勤；先保障带队、准驾和实绩约束，每组最多 {{ rotation.capacity }} 人。</p>
+              <div class="rotation-toolbar">
+                <p role="status">{{ rotation.ran ? rotationSummary : batchReady ? '分工已就绪，可以生成草案。' : '请先完成所选日期的管理人员分工。' }}</p>
+                <div class="rotation-actions">
+                  <button v-if="preview?.source === 'generated'" type="button" @click="showPlan">查看方案 ↓</button>
+                  <button type="button" class="primary" :disabled="!batchReady || loading || saving" @click="createPreview">
+                    智能生成巡检方案（{{ selectedDates.length }}天）
+                  </button>
+                </div>
+              </div>
+              <details class="rotation-details">
+                <summary>
+                  <strong>个人出勤与轮换明细</strong>
+                  <span>{{ rotation.people.length }} 人</span>
+                  <span class="stage-chevron" aria-hidden="true"></span>
+                </summary>
+                <p v-if="rotation.ran && preview?.moves?.length" class="rotation-caption">明细保留算法生成时的结果，手动调整以第 03 步方案为准。</p>
+                <div class="rotation-table-wrap">
+                  <table class="rotation-table">
+                    <thead><tr><th scope="col">人员</th><th scope="col">外勤</th><th scope="col">内勤</th><th scope="col">轮换倾向</th><th scope="col">{{ rotation.ran ? '生成分工' : '安排规则' }}</th></tr></thead>
+                    <tbody>
+                      <tr v-for="row in rotation.people" :key="row.id">
+                        <th scope="row">{{ row.name }}</th>
+                        <td><strong>{{ row.offline }}</strong> 天<small v-if="row.dispatch_only" class="dispatch-count">派工补计 {{ row.dispatch_only }} 天</small></td>
+                        <td><strong>{{ row.online }}</strong> 天</td>
+                        <td><span class="rotation-preference" :class="row.preferred">{{ rotationPreference(row) }}</span></td>
+                        <td><strong v-if="row.proposed">{{ modeName(row.proposed) }}</strong><small>{{ rotationBasis(row) }}</small></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </div>
+          </section>
+          <section class="planning-stage result-step" aria-labelledby="daily-team-plan">
+            <div class="step-heading">
+              <b v-if="editable && context.working">03</b>
+              <div class="step-copy">
+                <h4 id="daily-team-plan" ref="planHeading" tabindex="-1">巡检方案</h4>
+                <small>{{
                   preview
                     ? '仅为草案 · 调整不自动生效，采用后覆盖所选日期安排'
                     : context.updated_at
@@ -158,7 +171,11 @@
                       : '所选日期尚未安排分组'
                 }}</small>
               </div>
+              <span class="stage-status" :class="{ ready: context.updated_at && !preview }">
+                {{ preview ? '待采用草案' : context.updated_at ? '当前生效' : '尚未分组' }}
+              </span>
             </div>
+            <div class="plan-content">
             <p v-if="success" class="applied-notice" role="status">{{ success }}</p>
             <section
               v-if="unassignedPeople.length"
@@ -314,6 +331,7 @@
                 unsafeGroups.map((g) => g.name).join('、')
               }}尚无持准驾证成员。请调整预览；已保存分组请先维护人员准驾证资料或调整成员，不能派现场任务。
             </p>
+            </div>
           </section>
           <details v-if="context.excluded.length" class="excluded">
             <summary>未参与安排的人员（{{ context.excluded.length }}）</summary>
@@ -382,9 +400,6 @@ function warn(message) {
   warningSequence.value++
 }
 const lockGroups = computed(() => preview.value?.groups || context.value?.groups || [])
-const hasDispatchedMembers = computed(() =>
-  lockGroups.value.some((g) => g.members.some((p) => p.dispatch_locked || p.field_dispatched)),
-)
 const personLocked = (p) =>
   lockGroups.value.some((g) => g.members.some((m) => m.id === p.id && m.dispatch_locked))
 const fieldDispatched = p => lockGroups.value.some(g => g.mode === 'offline' && g.members.some(m => m.id === p.id && m.field_dispatched))
@@ -396,6 +411,7 @@ const groupLocked = (g) =>
 const managers = computed(() =>
   (context.value?.people || []).filter((p) => p.position === '管理人员'),
 )
+const managersAssigned = computed(() => managers.value.filter(p => managerModes.value[p.id]).length)
 const students = computed(() =>
   (context.value?.people || []).filter((p) => p.position === '大学生'),
 )
@@ -419,6 +435,11 @@ const rotationSummary = computed(() => {
   const matched = withPreference.filter(row => row.preferred === row.proposed).length
   return `${ranked.length} 人参与自动分组，其中 ${withPreference.length} 人有轮换倾向，${matched} 人排到建议分工。`
 })
+const planHeading = ref(null)
+function showPlan() {
+  planHeading.value?.scrollIntoView({ block: 'start' })
+  planHeading.value?.focus({ preventScroll: true })
+}
 const displayGroups = computed(() => {
   const groups = preview.value?.groups || context.value?.groups || []
   return editable.value &&
@@ -822,15 +843,27 @@ header > button {
   color: #617b92;
   margin: 0 0 16px;
 }
+.planning-stage {
+  margin: 0 0 14px;
+  min-width: 0;
+  border: 1px solid #d3e2eb;
+  border-radius: 13px;
+  background: #fff;
+}
 .step-heading {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
-  margin: 18px 0 12px;
+  padding: 13px 15px;
+  margin: 0;
 }
+summary.step-heading { cursor: pointer; list-style: none; }
+summary.step-heading::-webkit-details-marker,
+.rotation-details summary::-webkit-details-marker { display: none; }
 .step-heading > b {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
   display: grid;
   place-items: center;
   border-radius: 8px;
@@ -838,15 +871,39 @@ header > button {
   color: #25637f;
   font-size: 12px;
 }
-.step-heading strong {
-  font-size: 14px;
+.step-copy { flex: 1; min-width: 0; }
+.step-heading strong, .step-heading h4 {
+  font-size: 15px;
+  line-height: 1.35;
+  margin: 0;
 }
 .step-heading small {
   display: block;
-  font-size: 10px;
-  color: #73889c;
+  font-size: 12px;
+  color: #567083;
   margin-top: 4px;
 }
+.stage-status {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: #455d73;
+  background: #ecf2f7;
+  font-size: 12px;
+  font-weight: 650;
+}
+.stage-status.ready { color: #176456; background: #e0f2ea; }
+.stage-chevron {
+  flex: 0 0 7px;
+  height: 7px;
+  border-right: 1.5px solid #55778b;
+  border-bottom: 1.5px solid #55778b;
+  transform: rotate(45deg);
+  margin-right: 2px;
+  margin-top: -3px;
+}
+details[open] > summary > .stage-chevron { transform: rotate(225deg); margin-top: 3px; }
+.manager-rows, .plan-content { padding: 0 15px 14px; }
 .manager-row {
   display: flex;
   justify-content: space-between;
@@ -876,57 +933,52 @@ select {
   padding: 8px;
   max-width: 55%;
 }
-.manager-step {
-  border-bottom: 1px solid #dae5ee;
-  padding-bottom: 18px;
-}
+.manager-note { margin: 10px 0 0; color: #4f6979; font-size: 12px; line-height: 1.6; }
 .manager-row .rotation-hint { color: #24756d; font-size: 12px; }
 .rotation-panel {
-  margin-top: 16px;
-  border: 1px solid #c9e0e5;
-  border-radius: 12px;
-  background: linear-gradient(150deg, #edf7f7, #fff 60%);
+  border-color: #b4d5db;
+  background: linear-gradient(148deg, #eef8f7, #fff 64%);
   color: #254854;
 }
-.rotation-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 12px 14px;
-  cursor: pointer;
-  list-style: none;
-}
-.rotation-title::-webkit-details-marker { display: none; }
-.rotation-title small { display: block; margin-top: 3px; color: #526d78; }
-.rotation-status {
-  border-radius: 999px;
-  padding: 4px 9px;
-  background: #eef1f5;
-  font-size: 12px;
-}
-.rotation-status.ran { color: #176456; background: #d9f1ea; }
-.rotation-status::after { content: ' ▾'; }
-.rotation-panel[open] .rotation-status::after { content: ' ▴'; }
-.rotation-content { padding: 0 14px 14px; font-size: 13px; line-height: 1.55; }
-.rotation-content p { margin: 0 0 10px; }
-.rotation-steps {
+.rotation-panel .step-heading > b { background: #236d74; color: #fff; }
+.rotation-content { padding: 0 15px 14px; font-size: 13px; line-height: 1.6; }
+.rotation-sources {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 6px;
-  padding: 0;
-  margin: 0 0 10px;
-  list-style: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
 }
-.rotation-steps li { padding: 7px 9px; background: #edf4f7; border-radius: 7px; }
-.rotation-steps b { color: #246a72; margin-right: 4px; }
-.rotation-table-wrap { overflow: auto; max-height: 260px; }
-.rotation-table { border-collapse: separate; border-spacing: 0; width: 100%; background: #fff; text-align: left; }
-.rotation-table th, .rotation-table td { padding: 7px 6px; border-bottom: 1px solid #e5edf1; }
-.rotation-table thead { position: sticky; top: 0; background: #e8f2f4; }
-.rotation-table th:first-child, .rotation-table td:nth-child(2), .rotation-table td:nth-child(3) { white-space: nowrap; }
-.rotation-emphasis { color: #176456; font-weight: 600; }
+.rotation-sources article {
+  border: 1px solid #cbe3df;
+  border-left: 3px solid #32917f;
+  border-radius: 8px;
+  padding: 9px 11px;
+  background: #f5fbf9;
+}
+.rotation-sources .video-source { border-color: #d3e2f0; border-left-color: #557eac; background: #f5f9ff; }
+.rotation-sources p { margin: 3px 0 0; color: #486575; font-size: 12px; }
+.rotation-rule { margin: 10px 0; color: #476373; }
+.rotation-rule b { color: #234d59; margin-right: 5px; }
+.rotation-toolbar, .rotation-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rotation-toolbar { justify-content: space-between; margin: 10px 0; }
+.rotation-toolbar p { margin: 0; flex: 1 1 230px; }
+.rotation-actions .primary { font-weight: 650; }
+.rotation-details { border: 1px solid #d3e6e9; border-radius: 8px; background: #fff; }
+.rotation-details summary { display: flex; align-items: center; gap: 9px; padding: 9px 11px; list-style: none; cursor: pointer; }
+.rotation-details summary strong { flex: 1; }
+.rotation-details summary span:not(.stage-chevron) { font-size: 12px; color: #4f6777; }
+.rotation-caption { margin: 0 0 8px; padding: 0 11px; color: #596c79; }
+.rotation-table-wrap { overflow: auto; max-height: 310px; border-top: 1px solid #d3e6e9; }
+.rotation-table { border-collapse: separate; border-spacing: 0; width: 100%; text-align: left; font-variant-numeric: tabular-nums; }
+.rotation-table th, .rotation-table td { padding: 7px 9px; border-bottom: 1px solid #e5edf1; vertical-align: top; }
+.rotation-table thead { position: sticky; top: 0; background: #eaf4f5; }
+.rotation-table tbody tr:nth-child(even) { background: #f7fafc; }
+.rotation-table th:first-child { white-space: nowrap; }
+.rotation-table small { display: block; color: #526e7b; line-height: 1.35; }
+.rotation-table .dispatch-count { color: #176456; }
+.rotation-preference { display: inline-block; border-radius: 5px; padding: 1px 5px; color: #566b7c; background: #eff3f7; }
+.rotation-preference.offline { color: #176456; background: #e1f2e9; }
+.rotation-preference.online { color: #2e5380; background: #e7f0fa; }
+#daily-team-plan { scroll-margin-top: 15px; }
 .team-groups {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1136,6 +1188,11 @@ footer > span {
   .manager-row {
     align-items: flex-start;
   }
+  .step-heading, .manager-rows, .rotation-content, .plan-content { padding-inline: 10px; }
+  .rotation-sources { grid-template-columns: 1fr; gap: 6px; }
+  .rotation-table { font-size: 12px; }
+  .rotation-table th, .rotation-table td { padding-inline: 4px; }
+  .rotation-preference { padding-inline: 3px; }
   footer > span {
     flex-basis: 100%;
   }

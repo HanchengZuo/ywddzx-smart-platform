@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.3.1', date: '2026-12-07', title: '外勤派工纳入轮换统计',
+    summary: '外勤历史合并本人巡检记录和已派站名单，内勤仍按本人已确认的视频记录统计。',
+    items: ['同人同日同方式去重，可查看派工补计天数。', '巡检安排分为管理人员分工、内外勤均衡算法、巡检方案三步。'] },
   { version: 'v14.3', date: '2026-12-07', title: '人员档期内外勤轮换',
     summary: '一键安排巡检参考近期实绩均衡内外勤，外勤每车最多5人。',
     items: ['查看每个人的外勤、内勤天数、轮换倾向及生成依据。', '保留管理人员确认、准驾和实绩保护规则；外勤组含带队人最多5人。'] },

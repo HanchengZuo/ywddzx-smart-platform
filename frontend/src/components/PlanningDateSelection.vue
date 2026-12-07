@@ -1,6 +1,6 @@
 <template>
   <section class="planning-dates">
-    <header><div><strong>01 · 选择安排日期</strong><p>{{ hint }}</p></div><span>已选 {{ modelValue.length }} 天</span></header>
+    <header><div><strong>{{ title }}</strong><p>{{ hint }}</p></div><span>已选 {{ modelValue.length }} 天</span></header>
     <div class="date-options" role="group" aria-label="安排日期（可多选）">
       <label v-for="option in options" :key="option.day" :class="{ selected: modelValue.includes(option.day) }">
         <input type="checkbox" :value="option.day" :checked="modelValue.includes(option.day)"
@@ -14,7 +14,8 @@
 </template>
 <script setup>
 const props = defineProps({ modelValue: { type: Array, default: () => [] }, options: { type: Array, default: () => [] },
-  disabled: Boolean, hint: { type: String, default: '先选择日期，再逐日确定管理人员分工；每个日期的草案独立保留。' } })
+  disabled: Boolean, title: { type: String, default: '01 · 选择安排日期' },
+  hint: { type: String, default: '先选择日期，再逐日确定管理人员分工；每个日期的草案独立保留。' } })
 const emit = defineEmits(['update:modelValue'])
 function toggle(day) {
   emit('update:modelValue', props.modelValue.includes(day) ? props.modelValue.filter(value => value !== day) : [...props.modelValue, day].sort())

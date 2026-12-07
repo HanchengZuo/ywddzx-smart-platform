@@ -70,35 +70,43 @@ def roster_people(cur):
     return result
 
 
-def daily_modes(cur, ids, start, end, *, include_ids=False, completed_only=False, field_crew=False):
+def daily_modes(cur, ids, start, end, *, include_ids=False, completed_only=False):
     if not ids or start>=end: return {}
     evidence = ',array_agg(DISTINCT ins.id) AS record_ids' if include_ids else ''
     completion = 'AND ' + completed_record_sql('t.checklist_mode') if completed_only else ''
-    crew = """UNION SELECT ins.id,task.user_id FROM inspection_schedule_tasks task
-      JOIN inspections ins ON ins.station_id=task.station_id AND ins.inspection_table_id=task.table_id
-        AND ins.inspection_date=task.scheduled_date AND ins.created_at>=task.created_at
-        AND task.team_ids @> to_jsonb(ARRAY[ins.inspector_id])
-      JOIN inspection_tables crew_table ON crew_table.id=ins.inspection_table_id
-      WHERE task.user_id=ANY(%s) AND task.scheduled_date >= %s AND task.scheduled_date < %s
-        AND task.mode='offline' AND task.status<>'cancelled' AND crew_table.checklist_mode='offline'""" if field_crew else ''
-    crew_args = (ids, start, end) if field_crew else ()
     cur.execute(f'''WITH participants AS (
       SELECT id AS inspection_id,inspector_id FROM inspections WHERE inspection_date >= %s AND inspection_date < %s
       UNION SELECT issue.inspection_id,issue.inspector_id FROM issues issue JOIN inspections ins ON ins.id=issue.inspection_id
         WHERE ins.inspection_date >= %s AND ins.inspection_date < %s
-      {crew}
     ) SELECT p.inspector_id,ins.inspection_date::text AS day,t.checklist_mode AS mode,COUNT(DISTINCT ins.id) AS n{evidence}
       FROM participants p JOIN inspections ins ON ins.id=p.inspection_id
       JOIN inspection_tables t ON t.id=ins.inspection_table_id
       WHERE p.inspector_id=ANY(%s) AND t.checklist_mode IN ('offline','online')
       {completion}
-      GROUP BY p.inspector_id,ins.inspection_date,t.checklist_mode''', (start, end, start, end, *crew_args, ids))
+      GROUP BY p.inspector_id,ins.inspection_date,t.checklist_mode''', (start, end, start, end, ids))
     result = defaultdict(list)
     for row in cur.fetchall():
         value = dict(mode=row['mode'],count=row['n'])
         if include_ids: value['record_ids'] = row['record_ids']
         result[(row['inspector_id'], row['day'])].append(value)
     return result
+
+
+def field_dispatch_days(cur, ids, start, end):
+    """Use saved station assignments, including history superseded after its scheduled day."""
+    if not ids or start >= end:
+        return set()
+    cur.execute('''SELECT user_id,scheduled_date::text AS day FROM (
+      SELECT user_id,scheduled_date FROM inspection_schedule_tasks
+      WHERE user_id=ANY(%s) AND scheduled_date >= %s AND scheduled_date < %s AND mode='offline'
+        AND (status<>'cancelled' OR (created_at < scheduled_date+1 AND cancelled_at >= scheduled_date+1))
+      UNION
+      SELECT p.user_id::integer,c.scheduled_date FROM inspection_schedule_cells c
+      CROSS JOIN LATERAL jsonb_array_elements_text(c.inspector_ids) AS p(user_id)
+      WHERE c.scheduled_date >= %s AND c.scheduled_date < %s AND c.mode IN ('offline','annual')
+        AND c.inspector_ids<>'[]'::jsonb AND p.user_id::integer=ANY(%s)
+    ) dispatched''', (ids, start, end, start, end, ids))
+    return {(row['user_id'], row['day']) for row in cur.fetchall()}
 
 
 def available_people(cur, day, *, window=None):

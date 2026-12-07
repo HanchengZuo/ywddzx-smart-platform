@@ -7,7 +7,8 @@ import secrets
 from datetime import timedelta
 from flask import g, jsonify, request
 from schedule_common import ScheduleConflict, day_value, lock_schedule, require_workday, today
-from staff_availability import STAFF, VIEW, EDIT, available_people, daily_modes, excluded_reason, ensure_today_availability
+from staff_availability import (STAFF, VIEW, EDIT, available_people, daily_modes, excluded_reason,
+                                ensure_today_availability, field_dispatch_days)
 from staff_actuals import actuals_window, assert_actuals_window
 from inspection_schedule import sync_personnel_plans
 from staff_daily_teams import (adjust_preview, adjust_members, clean_assignments, group_assignments, historical_field_balance,
@@ -26,10 +27,16 @@ def rotation_history(cur, day, as_of, people, cache):
     ids = tuple(sorted(p['id'] for p in people))
     key = (end, ids)
     if key not in cache:
-        counts = {uid: dict(offline=0, online=0) for uid in ids}
-        for (uid, _), modes in daily_modes(cur, list(ids), start, end, completed_only=True, field_crew=True).items():
+        counts = {uid: dict(offline=0, online=0, dispatch_only=0) for uid in ids}
+        recorded_field = set()
+        for (uid, recorded_day), modes in daily_modes(cur, list(ids), start, end, completed_only=True).items():
             for mode in modes:
                 counts[uid][mode['mode']] += 1
+                if mode['mode'] == 'offline':
+                    recorded_field.add((uid, recorded_day))
+        for uid, _ in field_dispatch_days(cur, list(ids), start, end) - recorded_field:
+            counts[uid]['offline'] += 1
+            counts[uid]['dispatch_only'] += 1
         cache[key] = counts
     return cache[key], start.isoformat(), (end-timedelta(days=1)).isoformat()
 
@@ -49,6 +56,13 @@ def rotation_explanation(history, start, end, people, before, assignments=None):
                          proposed=proposed.get(uid, {}).get('mode')))
     return dict(start=start, end=end, lookback=ROTATION_LOOKBACK, capacity=FIELD_TEAM_CAPACITY,
                 ran=assignments is not None, people=rows)
+
+
+def current_rotation(cur, day, window, result, cache):
+    people = result['people']
+    history, start, end = rotation_history(cur, day, window.as_of, people, cache)
+    before = [p for group in result['groups'] for p in group['members']]
+    return rotation_explanation(history, start, end, people, before)
 
 
 def stored_assignments(result):
@@ -86,6 +100,7 @@ def context(cur, day):
 
 
 def process_day(cur, actor, data, can_edit, history_cache=None):
+    history_cache = history_cache if history_cache is not None else {}
     if day_value(data.get('day')) < today():
         raise ScheduleConflict('排班日期已过去，请重新选择今天或未来日期。')
     day = planning_days([data.get('day')], earliest=today())[0]
@@ -136,15 +151,14 @@ def process_day(cur, actor, data, can_edit, history_cache=None):
             raise ValueError('随机预览标识不合法，请重新预览。')
         if not result['people']: raise ValueError('所选日期没有已确认有空且匹配账号的人员。')
         annotated = [p for group in result['groups'] for p in group['members']]
-        history, start, end = rotation_history(cur, day, window.as_of, result['people'],
-                                               history_cache if history_cache is not None else {})
+        history, start, end = rotation_history(cur, day, window.as_of, result['people'], history_cache)
         assignments = propose_teams(result['people'], annotated, data.get('manager_modes'), seed, history)
         rotation = rotation_explanation(history, start, end, result['people'], annotated, assignments)
         token = proposal_token(actor, dict(result, rotation=rotation), assignments, seed)
         if data['action'] in ('confirm', 'apply'):
             if data['action'] == 'apply' and data.get('source') != 'generated':
                 raise ValueError('请选择智能生成方案或当前安排进行调整。')
-            if token != data.get('token'): raise ScheduleConflict('档期、站点排班或实绩已变化，请重新预览。')
+            if token != data.get('token'): raise ScheduleConflict('档期、站点排班或历史出勤已变化，请重新预览。')
             assignments = adjust_preview(result['people'], assignments, data.get('student_leaders', {}))
             assignments = adjust_members(result['people'], assignments, data.get('moves', []))
             assignments = clean_assignments(assignments)
@@ -161,6 +175,8 @@ def process_day(cur, actor, data, can_edit, history_cache=None):
         fresh = context(cur, day)
         fresh['current_token'] = proposal_token(actor, fresh, stored_assignments(fresh))
         result.update(fresh)
+        if 'rotation' not in result:
+            result['rotation'] = current_rotation(cur, day, window, fresh, history_cache)
         seed_daily_shelf(cur,actor,day,group_assignments(stored_assignments(result)),result['revision'])
         assert_actuals_window(window,today())
     return result
@@ -212,9 +228,7 @@ def register_staff_daily_teams(app, *, connect, has_permission):
                     result = context(cur, day)
                     result['current_token'] = proposal_token(actor, result, stored_assignments(result))
                     if can_edit:
-                        history, start, end = rotation_history(cur, day, window.as_of, result['people'], history_cache)
-                        result['rotation'] = rotation_explanation(history, start, end, result['people'],
-                            [p for group in result['groups'] for p in group['members']])
+                        result['rotation'] = current_rotation(cur, day, window, result, history_cache)
                     results.append(dict(result, can_edit=can_edit))
             else:
                 if not can_edit: raise PermissionError('当前账号不能安排巡检。')

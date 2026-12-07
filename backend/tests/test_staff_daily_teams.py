@@ -120,7 +120,7 @@ class DailyTeamDatabaseTests(unittest.TestCase):
         self.assertEqual(result.status_code,200,result.json)
         return result
 
-    def test_history_counts_distinct_completed_days_and_rechecks_preview(self):
+    def test_rotation_combines_field_dispatch_and_records_without_counting_video_dispatch(self):
         self.record(table=1, inspector=10, day='2026-10-15')
         self.record(table=1, inspector=10, day='2026-10-15')
         self.record(table=7, inspector=10, day='2026-10-16', completion='待检查人确认')
@@ -129,7 +129,12 @@ class DailyTeamDatabaseTests(unittest.TestCase):
         self.cur.execute("""INSERT INTO inspection_schedule_tasks(mode,year,period_number,column_key,station_id,station_name,table_id,
             table_name,user_id,team_ids,scheduled_date,period_start,created_at)
             VALUES('offline',2026,4,'odor',1,'测试站',1,'现场表',12,'[10,12]','2026-10-15','2026-10-01','2026-10-15'),
-            ('offline',2026,4,'odor',2,'另一站',1,'现场表',13,'[13]','2026-10-15','2026-10-01','2026-10-15')""")
+            ('offline',2026,4,'odor',2,'另一站',1,'现场表',13,'[13]','2026-10-15','2026-10-01','2026-10-15'),
+            ('offline',2026,4,'odor',1,'测试站',1,'现场表',10,'[10,12]','2026-10-15','2026-10-01','2026-10-15'),
+            ('offline',2026,4,'financial',1,'测试站',2,'现场表',12,'[10,12]','2026-10-15','2026-10-01','2026-10-15'),
+            ('online',2026,10,'safety_video',2,'另一站',7,'视频表',13,'[13]','2026-10-16','2026-10-01','2026-10-15'),
+            ('offline',2026,4,'financial',2,'另一站',2,'现场表',11,'[11]','2026-10-20','2026-10-01','2026-10-15'),
+            ('offline',2026,1,'metering_video',1,'测试站',7,'计量视频',2,'[2]','2026-10-13','2026-01-01','2026-10-13')""")
         self.admin.commit()
         result=self.post(manager_modes={'2':'offline','3':'online','6':'online'})
         self.assertEqual(result.status_code,200,result.json)
@@ -139,12 +144,38 @@ class DailyTeamDatabaseTests(unittest.TestCase):
         rows={row['id']:row for row in rotation['people']}
         self.assertEqual((rows[10]['offline'],rows[10]['online'],rows[10]['preferred'],rows[10]['proposed']),(1,0,'online','online'))
         self.assertEqual((rows[11]['offline'],rows[11]['online'],rows[11]['preferred']),(0,1,'offline'))
-        self.assertEqual(rows[12]['offline'],1)
-        self.assertEqual(rows[13]['offline'],0)
+        self.assertEqual(rows[10]['dispatch_only'],0)
+        self.assertEqual((rows[12]['offline'],rows[12]['dispatch_only']),(1,1))
+        self.assertEqual((rows[13]['offline'],rows[13]['online'],rows[13]['dispatch_only']),(1,0,1))
+        self.assertEqual((rows[2]['offline'],rows[2]['dispatch_only'],rows[2]['preferred']),(1,1,'online'))
         self.record(table=1, inspector=10, day='2026-10-14')
         adopted=self.post('confirm',manager_modes={'2':'offline','3':'online','6':'online'},
                           seed=result.json['seed'],token=result.json['token'])
         self.assertEqual(adopted.status_code,409,adopted.json)
+
+    def test_rotation_uses_historical_roster_and_legacy_cells_but_not_unassigned_groups(self):
+        self.cur.execute("""INSERT INTO inspection_schedule_tasks(mode,year,period_number,column_key,station_id,station_name,
+            table_id,table_name,user_id,team_ids,scheduled_date,period_start,created_at,status,cancelled_at)
+            VALUES('offline',2026,4,'odor',1,'测试站',1,'现场表',2,'[2]','2026-10-12','2026-10-01','2026-10-10','cancelled','2026-10-11'),
+            ('offline',2026,4,'odor',1,'测试站',1,'现场表',3,'[3]','2026-10-12','2026-10-01','2026-10-10','cancelled','2026-10-13'),
+            ('offline',2026,4,'odor',1,'测试站',1,'现场表',6,'[6]','2026-10-12','2026-10-01','2026-10-10','expired',NULL)""")
+        self.cur.execute("""INSERT INTO inspection_schedule_cells(mode,year,period_number,station_id,column_key,inspector_ids,revision,scheduled_date)
+            VALUES('offline',2026,4,1,'odor','[2,3]',1,'2026-10-13'),
+                  ('online',2026,10,1,'safety_video','[2]',1,'2026-10-14')""")
+        self.cur.execute("""INSERT INTO staff_daily_teams(day,assignments,revision) VALUES('2026-10-14',
+            '[{"id":2,"mode":"offline","leader_id":2,"group_name":"外勤测试组","position":"管理人员","display_name":"步雪琼"}]',1)""")
+        self.admin.commit()
+        settings=self.client.get('/api/staff-availability/today-inspection')
+        self.assertEqual(settings.status_code,200,settings.json)
+        rows={row['id']:row for row in settings.json['rotation']['people']}
+        self.assertEqual((rows[2]['offline'],rows[2]['online'],rows[2]['dispatch_only']),(1,0,1))
+        self.assertEqual((rows[3]['offline'],rows[3]['dispatch_only']),(2,2))
+        self.assertEqual((rows[6]['offline'],rows[6]['dispatch_only']),(1,1))
+        self.confirm()
+        current=self.client.get('/api/staff-availability/today-inspection').json
+        response=self.post('apply',revision=current['revision'],token=current['current_token'],source='current')
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertFalse(response.json['rotation']['ran'])
 
     def test_shared_save_rejects_removed_cancel_and_station_auto_keeps_teams_together(self):
         preview=self.post().json
