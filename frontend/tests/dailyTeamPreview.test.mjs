@@ -10,6 +10,19 @@ import {
   currentTeamDraft,
 } from '../src/utils/dailyTeamPreview.js'
 
+test('unassigned managers default to field duty regardless of history, without overriding saves or actuals', () => {
+  const source = readFileSync(new URL('../src/components/DailyInspectionTeams.vue', import.meta.url), 'utf8')
+  const script = vm.createContext({})
+  vm.runInContext(source.slice(source.indexOf('function lockedMode('), source.indexOf('function activateDay(')), script)
+  const manager = (id, extras) => ({ id, position: '管理人员', ...extras })
+  const data = {
+    people: [manager(1), manager(2), manager(3, { execution_modes: ['online'] }), { id: 4, position: '大学生' }],
+    groups: [{ members: [{ id: 2, mode: 'online' }] }],
+    rotation: { people: [{ id: 1, preferred: 'online' }] },
+  }
+  assert.deepEqual({ ...script.initialSession(data).managerModes }, { 1: 'offline', 2: 'online', 3: 'online' })
+})
+
 function fixture() {
   const leader = (id) => ({
     id,

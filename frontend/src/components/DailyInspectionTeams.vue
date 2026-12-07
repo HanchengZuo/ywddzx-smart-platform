@@ -99,7 +99,7 @@
               </select>
               </div>
               <p v-if="!managers.length" class="warning">该日无有空的管理人员，只能安排视频巡检。</p>
-              <p v-else class="manager-note">轮换建议可手动调整；已派站外勤组和已有实绩的分工在生成时保留。</p>
+              <p v-else class="manager-note">未安排的管理人员默认现场带队，可改为视频巡检。历史轮换建议仅供参考。</p>
             </div>
           </details>
           <section v-if="rotation && editable && context.working" class="planning-stage rotation-panel" aria-labelledby="daily-rotation-title">
@@ -560,9 +560,8 @@ function saveActive() {
 }
 function initialSession(data) {
   const members = data.groups.flatMap(group => group.members)
-  const recommendations = Object.fromEntries((data.rotation?.people || []).map(row => [row.id, row.preferred]))
   return { context: data, preview: null, managerModes: Object.fromEntries(data.people.filter(p => p.position === '管理人员')
-    .map(p => [p.id, lockedMode(p) || members.find(member => member.id === p.id)?.mode || recommendations[p.id] || ''])) }
+    .map(p => [p.id, lockedMode(p) || members.find(member => member.id === p.id)?.mode || 'offline'])) }
 }
 function activateDay(date, persist = true) {
   if (persist) saveActive()

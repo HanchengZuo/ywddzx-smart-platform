@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.3.2', date: '2026-12-07', title: '管理人员默认现场巡检',
+    summary: '一键安排巡检默认给未分工的管理人员选择现场带队，可手动改为视频巡检。',
+    items: ['历史建议仍可查看，已保存分工和实绩约束不变。'] },
   { version: 'v14.3.1', date: '2026-12-07', title: '外勤派工纳入轮换统计',
     summary: '外勤历史合并本人巡检记录和已派站名单，内勤仍按本人已确认的视频记录统计。',
     items: ['同人同日同方式去重，可查看派工补计天数。', '巡检安排分为管理人员分工、内外勤均衡算法、巡检方案三步。'] },
