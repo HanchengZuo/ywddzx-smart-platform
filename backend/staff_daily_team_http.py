@@ -11,10 +11,10 @@ from staff_availability import (STAFF, VIEW, EDIT, available_people, daily_modes
                                 ensure_today_availability, field_dispatch_days)
 from staff_actuals import actuals_window, assert_actuals_window
 from inspection_schedule import sync_personnel_plans
-from staff_daily_teams import (adjust_preview, adjust_members, clean_assignments, group_assignments, historical_field_balance,
+from staff_daily_teams import (FIELD_TEAM_TARGET, adjust_preview, adjust_members, clean_assignments, group_assignments, historical_field_balance,
                               move_student, propose_teams, save_teams, team_days, validate_team_changes, annotate_dispatch_locks)
 from staff_dispatch_execution import change_modes, execution_locks
-from driving_permits import FIELD_TEAM_CAPACITY, validate_driving_teams
+from driving_permits import validate_driving_teams
 from schedule_dates import planning_days, eligible_dates
 from schedule_shelf_store import seed_daily_shelf
 
@@ -54,7 +54,7 @@ def rotation_explanation(history, start, end, people, before, assignments=None):
                          balance=balance, basis=basis,
                          preferred='offline' if balance < 0 else 'online' if balance > 0 else '',
                          proposed=proposed.get(uid, {}).get('mode')))
-    return dict(start=start, end=end, lookback=ROTATION_LOOKBACK, capacity=FIELD_TEAM_CAPACITY,
+    return dict(start=start, end=end, lookback=ROTATION_LOOKBACK, field_team_target=FIELD_TEAM_TARGET,
                 ran=assignments is not None, people=rows)
 
 

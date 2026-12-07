@@ -36,7 +36,7 @@
         <details class="planning-help"><summary>安排规则与实绩保护</summary><p class="method">
           仅当天未设置的档期默认有空；未来日期必须全部确认有空/没空，已设置的没空及原因保持不变；仅安排有空且账号匹配的人员。上海时间
           17:00
-          前的当日记录不影响档期展示；但外勤组任一成员或视频检查人在派工后登记了对应任务的巡检记录，将立即锁定相关人员。尚未开工即使已派站也可调组或在档期表标记没空：普通外勤成员退出不影响原组站点任务；带队人离开则解散原组、撤下原组计划，大学生转内勤待分配。内勤转出或没空会撤下其所选日期的整站视频任务。采用后统一同步排班与个人待办，历史记录保留。外勤每组由一位管理人员带队，至少1人持准驾证，最多5人（含带队人）。
+          前的当日记录不影响档期展示；但外勤组任一成员或视频检查人在派工后登记了对应任务的巡检记录，将立即锁定相关人员。尚未开工即使已派站也可调组或在档期表标记没空：普通外勤成员退出不影响原组站点任务；带队人离开则解散原组、撤下原组计划，大学生转内勤待分配。内勤转出或没空会撤下其所选日期的整站视频任务。采用后统一同步排班与个人待办，历史记录保留。外勤每组由一位管理人员带队，至少1人持准驾证，人数不设上限。
         </p></details>
         <p v-if="loading" role="status" class="empty">正在核对所选日期档期与已有安排…</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -124,7 +124,7 @@
                   <p>按本人参与且已确认完成的视频巡检记录统计，仅派工不计。</p>
                 </article>
               </div>
-              <p class="rotation-rule"><b>轮换规则</b> 同人、同日、同方式只计 1 天。外勤天数减内勤天数，差值越小越优先外勤；先保障带队、准驾和实绩约束，每组最多 {{ rotation.capacity }} 人。</p>
+              <p class="rotation-rule"><b>轮换规则</b> 同人、同日、同方式只计 1 天。外勤天数减内勤天数，差值越小越优先外勤。先保障带队、准驾和实绩约束，外勤每组尽量达到 {{ rotation.field_team_target }} 人（含带队人），人数不足时可少于此人数。</p>
               <div class="rotation-toolbar">
                 <p role="status">{{ rotation.ran ? rotationSummary : batchReady ? '分工已就绪，可以生成草案。' : '请先完成所选日期的管理人员分工。' }}</p>
                 <div class="rotation-actions">
@@ -238,7 +238,7 @@
               >
                 <header>
                   <strong>{{ group.name }}</strong
-                  ><span>{{ group.members.length }}{{ group.mode === 'offline' ? ' / ' + FIELD_TEAM_CAPACITY : '' }} 人</span>
+                  ><span>{{ group.members.length }} 人</span>
                 </header>
                 <small v-if="groupLocked(group)" class="dispatch-lock"
                   >派工后已有本站巡检记录 · 人员锁定</small
@@ -382,7 +382,7 @@
 <script setup>
 import axios from 'axios'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { FIELD_TEAM_CAPACITY, fieldDriverCount, currentTeamDraft, movePreviewMember } from '@/utils/dailyTeamPreview'
+import { fieldDriverCount, currentTeamDraft, movePreviewMember } from '@/utils/dailyTeamPreview'
 import TransientNotice from '@/components/TransientNotice.vue'
 import PlanningDateSelection from '@/components/PlanningDateSelection.vue'
 import { dateSelection, preferredPlanningDay, planSession, personnelApplyPlan } from '@/utils/datedPlans'
@@ -405,7 +405,7 @@ const batchDraftCount = computed(() => selectedDates.value.filter(day => session
 const batchAdoptable = computed(() => batchDraftCount.value > 0 && selectedDates.value.every(day => {
   const session = sessionFor(day)
   return !session?.preview || (session.context.working && session.preview.groups.every(group => group.mode !== 'offline' ||
-    (group.members.length <= FIELD_TEAM_CAPACITY && fieldDriverCount(group, session.context.people) > 0)))
+    fieldDriverCount(group, session.context.people) > 0))
 }))
 const editable = computed(() => props.canEdit && context.value?.can_edit)
 const warningToast = ref(''),
@@ -456,13 +456,13 @@ const rotationBasis = (row) => ({
   preserved: '保留原安排',
   fixed: '受已有安排或实绩约束',
   ranked: !row.proposed ? '按实绩排序' : !row.preferred ? '同分按准驾及预览顺序' :
-    row.preferred === row.proposed ? '符合轮换倾向' : '受名额或准驾约束',
+    row.preferred === row.proposed ? '符合轮换倾向' : '受分工比例或准驾约束',
 })[row.basis]
 const rotationSummary = computed(() => {
   const ranked = rotation.value?.people.filter(row => row.basis === 'ranked') || []
   const withPreference = ranked.filter(row => row.preferred)
   if (!ranked.length) return '没有可自动轮换的人员，本次按人工分工及已有安排生成。'
-  if (!withPreference.length) return `${ranked.length} 人参与自动分组，历史天数持平或暂无实绩，按准驾与组容量安排。`
+  if (!withPreference.length) return `${ranked.length} 人参与自动分组，历史天数持平或暂无实绩，按准驾和分工比例安排。`
   const matched = withPreference.filter(row => row.preferred === row.proposed).length
   return `${ranked.length} 人参与自动分组，其中 ${withPreference.length} 人有轮换倾向，${matched} 人排到建议分工。`
 })

@@ -4,9 +4,11 @@ import random
 from collections import defaultdict
 from datetime import timedelta
 from schedule_common import ScheduleConflict
-from driving_permits import FIELD_TEAM_CAPACITY, require_field_driver, validate_driving_teams
+from driving_permits import require_field_driver, validate_driving_teams
 from inspection_schedule_catalog import roster_position
 from staff_dispatch_execution import execution_locks, change_modes
+
+FIELD_TEAM_TARGET = 3
 
 
 def clean_assignments(assignments):
@@ -240,7 +242,7 @@ def historical_field_balance(history, person_id):
 
 
 def random_teams(people, manager_modes, seed, history=None):
-    """Fill legal vehicle seats with the people most in need of field rotation."""
+    """Balance field and video staffing, preferring at least three in each field team."""
     managers = [p for p in people if p['position'] == '管理人员']
     students = [p for p in people if p['position'] == '大学生']
     if not isinstance(manager_modes, dict) or set(manager_modes) != {str(p['id']) for p in managers}:
@@ -269,10 +271,6 @@ def random_teams(people, manager_modes, seed, history=None):
         else: flexible.append(p)
     if not leaders and fixed['offline']:
         raise ValueError('已有现场安排的大学生需要至少一位现场带队管理人员。')
-    capacity = len(leaders) * (FIELD_TEAM_CAPACITY - 1)
-    if len(fixed['offline']) > capacity:
-        raise ValueError('已有现场实绩的成员超出外勤车辆座位，请增加现场带队人后重新生成。')
-    target = min(capacity, len(students) - len(fixed['online']))
     # Start shuffled and keep seed-stable ties, favouring licensed people on equal history.
     flexible.sort(key=lambda p: (historical_field_balance(history, p['id']),
                                  p.get('has_driving_permit') is not True))
@@ -282,8 +280,11 @@ def random_teams(people, manager_modes, seed, history=None):
     if len(drivers) + fixed_drivers < minimum:
         raise ValueError(f'现场带队分工需要至少{minimum}名持准驾证的大学生，目前可安排现场的仅{len(drivers)+fixed_drivers}名。请维护准驾证资料或调整管理人员现场/视频分工。')
     selected_drivers = drivers[:max(0, minimum - fixed_drivers)]
-    if len(fixed['offline']) + len(selected_drivers) > target:
-        raise ValueError('外勤座位无法同时保留实绩人员和所需持证成员，请增加现场带队人。')
+    # Roughly half of the students rotate into field unless team coverage or locked duties need more.
+    target = min(len(students) - len(fixed['online']), max(
+        (len(students)+1)//2, len(leaders)*(FIELD_TEAM_TARGET-1),
+        len(fixed['offline'])+len(selected_drivers),
+    )) if leaders else 0
     remaining = [p for p in flexible if p not in selected_drivers]
     take = target - len(fixed['offline']) - len(selected_drivers)
     field_students = fixed['offline'] + selected_drivers + remaining[:take]
@@ -294,8 +295,7 @@ def random_teams(people, manager_modes, seed, history=None):
     field_students.sort(key=lambda p: p.get('has_driving_permit') is not True)
     for p in field_students:
         licensed = p.get('has_driving_permit') is True
-        seats = (lead for lead in leaders if sizes[lead['id']] < FIELD_TEAM_CAPACITY - 1)
-        leader = min(seats, key=lambda lead: (min(driver_counts[lead['id']], 2) if licensed else 2,
+        leader = min(leaders, key=lambda lead: (min(driver_counts[lead['id']], 2) if licensed else 2,
                                              sizes[lead['id']]))
         sizes[leader['id']] += 1
         driver_counts[leader['id']] += int(licensed)

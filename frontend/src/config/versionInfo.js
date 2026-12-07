@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.3.4', date: '2026-12-07', title: '外勤组人数目标调整',
+    summary: '外勤每组尽量达到3人（含带队人），不足仍可安排，不设人数上限。',
+    items: ['保留内外勤轮换、管理人员带队、准驾和实绩保护。'] },
   { version: 'v14.3.3', date: '2026-12-07', title: '个人出勤明细排序',
     summary: '点击外勤或内勤表头可按出勤天数升序、降序排列。',
     items: ['排序只改变明细显示，不影响轮换和分组结果。'] },

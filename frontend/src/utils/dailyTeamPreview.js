@@ -1,11 +1,4 @@
 // Preview moves are local only. The server validates these choices again on confirmation.
-export const FIELD_TEAM_CAPACITY = 5
-
-function checkSeat(group, personId) {
-  if (group?.members.length >= FIELD_TEAM_CAPACITY && !group.members.some((p) => p.id === personId))
-    throw new Error('该外勤组已满5人（含带队人），请先移出成员再加入。')
-}
-
 export function fieldDriverCount(group, people) {
   return (group.members || []).filter((person) =>
     (people || []).some((p) => p.id === person.id && p.has_driving_permit === true),
@@ -25,7 +18,6 @@ export function movePreviewStudent(preview, people, studentId, leaderId) {
       p.leader_id === p.id,
   )
   if (leaderId !== null && !leader) throw new Error('请选择预览中的外勤带队组或内勤视频组。')
-  if (leader) checkSeat(preview.groups.find((g) => g.leader_id === leaderId), studentId)
   const mode = leader ? 'offline' : 'online'
   if ((eligible.execution_modes || (eligible.actual_modes || []).map(m => m.mode)).some(m => m !== mode))
     throw new Error('该学生已在对应任务站点产生巡检实绩，不能调整到此组。')
@@ -107,7 +99,6 @@ export function movePreviewMember(preview, people, personId, leaderId) {
     throw new Error('一个外勤组只能有一位管理人员；可移至内勤视频组或独立带队。')
   if (!manager && leaderId !== null && !target)
     throw new Error('请选择已有外勤带队组或内勤视频组。')
-  checkSeat(target, personId)
   const mode = leaderId === null ? 'online' : 'offline'
   if (person.mode === mode && person.leader_id === leaderId) return preview
   const members = assignments.map((p) => {

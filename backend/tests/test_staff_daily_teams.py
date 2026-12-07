@@ -22,18 +22,20 @@ class DailyTeamAlgorithmTests(unittest.TestCase):
         assignments = random_teams(people, {'1':'offline', '2':'offline', '3':'online'}, 'same-seed')
         self.assertEqual(assignments, random_teams(people, {'1':'offline', '2':'offline', '3':'online'}, 'same-seed'))
         students = [p for p in assignments if p['position'] == '大学生']
-        self.assertEqual(sum(p['mode'] == 'offline' for p in students), 8)
+        self.assertEqual(sum(p['mode'] == 'offline' for p in students), 9)
         self.assertEqual(len({p['id'] for p in assignments}), 21)
         counts = [sum(p['leader_id'] == uid for p in students) for uid in (1,2)]
-        self.assertEqual(sorted(counts), [4,4])
+        self.assertEqual(sorted(counts), [4,5])
         self.assertTrue(all(p['group_name'] == '外勤吕泽昆组' for p in assignments if p['leader_id'] == 1))
         variants = {tuple(p['id'] for p in random_teams(people, {'1':'offline', '2':'offline', '3':'online'}, str(seed)) if p['mode']=='offline') for seed in range(10)}
         self.assertGreater(len(variants), 1)
 
     def test_odd_counts_no_leader_constraints_and_missing_choices(self):
         result = random_teams(self.people(5), {'1':'offline', '2':'offline', '3':'online'}, 'odd')
-        self.assertEqual(sum(p['mode']=='offline' for p in result if p['position']=='大学生'), 5)
-        self.assertEqual(sorted(sum(p['leader_id']==uid for p in result) for uid in (1,2)), [3,4])
+        self.assertEqual(sum(p['mode']=='offline' for p in result if p['position']=='大学生'), 4)
+        self.assertEqual(sorted(sum(p['leader_id']==uid for p in result) for uid in (1,2)), [3,3])
+        scarce = random_teams(self.people(1), {'1':'offline', '2':'offline', '3':'online'}, 'scarce')
+        self.assertEqual(sorted(sum(p['leader_id']==uid for p in scarce) for uid in (1,2)), [1,2])
         result = random_teams(self.people(), {'1':'online','2':'online','3':'online'}, 'video')
         self.assertTrue(all(p['mode'] == 'online' and p['leader_id'] is None for p in result))
         with self.assertRaises(ValueError): random_teams(self.people(), {}, 'missing')
@@ -44,7 +46,7 @@ class DailyTeamAlgorithmTests(unittest.TestCase):
         result = random_teams(people, {'1':'offline','2':'offline','3':'online'}, 'fixed')
         self.assertEqual(next(p for p in result if p['id']==10)['mode'], 'offline')
 
-    def test_history_ranks_opposite_duty_within_vehicle_capacity(self):
+    def test_history_ranks_opposite_duty_without_a_field_team_cap(self):
         people = self.people(8)
         history = {uid: dict(offline=7, online=1) if uid<14 else dict(offline=1, online=7) for uid in range(10,18)}
         result = random_teams(people, {'1':'offline','2':'online','3':'online'}, 'history', history)
@@ -52,6 +54,8 @@ class DailyTeamAlgorithmTests(unittest.TestCase):
         people = [dict(p, has_driving_permit=p['id']==10) for p in people]
         result = random_teams(people, {'1':'offline','2':'online','3':'online'}, 'history', history)
         self.assertIn(10, {p['id'] for p in result if p['mode']=='offline'})
+        larger = random_teams(self.people(18), {'1':'offline','2':'online','3':'online'}, 'larger')
+        self.assertEqual(sum(p['leader_id']==1 for p in larger), 10)
 
     def test_no_authentication_never_opens_database(self):
         app=Flask(__name__); connect=MagicMock()
@@ -251,15 +255,18 @@ class DailyTeamDatabaseTests(unittest.TestCase):
         for choices in ({'2':None},{str(student['id']):6},{str(student['id']):True},[],'invalid'):
             self.assertEqual(self.post('confirm',**payload,student_leaders=choices).status_code,400)
         self.cur.execute('SELECT 1 FROM staff_daily_teams'); self.assertIsNone(self.cur.fetchone())
-        full = self.post('confirm',**payload,student_leaders={str(student['id']):leader},user_id=1)
-        self.assertEqual(full.status_code,400)
-        self.assertIn('超过5人',full.json['error'])
-        outgoing = next(p for g in preview['groups'] if g['leader_id']==leader for p in g['members'] if p['position']=='大学生')
-        result = self.post('confirm',**payload,moves=[dict(person_id=outgoing['id'],leader_id=None),
-                                                       dict(person_id=student['id'],leader_id=leader)],user_id=1)
+        members = next(g['members'] for g in preview['groups'] if g['leader_id']==leader)
+        other_students = [p for g in preview['groups'] if g['leader_id']!=leader
+                          for p in g['members'] if p['position']=='大学生' and p['id']!=student['id']]
+        choices = {str(p['id']):leader for p in [student]+other_students[:5-len(members)]}
+        result = self.post('confirm',**payload,student_leaders=choices,user_id=1)
         self.assertEqual(result.status_code,200,result.json)
         actual = [p for group in result.json['groups'] for p in group['members']]
         self.assertEqual(next(p for p in actual if p['id']==student['id'])['leader_id'],leader)
+        large_team = [p['id'] for p in actual if p['leader_id']==leader]
+        self.assertEqual(len(large_team),6)
+        dispatched = self.save(scheduled_date='2026-10-19',inspector_ids=large_team)
+        self.assertEqual(dispatched.status_code,200,dispatched.json)
         expected_ids = {p['id'] for group in preview['groups'] for p in group['members']}
         self.assertEqual({p['id'] for p in actual},expected_ids)
         self.cur.execute('SELECT actor_id,after_value FROM staff_daily_team_events')

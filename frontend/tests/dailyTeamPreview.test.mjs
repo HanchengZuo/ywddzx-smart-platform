@@ -78,12 +78,14 @@ function fixture() {
   }
 }
 
-test('both preview move paths prevent boarding a sixth person without mutating the draft', () => {
+test('both preview move paths allow adding a sixth person without mutating the draft', () => {
   const { preview, people } = fixture()
   const target = preview.groups[1]
-  for (let id = 11; id <= 14; id++) target.members.push({ id, leader_id: 2, mode: 'offline', position: '大学生' })
-  assert.throws(() => movePreviewMember(preview, people, 10, 2), /已满5人/)
-  assert.throws(() => movePreviewStudent(preview, people, 10, 2), /已满5人/)
+  for (let id = 11; id <= 14; id++)
+    target.members.push({ id, leader_id: 2, group_name: target.name, mode: 'offline', position: '大学生' })
+  for (const move of [movePreviewMember, movePreviewStudent]) {
+    assert.equal(move(preview, people, 10, 2).groups.find(g => g.leader_id === 2).members.length, 6)
+  }
   assert.equal(target.members.length, 5)
 })
 

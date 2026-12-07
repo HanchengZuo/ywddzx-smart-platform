@@ -14,6 +14,10 @@
 
 参考：[Microsoft Authenticator添加其他帐户](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator)、[Fernet加密说明](https://cryptography.io/en/latest/fernet/)。
 
+## v14.3.4 外勤组人数目标调整
+
+自动安排保留内外勤轮换，优先让外勤组达到3人（含带队人），人数不足时可少于3人。生成、手动调组和派站均取消5人上限；带队、准驾及实绩保护不变。
+
 ## v14.3.1 外勤派工纳入轮换统计
 
 外勤历史出勤合并本人现场巡检记录与当天有效的外勤站点派工名单，同人同日同方式去重；未派站的分组不计。内勤仍按本人已确认的视频巡检记录统计。安排弹窗按三步展示，可查看算法运行状态及每人的派工补计天数。
