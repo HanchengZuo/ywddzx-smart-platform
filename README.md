@@ -14,6 +14,10 @@
 
 参考：[Microsoft Authenticator添加其他帐户](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator)、[Fernet加密说明](https://cryptography.io/en/latest/fernet/)。
 
+## v14.3 人员档期内外勤轮换
+
+一键安排巡检参考最近90个自然日已经发布的巡检实绩。同人、同日、同方式只计一次，视频须确认完成；仅派工不计。管理人员可参考历史建议确认分工，其他可调整人员按外勤天数减内勤天数从小到大补足外勤座位。每组含带队人最多5人，至少1人持准驾证；人数不足时，外勤组之间尽量均匀分配。预览列出历史依据、轮换倾向和方案结果，不更改已派站外勤组及实绩锁定人员。
+
 ## v14.2.1 消息记录日期筛选
 
 消息通知管理的发送记录可按北京时间筛选开始、结束日期，可与消息来源组合使用。筛选覆盖全部记录，结束日期包含当天；不影响用户开通统计，不需要数据库迁移。

@@ -29,7 +29,7 @@ class TeamExecutionTests(unittest.TestCase):
         clock.start(); self.addCleanup(clock.stop)
 
     def dispatched(self):
-        saved = self.confirm().json
+        saved = self.confirm(spare_seats=(2,)).json
         group = next(g for g in saved['groups'] if g['leader_id'] == 2)
         outsider = next(p for g in saved['groups'] if g['mode'] == 'online'
                         for p in g['members'] if p['position'] == '大学生')
@@ -134,7 +134,7 @@ class TeamExecutionTests(unittest.TestCase):
         self.assertTrue(next(g for g in self.current()['groups'] if g['leader_id']==2)['dispatch_locked'])
 
     def test_member_change_updates_both_annual_and_quarterly_linked_plans(self):
-        saved=self.confirm().json
+        saved=self.confirm(spare_seats=(2,)).json
         group=next(g for g in saved['groups'] if g['leader_id']==2)
         self.assign_annual(group)
         free=next(p for g in saved['groups'] if g['mode']=='online' for p in g['members'] if p['position']=='大学生')
@@ -169,7 +169,7 @@ class TeamExecutionTests(unittest.TestCase):
         self.assertIn(free['id'],{p['id'] for g in response.json['groups'] if g['mode']=='online' for p in g['members']})
 
     def test_pool_is_server_owned_and_does_not_include_busy_or_already_dispatched_people(self):
-        saved=self.confirm().json
+        saved=self.confirm(spare_seats=(2,)).json
         video=next(g for g in saved['groups'] if g['mode']=='online')
         p=next(p for p in video['members'] if p['position']=='大学生')
         self.assertEqual(self.assign(dict(video,members=[p]),sid=2).status_code,200)

@@ -53,7 +53,9 @@ class ProposalDatabaseTests(unittest.TestCase):
         self.cur.execute('SELECT count(*) AS n FROM staff_daily_teams')
         self.assertEqual(self.cur.fetchone()['n'],0)
         result=self.post('apply',source='generated',seed=generated['seed'],token=generated['token'],
-                         moves=[dict(person_id=2,leader_id=None)])
+                         moves=[dict(person_id=2,leader_id=None),dict(person_id=next(
+                             p['id'] for g in generated['groups'] if g['leader_id']==3
+                             for p in g['members'] if p['position']=='大学生'),leader_id=None)])
         self.assertEqual(result.status_code,200,result.json)
         current=self.current()
         self.assertFalse(any(g['leader_id']==2 for g in current['groups']))
@@ -68,7 +70,7 @@ class ProposalDatabaseTests(unittest.TestCase):
         self.assertEqual(self.cur.fetchone()['n'],2)
 
     def test_regeneration_preserves_dispatched_groups_and_unlocked_people_remain_editable(self):
-        saved=self.confirm().json
+        saved=self.confirm(spare_seats=(2,)).json
         field=next(g for g in saved['groups'] if g['leader_id']==2)
         self.assertEqual(self.assign(field).status_code,200)
         generated=self.post(revision=1).json

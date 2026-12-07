@@ -163,7 +163,7 @@ class SmartDatabaseTests(unittest.TestCase):
         self.assertEqual(sorted(codes),[200,409])
 
     def test_dispatched_field_members_can_change_until_a_member_registers_at_the_assigned_station(self):
-        saved=self.confirm().json
+        saved=self.confirm(spare_seats=(3,)).json
         field=[g for g in saved['groups'] if g['mode']=='offline']
         student=next(p for p in field[0]['members'] if p['position']=='大学生')
         other=next(p for p in field[1]['members'] if p['position']=='大学生')
@@ -178,13 +178,13 @@ class SmartDatabaseTests(unittest.TestCase):
         self.assertEqual(self.post('move',revision=3,student_id=other['id'],leader_id=field[1]['leader_id']).status_code,409)
 
     def test_video_locks_individual_not_whole_video_pool(self):
-        saved=self.confirm().json
+        saved=self.confirm(spare_seats=(2,)).json
         video=next(g for g in saved['groups'] if g['mode']=='online')
         students=[p for p in video['members'] if p['position']=='大学生']
         selected=students[0];other=students[1]
         self.assertEqual(self.assign(dict(video,members=[selected])).status_code,200)
         self.admin.commit()
         self.record(station=1,table=7,inspector=selected['id'],day='2026-10-19')
-        leader=next(g['leader_id'] for g in saved['groups'] if g['mode']=='offline')
+        leader=2
         self.assertEqual(self.post('move',revision=1,student_id=selected['id'],leader_id=leader).status_code,409)
         self.assertEqual(self.post('move',revision=1,student_id=other['id'],leader_id=leader).status_code,200)

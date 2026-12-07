@@ -46,6 +46,15 @@ function fixture() {
   }
 }
 
+test('both preview move paths prevent boarding a sixth person without mutating the draft', () => {
+  const { preview, people } = fixture()
+  const target = preview.groups[1]
+  for (let id = 11; id <= 14; id++) target.members.push({ id, leader_id: 2, mode: 'offline', position: '大学生' })
+  assert.throws(() => movePreviewMember(preview, people, 10, 2), /已满5人/)
+  assert.throws(() => movePreviewStudent(preview, people, 10, 2), /已满5人/)
+  assert.equal(target.members.length, 5)
+})
+
 test('current saved Vue reactive groups can become a draft without cloning proxies or mutating state', () => {
   const { preview, people } = fixture()
   const context = reactive({ ...preview, current_token: 'token-current', revision: 2 })

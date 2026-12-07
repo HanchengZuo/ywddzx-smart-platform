@@ -7,15 +7,48 @@ import secrets
 from datetime import timedelta
 from flask import g, jsonify, request
 from schedule_common import ScheduleConflict, day_value, lock_schedule, require_workday, today
-from staff_availability import STAFF, VIEW, EDIT, available_people, excluded_reason, ensure_today_availability
+from staff_availability import STAFF, VIEW, EDIT, available_people, daily_modes, excluded_reason, ensure_today_availability
 from staff_actuals import actuals_window, assert_actuals_window
 from inspection_schedule import sync_personnel_plans
-from staff_daily_teams import (adjust_preview, adjust_members, clean_assignments, group_assignments, move_student, propose_teams, save_teams,
-                              team_days, validate_team_changes, annotate_dispatch_locks)
-from staff_dispatch_execution import execution_locks
-from driving_permits import validate_driving_teams
+from staff_daily_teams import (adjust_preview, adjust_members, clean_assignments, group_assignments, historical_field_balance,
+                              move_student, propose_teams, save_teams, team_days, validate_team_changes, annotate_dispatch_locks)
+from staff_dispatch_execution import change_modes, execution_locks
+from driving_permits import FIELD_TEAM_CAPACITY, validate_driving_teams
 from schedule_dates import planning_days, eligible_dates
 from schedule_shelf_store import seed_daily_shelf
+
+ROTATION_LOOKBACK = 90
+
+
+def rotation_history(cur, day, as_of, people, cache):
+    end = min(day, as_of+timedelta(days=1))
+    start = end-timedelta(days=ROTATION_LOOKBACK)
+    ids = tuple(sorted(p['id'] for p in people))
+    key = (end, ids)
+    if key not in cache:
+        counts = {uid: dict(offline=0, online=0) for uid in ids}
+        for (uid, _), modes in daily_modes(cur, list(ids), start, end, completed_only=True, field_crew=True).items():
+            for mode in modes:
+                counts[uid][mode['mode']] += 1
+        cache[key] = counts
+    return cache[key], start.isoformat(), (end-timedelta(days=1)).isoformat()
+
+
+def rotation_explanation(history, start, end, people, before, assignments=None):
+    frozen = {p['id'] for p in before if p.get('dispatch_locked') or p.get('field_dispatched')}
+    proposed = {p['id']: p for p in assignments or []}
+    rows = []
+    for p in people:
+        uid = p['id']
+        balance = historical_field_balance(history, uid)
+        basis = ('preserved' if uid in frozen else 'manager' if p['position']=='管理人员'
+                 else 'fixed' if change_modes(p) else 'ranked')
+        rows.append(dict(id=uid, name=p['display_name'], position=p['position'], **history[uid],
+                         balance=balance, basis=basis,
+                         preferred='offline' if balance < 0 else 'online' if balance > 0 else '',
+                         proposed=proposed.get(uid, {}).get('mode')))
+    return dict(start=start, end=end, lookback=ROTATION_LOOKBACK, capacity=FIELD_TEAM_CAPACITY,
+                ran=assignments is not None, people=rows)
 
 
 def stored_assignments(result):
@@ -52,7 +85,7 @@ def context(cur, day):
                           for p in people if p not in eligible])
 
 
-def process_day(cur, actor, data, can_edit):
+def process_day(cur, actor, data, can_edit, history_cache=None):
     if day_value(data.get('day')) < today():
         raise ScheduleConflict('排班日期已过去，请重新选择今天或未来日期。')
     day = planning_days([data.get('day')], earliest=today())[0]
@@ -103,8 +136,11 @@ def process_day(cur, actor, data, can_edit):
             raise ValueError('随机预览标识不合法，请重新预览。')
         if not result['people']: raise ValueError('所选日期没有已确认有空且匹配账号的人员。')
         annotated = [p for group in result['groups'] for p in group['members']]
-        assignments = propose_teams(result['people'], annotated, data.get('manager_modes'), seed)
-        token = proposal_token(actor, result, assignments, seed)
+        history, start, end = rotation_history(cur, day, window.as_of, result['people'],
+                                               history_cache if history_cache is not None else {})
+        assignments = propose_teams(result['people'], annotated, data.get('manager_modes'), seed, history)
+        rotation = rotation_explanation(history, start, end, result['people'], annotated, assignments)
+        token = proposal_token(actor, dict(result, rotation=rotation), assignments, seed)
         if data['action'] in ('confirm', 'apply'):
             if data['action'] == 'apply' and data.get('source') != 'generated':
                 raise ValueError('请选择智能生成方案或当前安排进行调整。')
@@ -119,7 +155,7 @@ def process_day(cur, actor, data, can_edit):
         result.update(groups=annotate_dispatch_locks(cur,day,group_assignments(assignments)),
                       unassigned_people=[p for p in result['unassigned_people']
                                          if p['id'] not in {a['id'] for a in assignments}],
-                      token=token, seed=seed, source='generated', manager_modes=data.get('manager_modes'))
+                      token=token, seed=seed, source='generated', manager_modes=data.get('manager_modes'), rotation=rotation)
     if data['action'] != 'preview':
         sync_personnel_plans(cur, actor, day, before, clean_assignments(assignments))
         fresh = context(cur, day)
@@ -166,13 +202,19 @@ def register_staff_daily_teams(app, *, connect, has_permission):
             cur.execute("SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='10s'")
             if not has_permission(cur, actor, VIEW): raise PermissionError('当前账号无权查看人员档期。')
             can_edit = has_permission(cur, actor, EDIT)
+            history_cache = {}
             if request.method == 'GET':
                 batch = request.args.get('dates')
                 days = planning_days(batch if batch is not None else [request.args.get('day', today().isoformat())], earliest=today())
                 results = []
+                window = actuals_window(today())
                 for day in days:
                     result = context(cur, day)
                     result['current_token'] = proposal_token(actor, result, stored_assignments(result))
+                    if can_edit:
+                        history, start, end = rotation_history(cur, day, window.as_of, result['people'], history_cache)
+                        result['rotation'] = rotation_explanation(history, start, end, result['people'],
+                            [p for group in result['groups'] for p in group['members']])
                     results.append(dict(result, can_edit=can_edit))
             else:
                 if not can_edit: raise PermissionError('当前账号不能安排巡检。')
@@ -192,7 +234,7 @@ def register_staff_daily_teams(app, *, connect, has_permission):
                 results = []
                 for plan in plans:
                     try:
-                        results.append(dict(process_day(cur, actor, plan, can_edit), can_edit=can_edit))
+                        results.append(dict(process_day(cur, actor, plan, can_edit, history_cache), can_edit=can_edit))
                     except (ValueError, PermissionError) as exc:
                         if len(plans) > 1: raise type(exc)(f"{plan['day']}：{exc}") from exc
                         raise

@@ -38,7 +38,7 @@ class DrivingTeamAlgorithmTests(unittest.TestCase):
             field = [g for g in groups if g['mode']=='offline']
             self.assertEqual(len(field), 3)
             self.assertTrue(all(sum(p['has_driving_permit'] for p in g['members']) >= 2 for g in field))
-            self.assertEqual({len(g['members']) for g in field}, {4})
+            self.assertEqual({len(g['members']) for g in field}, {5})
             self.assertEqual(len({p['id'] for p in assignments}), len(people))
 
     def test_minimum_coverage_never_leaves_an_unlicensed_group_and_shortage_fails(self):

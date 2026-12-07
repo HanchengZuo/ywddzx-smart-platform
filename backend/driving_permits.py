@@ -1,6 +1,8 @@
 """Account-owned driving eligibility; never trust client team snapshots."""
 from roles import SUPERVISOR_ROLES
 
+FIELD_TEAM_CAPACITY = 5
+
 
 def permit_value(data, role, current=False):
     if role not in SUPERVISOR_ROLES:
@@ -29,12 +31,17 @@ def validate_driving_teams(people, assignments):
     for person in assignments:
         if person['mode'] == 'offline':
             groups.setdefault(person['group_name'], set()).add(person['id'])
+    oversized = [name for name, ids in groups.items() if len(ids) > FIELD_TEAM_CAPACITY]
+    if oversized:
+        raise ValueError('、'.join(oversized) + '超过5人（含带队人），请先调整成员。')
     missing = [name for name, ids in groups.items() if not ids & eligible]
     if missing:
         raise ValueError('、'.join(missing) + '没有持准驾证成员。每个外勤组至少需要1人拥有准驾证，请调整分工或成员。')
 
 
 def require_field_driver(cur, ids):
+    if len(set(ids)) > FIELD_TEAM_CAPACITY:
+        raise ValueError('每个外勤组最多5人（含带队人），请先在人员档期调整分组。')
     cur.execute('''SELECT id FROM users WHERE id=ANY(%s) AND has_driving_permit=TRUE
       AND role=ANY(%s) AND COALESCE(account_status,'active')='active' ORDER BY id FOR SHARE''',
                 (list(ids), list(SUPERVISOR_ROLES)))

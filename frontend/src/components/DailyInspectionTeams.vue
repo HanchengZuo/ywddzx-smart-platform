@@ -36,7 +36,7 @@
         <details class="planning-help"><summary>安排规则与实绩保护</summary><p class="method">
           仅当天未设置的档期默认有空；未来日期必须全部确认有空/没空，已设置的没空及原因保持不变；仅安排有空且账号匹配的人员。上海时间
           17:00
-          前的当日记录不影响档期展示；但外勤组任一成员或视频检查人在派工后登记了对应任务的巡检记录，将立即锁定相关人员。尚未开工即使已派站也可调组或在档期表标记没空：普通外勤成员退出不影响原组站点任务；带队人离开则解散原组、撤下原组计划，大学生转内勤待分配。内勤转出或没空会撤下其所选日期的整站视频任务。采用后统一同步排班与个人待办，历史记录保留。每组只能有一位管理人员，至少1人持准驾证，优先配2人。
+          前的当日记录不影响档期展示；但外勤组任一成员或视频检查人在派工后登记了对应任务的巡检记录，将立即锁定相关人员。尚未开工即使已派站也可调组或在档期表标记没空：普通外勤成员退出不影响原组站点任务；带队人离开则解散原组、撤下原组计划，大学生转内勤待分配。内勤转出或没空会撤下其所选日期的整站视频任务。采用后统一同步排班与个人待办，历史记录保留。外勤每组由一位管理人员带队，至少1人持准驾证，最多5人（含带队人）。
         </p></details>
         <p v-if="loading" role="status" class="empty">正在核对所选日期档期与已有安排…</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -74,6 +74,9 @@
                 ><small v-else-if="fieldDispatched(person)"
                   >生成时保留已派站外勤组；可在下方拖动调整</small
                 >
+                <small v-else-if="rotationById[person.id]?.preferred" class="rotation-hint">
+                  轮换建议：{{ modeName(rotationById[person.id].preferred) }}，可手动调整
+                </small>
               </div>
               <select
                 v-model="managerModes[person.id]"
@@ -94,7 +97,7 @@
               该日没有有空的管理人员，大学生只能安排视频巡检，不会形成无带队人的外勤组。
             </p>
             <p class="method">
-              准驾证安全要求优先：现场组至少1人持证，条件允许时优先配2人，再尽量均分现场、视频人数及各组人数。已有站点安排或实绩优先保留，因此受约束时可能无法完全均分。请先在用户数据管理维护准驾证属性，未配置视为无证。
+              管理人员分工可参考历史建议；确认后，系统按内外勤实绩轮换大学生。每个外勤组先保障至少1名持证成员，再尽量排满5人，人数不足时均匀分配，其余排内勤。
             </p>
             <button
               type="button"
@@ -107,6 +110,40 @@
             <p v-if="hasDispatchedMembers" class="method">
               智能生成保留已派站外勤组和已有任务实绩的人员；未开工人员仍可在下方拖动调整后采用。
             </p>
+          </details>
+          <details v-if="rotation" class="rotation-panel" :open="rotation.ran">
+            <summary class="rotation-title">
+              <div>
+                <strong>内外勤均衡依据</strong>
+                <small>{{ rotation.start }} 至 {{ rotation.end }} · {{ rotation.lookback }} 天实绩</small>
+              </div>
+              <span :class="['rotation-status', { ran: rotation.ran }]">
+                {{ rotation.ran ? '算法已运行' : '待生成方案' }}
+              </span>
+            </summary>
+            <div class="rotation-content">
+              <p>按人、按巡检方式各计出勤天数，同一天同一方式只计一次；视频须已确认完成，只有派工不计实绩。</p>
+              <ol class="rotation-steps">
+                <li><b>01</b> 保留人工分工和派工、实绩约束</li>
+                <li><b>02</b> 先满足准驾，每个外勤组最多 {{ rotation.capacity }} 人</li>
+                <li><b>03</b> 外勤天数减内勤天数，差值越小越优先外勤</li>
+              </ol>
+              <p v-if="rotation.ran">{{ rotationSummary }}<template v-if="preview?.moves?.length"> 下表保留算法原始结果，拖动后的结果见下方分组。</template></p>
+              <div class="rotation-table-wrap">
+                <table class="rotation-table">
+                  <thead><tr><th>人员</th><th>外勤</th><th>内勤</th><th>轮换倾向</th><th>{{ rotation.ran ? '生成结果' : '安排规则' }}</th></tr></thead>
+                  <tbody>
+                    <tr v-for="row in rotation.people" :key="row.id">
+                      <th scope="row">{{ row.name }}</th>
+                      <td>{{ row.offline }} 天</td>
+                      <td>{{ row.online }} 天</td>
+                      <td :class="{ 'rotation-emphasis': row.preferred }">{{ rotationPreference(row) }}</td>
+                      <td><strong v-if="row.proposed">{{ modeName(row.proposed) }} · </strong>{{ rotationBasis(row) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </details>
           <section class="result-step">
             <div class="step-heading">
@@ -169,7 +206,7 @@
               >
                 <header>
                   <strong>{{ group.name }}</strong
-                  ><span>{{ group.members.length }} 人</span>
+                  ><span>{{ group.members.length }}{{ group.mode === 'offline' ? ' / ' + FIELD_TEAM_CAPACITY : '' }} 人</span>
                 </header>
                 <small v-if="groupLocked(group)" class="dispatch-lock"
                   >派工后已有本站巡检记录 · 人员锁定</small
@@ -312,7 +349,7 @@
 <script setup>
 import axios from 'axios'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { fieldDriverCount, currentTeamDraft, movePreviewMember } from '@/utils/dailyTeamPreview'
+import { FIELD_TEAM_CAPACITY, fieldDriverCount, currentTeamDraft, movePreviewMember } from '@/utils/dailyTeamPreview'
 import TransientNotice from '@/components/TransientNotice.vue'
 import PlanningDateSelection from '@/components/PlanningDateSelection.vue'
 import { dateSelection, preferredPlanningDay, planSession, personnelApplyPlan } from '@/utils/datedPlans'
@@ -334,7 +371,8 @@ const batchReady = computed(() => selectedDates.value.length > 0 && selectedDate
 const batchDraftCount = computed(() => selectedDates.value.filter(day => sessionFor(day)?.preview).length)
 const batchAdoptable = computed(() => batchDraftCount.value > 0 && selectedDates.value.every(day => {
   const session = sessionFor(day)
-  return !session?.preview || (session.context.working && session.preview.groups.every(group => group.mode !== 'offline' || fieldDriverCount(group, session.context.people) > 0))
+  return !session?.preview || (session.context.working && session.preview.groups.every(group => group.mode !== 'offline' ||
+    (group.members.length <= FIELD_TEAM_CAPACITY && fieldDriverCount(group, session.context.people) > 0)))
 }))
 const editable = computed(() => props.canEdit && context.value?.can_edit)
 const warningToast = ref(''),
@@ -361,6 +399,26 @@ const managers = computed(() =>
 const students = computed(() =>
   (context.value?.people || []).filter((p) => p.position === '大学生'),
 )
+const rotation = computed(() => preview.value?.rotation || context.value?.rotation)
+const rotationById = computed(() => Object.fromEntries((rotation.value?.people || []).map(row => [row.id, row])))
+const modeName = (mode) => mode === 'offline' ? '外勤' : '内勤'
+const rotationPreference = (row) => row.preferred ? '优先' + modeName(row.preferred) :
+  row.offline || row.online ? '天数持平' : '暂无实绩'
+const rotationBasis = (row) => ({
+  manager: '管理人员确认',
+  preserved: '保留原安排',
+  fixed: '受已有安排或实绩约束',
+  ranked: !row.proposed ? '按实绩排序' : !row.preferred ? '同分按准驾及预览顺序' :
+    row.preferred === row.proposed ? '符合轮换倾向' : '受名额或准驾约束',
+})[row.basis]
+const rotationSummary = computed(() => {
+  const ranked = rotation.value?.people.filter(row => row.basis === 'ranked') || []
+  const withPreference = ranked.filter(row => row.preferred)
+  if (!ranked.length) return '没有可自动轮换的人员，本次按人工分工及已有安排生成。'
+  if (!withPreference.length) return `${ranked.length} 人参与自动分组，历史天数持平或暂无实绩，按准驾与组容量安排。`
+  const matched = withPreference.filter(row => row.preferred === row.proposed).length
+  return `${ranked.length} 人参与自动分组，其中 ${withPreference.length} 人有轮换倾向，${matched} 人排到建议分工。`
+})
 const displayGroups = computed(() => {
   const groups = preview.value?.groups || context.value?.groups || []
   return editable.value &&
@@ -481,8 +539,9 @@ function saveActive() {
 }
 function initialSession(data) {
   const members = data.groups.flatMap(group => group.members)
+  const recommendations = Object.fromEntries((data.rotation?.people || []).map(row => [row.id, row.preferred]))
   return { context: data, preview: null, managerModes: Object.fromEntries(data.people.filter(p => p.position === '管理人员')
-    .map(p => [p.id, lockedMode(p) || members.find(member => member.id === p.id)?.mode || ''])) }
+    .map(p => [p.id, lockedMode(p) || members.find(member => member.id === p.id)?.mode || recommendations[p.id] || ''])) }
 }
 function activateDay(date, persist = true) {
   if (persist) saveActive()
@@ -821,6 +880,53 @@ select {
   border-bottom: 1px solid #dae5ee;
   padding-bottom: 18px;
 }
+.manager-row .rotation-hint { color: #24756d; font-size: 12px; }
+.rotation-panel {
+  margin-top: 16px;
+  border: 1px solid #c9e0e5;
+  border-radius: 12px;
+  background: linear-gradient(150deg, #edf7f7, #fff 60%);
+  color: #254854;
+}
+.rotation-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.rotation-title::-webkit-details-marker { display: none; }
+.rotation-title small { display: block; margin-top: 3px; color: #526d78; }
+.rotation-status {
+  border-radius: 999px;
+  padding: 4px 9px;
+  background: #eef1f5;
+  font-size: 12px;
+}
+.rotation-status.ran { color: #176456; background: #d9f1ea; }
+.rotation-status::after { content: ' ▾'; }
+.rotation-panel[open] .rotation-status::after { content: ' ▴'; }
+.rotation-content { padding: 0 14px 14px; font-size: 13px; line-height: 1.55; }
+.rotation-content p { margin: 0 0 10px; }
+.rotation-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 6px;
+  padding: 0;
+  margin: 0 0 10px;
+  list-style: none;
+}
+.rotation-steps li { padding: 7px 9px; background: #edf4f7; border-radius: 7px; }
+.rotation-steps b { color: #246a72; margin-right: 4px; }
+.rotation-table-wrap { overflow: auto; max-height: 260px; }
+.rotation-table { border-collapse: separate; border-spacing: 0; width: 100%; background: #fff; text-align: left; }
+.rotation-table th, .rotation-table td { padding: 7px 6px; border-bottom: 1px solid #e5edf1; }
+.rotation-table thead { position: sticky; top: 0; background: #e8f2f4; }
+.rotation-table th:first-child, .rotation-table td:nth-child(2), .rotation-table td:nth-child(3) { white-space: nowrap; }
+.rotation-emphasis { color: #176456; font-weight: 600; }
 .team-groups {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

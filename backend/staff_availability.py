@@ -70,20 +70,29 @@ def roster_people(cur):
     return result
 
 
-def daily_modes(cur, ids, start, end, *, include_ids=False, completed_only=False):
+def daily_modes(cur, ids, start, end, *, include_ids=False, completed_only=False, field_crew=False):
     if not ids or start>=end: return {}
     evidence = ',array_agg(DISTINCT ins.id) AS record_ids' if include_ids else ''
     completion = 'AND ' + completed_record_sql('t.checklist_mode') if completed_only else ''
+    crew = """UNION SELECT ins.id,task.user_id FROM inspection_schedule_tasks task
+      JOIN inspections ins ON ins.station_id=task.station_id AND ins.inspection_table_id=task.table_id
+        AND ins.inspection_date=task.scheduled_date AND ins.created_at>=task.created_at
+        AND task.team_ids @> to_jsonb(ARRAY[ins.inspector_id])
+      JOIN inspection_tables crew_table ON crew_table.id=ins.inspection_table_id
+      WHERE task.user_id=ANY(%s) AND task.scheduled_date >= %s AND task.scheduled_date < %s
+        AND task.mode='offline' AND task.status<>'cancelled' AND crew_table.checklist_mode='offline'""" if field_crew else ''
+    crew_args = (ids, start, end) if field_crew else ()
     cur.execute(f'''WITH participants AS (
       SELECT id AS inspection_id,inspector_id FROM inspections WHERE inspection_date >= %s AND inspection_date < %s
       UNION SELECT issue.inspection_id,issue.inspector_id FROM issues issue JOIN inspections ins ON ins.id=issue.inspection_id
         WHERE ins.inspection_date >= %s AND ins.inspection_date < %s
+      {crew}
     ) SELECT p.inspector_id,ins.inspection_date::text AS day,t.checklist_mode AS mode,COUNT(DISTINCT ins.id) AS n{evidence}
       FROM participants p JOIN inspections ins ON ins.id=p.inspection_id
       JOIN inspection_tables t ON t.id=ins.inspection_table_id
       WHERE p.inspector_id=ANY(%s) AND t.checklist_mode IN ('offline','online')
       {completion}
-      GROUP BY p.inspector_id,ins.inspection_date,t.checklist_mode''', (start, end, start, end, ids))
+      GROUP BY p.inspector_id,ins.inspection_date,t.checklist_mode''', (start, end, start, end, *crew_args, ids))
     result = defaultdict(list)
     for row in cur.fetchall():
         value = dict(mode=row['mode'],count=row['n'])

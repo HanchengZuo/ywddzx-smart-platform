@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.3', date: '2026-12-07', title: '人员档期内外勤轮换',
+    summary: '一键安排巡检参考近期实绩均衡内外勤，外勤每车最多5人。',
+    items: ['查看每个人的外勤、内勤天数、轮换倾向及生成依据。', '保留管理人员确认、准驾和实绩保护规则；外勤组含带队人最多5人。'] },
   { version: 'v14.2.1', date: '2026-12-04', title: '消息发送记录日期筛选',
     summary: '发送记录支持按北京时间选择发送日期，可与消息来源组合查询。',
     items: ['开始、结束日期可单独使用；结束日期包含当天，可一键清除日期。'] },
