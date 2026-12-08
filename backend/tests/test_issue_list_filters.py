@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from contextlib import ExitStack
@@ -68,6 +69,19 @@ class IssueListFilterTests(unittest.TestCase):
 
         self.assertIn("i.status = ANY(%s)", " ".join(clauses))
         self.assertEqual(params[-1], ["已闭环", "已整改"])
+
+    def test_status_and_review_result_accept_old_and_new_filter_formats(self):
+        for source in (
+            {"status": ["待整改", "待复核"], "reviewResult": ["整改不通过", "整改通过"]},
+            MultiDict([("status", "待整改"), ("status", "待复核"), ("status", "待整改"),
+                       ("review_result", '["整改不通过","整改通过"]')]),
+        ):
+            filters = normalize_issue_list_filters(source)
+            self.assertEqual(filters["status"], ["待整改", "待复核"])
+            self.assertEqual(filters["review_result"], ["整改不通过", "整改通过"])
+        self.assertEqual(normalize_issue_list_filters({"status": "待整改"})["status"], ["待整改"])
+        self.assertEqual(normalize_issue_list_filters({"review_result": "整改通过"})["review_result"], ["整改通过"])
+        self.assertEqual(normalize_issue_list_filters({"status": "[]"})["status"], [])
 
     def test_keyword_separators_deduplication_and_empty_input(self):
         self.assertEqual(parse_description_keywords(' 接地,锈蚀，接地;破损；损坏、ETC\nEtc\t油品 '),
@@ -206,6 +220,8 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
             VALUES (11,1,'pending','待整改'), (12,2,'pending','待整改'), (13,3,NULL,'待整改'),
                    (14,2,'approved','待整改'), (15,2,'rejected','待整改'), (16,4,'approved','待整改'),
                    (17,4,'approved','已整改'), (18,4,'approved','站经无法整改');
+            UPDATE issues SET review_result = CASE id WHEN 16 THEN '整改未通过' WHEN 17 THEN '已整改'
+                WHEN 18 THEN '通过站级无法整改' END WHERE id IN (16, 17, 18);
         """)
         self.actor = {'id': 1, 'role': 'root'}
         self.stack = ExitStack()
@@ -251,6 +267,23 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
         self.cur.execute("UPDATE issues SET audit_status='approved' WHERE id=11")
         self.assertEqual(self.issue_page(status='待审核', issue_id=11)['total'], 0)
         self.assertEqual(self.issue_page(status='待签名', issue_id=11)['items'][0]['status'], '待签名')
+
+    def test_multiple_values_are_unioned_but_filter_fields_are_intersected(self):
+        for statuses, results, ids in (
+            (['待确认', '待签名', '已闭环'], [], [17, 14, 13, 11]),
+            (['待确认', '待审核', '待签名', '待整改', '已销毁'], [], [16, 15, 14, 13, 12, 11]),
+            ([], ['整改通过', '整改不通过'], [17, 16]),
+            (['待整改', '已闭环', '站级无法整改'], ['整改通过', '通过站级无法整改'], [18, 17]),
+            (['待确认', '待审核'], ['整改通过'], []),
+        ):
+            with self.subTest(statuses=statuses, results=results):
+                filters = dict(status=statuses, review_result=results, regions=['测试片区'])
+                page = self.issue_page(**{key: json.dumps(value, ensure_ascii=False) for key, value in filters.items()})
+                self.assertEqual(page['total'], len(ids))
+                self.assertEqual([row['id'] for row in page['items']], ids[:1])
+                self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, filters), ids)
+                excluded = dict(filters, regions=['不匹配'])
+                self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, excluded), [])
 
 
 if __name__ == "__main__":

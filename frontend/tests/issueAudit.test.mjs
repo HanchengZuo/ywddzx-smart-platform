@@ -63,10 +63,14 @@ test('pending audit presentation preserves the inspection confirmation distincti
   assert.equal(buildOptimisticAuditIssue(pendingIssue(1), 'pending').status, '待审核')
 })
 
-test('the issue status filter lists confirmation before audit and keeps only the audit verdict filter', () => {
+test('both dropdowns use the same multi-select and serialize all choices for list and export', () => {
   const source = readFileSync(new URL('../src/views/inspection/IssuesView.vue', import.meta.url), 'utf8')
-  assert.match(source, /<option value="待确认">待确认<\/option>\s*<option value="待审核">待审核<\/option>/)
+  assert.match(source, /const issueStatusOptions = \['待确认', '待审核', '待签名'/)
+  for (const field of ['status', 'reviewResult']) {
+    assert.match(source, new RegExp(`<FilterChoiceMenu[^>]+v-model="filters\.${field}"`))
+    assert.match(source, new RegExp(`serializeIssueMultiFilter\\(source\\.${field}\\)`))
+  }
   assert.doesNotMatch(source, /auditState|audit_state|<label>审核状态<\/label>/)
   assert.match(source, /<label>审核结论<\/label>/)
-  assert.match(source, /status:\s*source.status/)
+  assert.match(source, /filter_query: buildIssueQueryParams\(\)/)
 })

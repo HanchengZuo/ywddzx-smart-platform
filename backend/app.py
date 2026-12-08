@@ -26797,8 +26797,8 @@ def normalize_issue_list_filters(source):
         "issue_description": description,
         "description_match": description_match,
         "rectification_result": first_value("rectification_result", "rectificationResult"),
-        "review_result": first_value("review_result", "reviewResult"),
-        "status": first_value("status"),
+        "review_result": _issue_list_source_values(source, "review_result", "reviewResult"),
+        "status": _issue_list_source_values(source, "status"),
         "excellent": first_value("excellent"),
         "audit_status": first_value("audit_status", "auditStatus"),
         # Keep previously issued filter queries valid; the current UI uses problem status.
@@ -26913,40 +26913,13 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
         where_clauses.append("COALESCE(i.rectification_result, '') = %s")
         params.append(filters["rectification_result"])
     if filters["review_result"]:
-        where_clauses.append("COALESCE(i.review_result, '') = %s")
-        params.append(filters["review_result"])
+        results = filters["review_result"]
+        legacy_results = {"已整改": "整改通过", "整改未通过": "整改不通过"}
+        where_clauses.append("COALESCE(i.review_result, '') = ANY(%s)")
+        params.append([*results, *(old for old, current in legacy_results.items() if current in results and old not in results)])
 
     audit_status_sql = "COALESCE(i.audit_status, 'pending')"
-    inspection_signed_sql = """
-        (
-            COALESCE(ins.sign_status, '') = '已签名确认'
-            OR ins.station_manager_signed_at IS NOT NULL
-            OR NULLIF(TRIM(COALESCE(ins.station_manager_signature_path, '')), '') IS NOT NULL
-            OR NULLIF(TRIM(COALESCE(ins.station_manager_signed_name, '')), '') IS NOT NULL
-        )
-    """
-    status = filters["status"]
-    if status in ("待确认", "待审核"):
-        where_clauses.append(f"{audit_status_sql} = 'pending'")
-        comparison = "=" if status == "待审核" else "IS DISTINCT FROM"
-        where_clauses.append(f"ins.inspector_completion_status {comparison} %s")
-        params.append(INSPECTION_COMPLETION_DONE)
-    elif status == "已销毁":
-        where_clauses.append(f"{audit_status_sql} = 'rejected'")
-    elif status in ("待签名", "待整改"):
-        where_clauses.append(f"{audit_status_sql} = 'approved'")
-        where_clauses.append("i.status = '待整改'")
-        where_clauses.append(f"NOT {inspection_signed_sql}" if status == "待签名" else inspection_signed_sql)
-    elif status:
-        where_clauses.append(f"{audit_status_sql} = 'approved'")
-        status_values = [status]
-        status_values.extend(
-            alias
-            for alias, canonical in ISSUE_STATUS_ALIASES.items()
-            if canonical == status and alias not in status_values
-        )
-        where_clauses.append("i.status = ANY(%s)")
-        params.append(status_values)
+    append_issue_list_status_filter(where_clauses, params, filters["status"], audit_status_sql)
 
     if filters["excellent"] == "starred":
         where_clauses.append("COALESCE(i.is_excellent, FALSE) = TRUE")
@@ -26959,6 +26932,50 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
         where_clauses.append(f"{audit_status_sql} = 'pending'")
     elif filters["audit_state"] == "done":
         where_clauses.append(f"{audit_status_sql} <> 'pending'")
+
+
+def append_issue_list_status_filter(where_clauses, params, statuses, audit_status_sql):
+    if not statuses:
+        return
+    inspection_signed_sql = """
+        (
+            COALESCE(ins.sign_status, '') = '已签名确认'
+            OR ins.station_manager_signed_at IS NOT NULL
+            OR NULLIF(TRIM(COALESCE(ins.station_manager_signature_path, '')), '') IS NOT NULL
+            OR NULLIF(TRIM(COALESCE(ins.station_manager_signed_name, '')), '') IS NOT NULL
+        )
+    """
+    selected = set(statuses)
+    branches = []
+    before_audit = selected & {"待确认", "待审核"}
+    if before_audit:
+        condition = f"{audit_status_sql} = 'pending'"
+        if len(before_audit) == 1:
+            comparison = "=" if "待审核" in before_audit else "IS DISTINCT FROM"
+            condition += f" AND ins.inspector_completion_status {comparison} %s"
+            params.append(INSPECTION_COMPLETION_DONE)
+        branches.append(condition)
+    if "已销毁" in selected:
+        branches.append(f"{audit_status_sql} = 'rejected'")
+    signature_stages = selected & {"待签名", "待整改"}
+    if signature_stages:
+        condition = f"{audit_status_sql} = 'approved' AND i.status = '待整改'"
+        if len(signature_stages) == 1:
+            negation = "NOT " if "待签名" in signature_stages else ""
+            condition += f" AND {negation}{inspection_signed_sql}"
+        branches.append(condition)
+    special_stages = before_audit | signature_stages | {"已销毁"}
+    status_values = [status for status in statuses if status not in special_stages]
+    if status_values:
+        status_values.extend(
+            alias
+            for alias, canonical in ISSUE_STATUS_ALIASES.items()
+            if canonical in selected and alias not in selected
+        )
+        branches.append(f"{audit_status_sql} = 'approved' AND i.status = ANY(%s)")
+        params.append(status_values)
+
+    where_clauses.append("(" + " OR ".join(f"({branch})" for branch in branches) + ")")
 
 
 def build_issue_list_query_context(cur, user, source):

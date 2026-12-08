@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.7.1', date: '2026-12-08', title: '巡检问题状态与复核结果多选',
+    summary: '问题状态和问题复核结果支持复选，同一筛选项匹配任一选中值，可组合查询与导出。' },
   { version: 'v14.7', date: '2026-12-08', title: '巡检问题区分待确认与待审核',
     summary: '巡检问题列表移除重复的审核状态筛选，问题状态新增待确认。',
     items: ['巡检记录确认完成后，尚未审核的问题进入待审核；列表筛选和 Excel 导出口径一致。'] },

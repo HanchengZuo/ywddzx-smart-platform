@@ -416,29 +416,14 @@
           </select>
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('reviewResult')">
-          <label>问题复核结果</label>
-          <select v-model="filters.reviewResult">
-            <option value="">全部</option>
-            <option value="整改通过">整改通过</option>
-            <option value="通过站级无法整改">通过站级无法整改</option>
-            <option value="驳回站级无法整改">驳回站级无法整改</option>
-            <option value="整改不通过">整改不通过</option>
-          </select>
+          <label for="issue-review-result-filter">问题复核结果</label>
+          <FilterChoiceMenu id="issue-review-result-filter" v-model="filters.reviewResult" label="问题复核结果"
+            :options="issueReviewResultOptions" />
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('status')">
           <label for="issue-status-filter">问题状态</label>
-          <select id="issue-status-filter" v-model="filters.status">
-            <option value="">全部</option>
-            <option value="待确认">待确认</option>
-            <option value="待审核">待审核</option>
-            <option value="待签名">待签名</option>
-            <option value="待整改">待整改</option>
-            <option value="待复核">待复核</option>
-            <option value="已闭环">已闭环</option>
-            <option value="站级无法整改">站级无法整改</option>
-            <option value="已销毁">已销毁</option>
-            <option value="申诉中">申诉中</option>
-          </select>
+          <FilterChoiceMenu id="issue-status-filter" v-model="filters.status" label="问题状态"
+            :options="issueStatusOptions" />
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('excellent')">
           <label>优秀问题</label>
@@ -1364,10 +1349,14 @@ import {
   replaceIssueById
 } from '@/utils/issueAudit'
 import DateRangePicker from '@/components/DateRangePicker.vue'
+import FilterChoiceMenu from '@/components/FilterChoiceMenu.vue'
 import { descriptionFilterError } from '@/utils/issueDescriptionFilter'
 import { createTableFullscreen } from '@/utils/tableFullscreen'
 import { issueExportFilterChips, beginIssueExportDownload } from '@/utils/issueExport'
 import { roleReviewColumns, roleReviewGroups } from '@/utils/roleReviewColumns'
+
+const issueReviewResultOptions = ['整改通过', '通过站级无法整改', '驳回站级无法整改', '整改不通过']
+const issueStatusOptions = ['待确认', '待审核', '待签名', '待整改', '待复核', '已闭环', '站级无法整改', '已销毁', '申诉中']
 
 const currentMonthValue = () => {
   if ((localStorage.getItem('user_role') || localStorage.getItem('role')) === 'station_manager') return ''
@@ -1390,8 +1379,8 @@ const createDefaultIssueFilters = () => ({
   standardTags: [],
   issueDescription: '',
   rectificationResult: '',
-  reviewResult: '',
-  status: '',
+  reviewResult: [],
+  status: [],
   excellent: '',
   auditStatus: ''
 })
@@ -2214,8 +2203,8 @@ const buildIssueQueryParams = (source = appliedFilters.value) => ({
   standard_tags: serializeIssueMultiFilter(source.standardTags),
   issue_description: source.issueDescription,
   rectification_result: source.rectificationResult,
-  review_result: source.reviewResult,
-  status: source.status,
+  review_result: serializeIssueMultiFilter(source.reviewResult),
+  status: serializeIssueMultiFilter(source.status),
   excellent: source.excellent,
   audit_status: source.auditStatus
 })
@@ -2417,24 +2406,11 @@ const filterMyTodayIssues = async () => {
     return
   }
   filters.value = {
-    issueId: '',
+    ...createDefaultIssueFilters(),
     month: '',
     dateFrom: formatLocalDate(),
     dateTo: formatLocalDate(),
-    region: [],
-    station: [],
-    stationManager: '',
     inspector: [inspector],
-    inspectionTableName: [],
-    standardId: '',
-    standardDetail: '',
-    standardTags: [],
-    issueDescription: '',
-    rectificationResult: '',
-    reviewResult: '',
-    status: '',
-    excellent: '',
-    auditStatus: ''
   }
   filterSearch.value = {
     region: '',
@@ -3361,7 +3337,7 @@ const auditIssue = async (item, status) => {
     showAuditNotice(actionLabel, message, status === 'rejected' ? 'danger' : 'success')
     window.dispatchEvent(new Event('inspection-sign-pending-refresh'))
     window.dispatchEvent(new Event('my-pending-rectification-refresh'))
-    if (appliedFilters.value.status || appliedFilters.value.auditStatus) {
+    if (appliedFilters.value.status.length || appliedFilters.value.auditStatus) {
       await fetchIssues({ keepRows: true })
     }
   } catch (error) {
