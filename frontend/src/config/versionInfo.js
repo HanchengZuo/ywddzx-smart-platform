@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.7', date: '2026-12-08', title: '巡检问题区分待确认与待审核',
+    summary: '巡检问题列表移除重复的审核状态筛选，问题状态新增待确认。',
+    items: ['巡检记录确认完成后，尚未审核的问题进入待审核；列表筛选和 Excel 导出口径一致。'] },
   { version: 'v14.6.1', date: '2026-12-08', title: '人员档期顶部按钮样式优化',
     summary: '统一大学生带队配置与一键安排巡检的字号、字重和高度，区分主、次操作。' },
   { version: 'v14.6', date: '2026-12-08', title: '大学生外勤带队配置',

@@ -6737,7 +6737,7 @@ def display_issue_status(issue):
     if is_issue_audit_rejected(issue):
         return "已销毁"
     if is_issue_audit_pending(issue):
-        return "待审核"
+        return "待审核" if is_issue_inspection_completion_done(issue) else "待确认"
     if status == "待整改" and not is_issue_inspection_signed(issue):
         return "待签名"
     return status
@@ -7294,19 +7294,13 @@ def fetch_issue_export_rows(cur, user, issue_ids, enforce_user_scope=True):
                 i.review_note,
                 TO_CHAR(i.review_at, 'YYYY-MM-DD HH24:MI') AS review_at,
                 i.review_photo_path AS review_photo,
-                CASE
-                    WHEN COALESCE(i.audit_status, 'pending') = 'pending'
-                    THEN '待审核'
-                    WHEN i.status = '待整改'
-                         AND NOT (
-                             ins.sign_status = '已签名确认'
-                             OR ins.station_manager_signed_at IS NOT NULL
-                             OR COALESCE(ins.station_manager_signature_path, '') <> ''
-                             OR COALESCE(ins.station_manager_signed_name, '') <> ''
-                         )
-                    THEN '待签名'
-                    ELSE i.status
-                END AS status
+                i.status,
+                i.audit_status,
+                ins.inspector_completion_status AS inspection_completion_status,
+                ins.sign_status AS inspection_sign_status,
+                ins.station_manager_signed_at,
+                ins.station_manager_signature_path,
+                ins.station_manager_signed_name
             FROM issues i
             JOIN inspections ins ON i.inspection_id = ins.id
             JOIN stations s ON i.station_id = s.id
@@ -7321,6 +7315,10 @@ def fetch_issue_export_rows(cur, user, issue_ids, enforce_user_scope=True):
     rows = cur.fetchall()
     attach_internal_standard_tags_to_issue_rows(cur, rows, user)
     for row in rows:
+        row["status"] = display_issue_status(row)
+        for key in ("audit_status", "inspection_completion_status", "inspection_sign_status",
+                    "station_manager_signed_at", "station_manager_signature_path", "station_manager_signed_name"):
+            row.pop(key, None)
         row["standard_tags"] = "；".join(
             f"{tag.get('group_name') or ''}：{tag.get('tag_name') or ''}".strip("：")
             for tag in row.get("standard_tags", [])
@@ -26803,6 +26801,7 @@ def normalize_issue_list_filters(source):
         "status": first_value("status"),
         "excellent": first_value("excellent"),
         "audit_status": first_value("audit_status", "auditStatus"),
+        # Keep previously issued filter queries valid; the current UI uses problem status.
         "audit_state": first_value("audit_state", "auditState"),
     }
 
@@ -26927,20 +26926,19 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
         )
     """
     status = filters["status"]
-    if status == "待审核":
+    if status in ("待确认", "待审核"):
         where_clauses.append(f"{audit_status_sql} = 'pending'")
+        comparison = "=" if status == "待审核" else "IS DISTINCT FROM"
+        where_clauses.append(f"ins.inspector_completion_status {comparison} %s")
+        params.append(INSPECTION_COMPLETION_DONE)
     elif status == "已销毁":
         where_clauses.append(f"{audit_status_sql} = 'rejected'")
-    elif status == "待签名":
-        where_clauses.append(f"{audit_status_sql} <> 'pending'")
+    elif status in ("待签名", "待整改"):
+        where_clauses.append(f"{audit_status_sql} = 'approved'")
         where_clauses.append("i.status = '待整改'")
-        where_clauses.append(f"NOT {inspection_signed_sql}")
-    elif status == "待整改":
-        where_clauses.append(f"{audit_status_sql} <> 'pending'")
-        where_clauses.append("i.status = '待整改'")
-        where_clauses.append(inspection_signed_sql)
+        where_clauses.append(f"NOT {inspection_signed_sql}" if status == "待签名" else inspection_signed_sql)
     elif status:
-        where_clauses.append(f"{audit_status_sql} <> 'pending'")
+        where_clauses.append(f"{audit_status_sql} = 'approved'")
         status_values = [status]
         status_values.extend(
             alias

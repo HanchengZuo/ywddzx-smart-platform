@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   buildOptimisticAuditIssue,
@@ -13,6 +14,7 @@ const pendingIssue = id => ({
   audit_status_label: '待审核',
   status: '待审核',
   raw_status: '待整改',
+  inspection_completion_done: true,
   inspection_signed: false,
   is_excellent: true
 })
@@ -51,4 +53,20 @@ test('server response finalizes only the matching optimistic item', () => {
   assert.equal(completed.audit_submission_pending, false)
   assert.equal(completed.is_excellent, false)
   assert.equal(completed.audited_by_name, '审核员')
+  assert.equal(completed.status, '已销毁')
+})
+
+test('pending audit presentation preserves the inspection confirmation distinction', () => {
+  const unconfirmed = { ...pendingIssue(2), inspection_completion_done: false, status: '待确认' }
+  assert.equal(mergeCompletedAuditIssue(unconfirmed, null, 'pending').status, '待确认')
+  assert.equal(mergeCompletedAuditIssue(unconfirmed, { inspection_completion_done: true }, 'pending').status, '待审核')
+  assert.equal(buildOptimisticAuditIssue(pendingIssue(1), 'pending').status, '待审核')
+})
+
+test('the issue status filter lists confirmation before audit and keeps only the audit verdict filter', () => {
+  const source = readFileSync(new URL('../src/views/inspection/IssuesView.vue', import.meta.url), 'utf8')
+  assert.match(source, /<option value="待确认">待确认<\/option>\s*<option value="待审核">待审核<\/option>/)
+  assert.doesNotMatch(source, /auditState|audit_state|<label>审核状态<\/label>/)
+  assert.match(source, /<label>审核结论<\/label>/)
+  assert.match(source, /status:\s*source.status/)
 })

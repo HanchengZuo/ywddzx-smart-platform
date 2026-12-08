@@ -426,9 +426,10 @@
           </select>
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('status')">
-          <label>问题状态</label>
-          <select v-model="filters.status">
+          <label for="issue-status-filter">问题状态</label>
+          <select id="issue-status-filter" v-model="filters.status">
             <option value="">全部</option>
+            <option value="待确认">待确认</option>
             <option value="待审核">待审核</option>
             <option value="待签名">待签名</option>
             <option value="待整改">待整改</option>
@@ -455,14 +456,6 @@
               ☆
             </button>
           </div>
-        </div>
-        <div class="filter-item" :data-filter-state="filterFieldState('auditState')">
-          <label>审核状态</label>
-          <select v-model="filters.auditState">
-            <option value="">全部</option>
-            <option value="pending">待审核</option>
-            <option value="done">已审核</option>
-          </select>
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('auditStatus')">
           <label>审核结论</label>
@@ -1400,8 +1393,7 @@ const createDefaultIssueFilters = () => ({
   reviewResult: '',
   status: '',
   excellent: '',
-  auditStatus: '',
-  auditState: ''
+  auditStatus: ''
 })
 
 const cloneIssueFilters = (source) => Object.fromEntries(
@@ -1429,7 +1421,6 @@ const filterSummaryFields = computed(() => buildFilterSummary(
     ['reviewResult', '问题复核结果'],
     ['status', '问题状态'],
     ['excellent', '优秀问题'],
-    ['auditState', '审核状态'],
     ['auditStatus', '审核结论']
   ].filter(([key]) => key !== 'inspector' || !hideInspectorContactInfo.value
     || filters.value.inspector.includes(currentInspectorFilterValue.value)
@@ -1702,7 +1693,7 @@ const exportFieldGroups = [
   {
     title: '状态与审核',
     options: [
-      { key: 'status', label: '问题状态', help: '待审核、待签名、待整改等流转状态' },
+      { key: 'status', label: '问题状态', help: '待确认、待审核、待签名、待整改等流转状态' },
       { key: 'audit_result', label: '审核结果', help: '通过或否决，未审核则留空' },
       { key: 'is_excellent', label: '是否优秀', help: '是否点亮优秀问题标记' }
     ]
@@ -2226,14 +2217,13 @@ const buildIssueQueryParams = (source = appliedFilters.value) => ({
   review_result: source.reviewResult,
   status: source.status,
   excellent: source.excellent,
-  audit_status: source.auditStatus,
-  audit_state: source.auditState
+  audit_status: source.auditStatus
 })
 
-const fetchIssues = async () => {
+const fetchIssues = async ({ keepRows = false } = {}) => {
   const sequence = ++issueFetchSequence
   try {
-    loading.value = true
+    if (!keepRows) loading.value = true
     const userId = localStorage.getItem('user_id') || ''
     const response = await axios.get('/api/issues', {
       params: {
@@ -2260,8 +2250,10 @@ const fetchIssues = async () => {
     }
   } catch (error) {
     if (sequence !== issueFetchSequence) return
-    list.value = []
-    totalRecords.value = 0
+    if (!keepRows) {
+      list.value = []
+      totalRecords.value = 0
+    }
     showActionMessage(error?.response?.data?.error || '巡检问题加载失败，请稍后重试。', 'error')
   } finally {
     if (sequence === issueFetchSequence) {
@@ -2442,8 +2434,7 @@ const filterMyTodayIssues = async () => {
     reviewResult: '',
     status: '',
     excellent: '',
-    auditStatus: '',
-    auditState: ''
+    auditStatus: ''
   }
   filterSearch.value = {
     region: '',
@@ -3370,6 +3361,9 @@ const auditIssue = async (item, status) => {
     showAuditNotice(actionLabel, message, status === 'rejected' ? 'danger' : 'success')
     window.dispatchEvent(new Event('inspection-sign-pending-refresh'))
     window.dispatchEvent(new Event('my-pending-rectification-refresh'))
+    if (appliedFilters.value.status || appliedFilters.value.auditStatus) {
+      await fetchIssues({ keepRows: true })
+    }
   } catch (error) {
     replaceAuditIssueInList(issueId, originalIssue)
     showAuditNotice('审核失败', error?.response?.data?.error || '问题审核操作失败。', 'danger')
@@ -3638,6 +3632,7 @@ const handleClickOutside = (event) => {
 }
 
 const statusClass = (status) => {
+  if (status === '待确认') return 'status-tag confirmation'
   if (status === '待审核') return 'status-tag audit'
   if (status === '待签名') return 'status-tag pending'
   if (status === '待整改') return 'status-tag danger'
@@ -5403,6 +5398,11 @@ onBeforeUnmount(() => {
 .status-tag.audit {
   background: #f5f3ff;
   color: #7c3aed;
+}
+
+.status-tag.confirmation {
+  background: #eaf1f8;
+  color: #385672;
 }
 
 .status-tag.pending {

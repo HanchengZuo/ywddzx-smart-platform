@@ -9,7 +9,11 @@ const normalizedAuditStatus = (value) => (
 )
 
 const displayStatusAfterAudit = (issue, auditStatus) => {
-  if (auditStatus === 'pending') return '待审核'
+  if (auditStatus === 'rejected') return '已销毁'
+  if (auditStatus === 'pending') {
+    const confirmed = issue?.inspection_completion_done ?? (issue?.status !== '待确认')
+    return confirmed ? '待审核' : '待确认'
+  }
   const workflowStatus = issue?.raw_status || issue?.workflow_status || issue?.status || ''
   const inspectionSigned = Boolean(
     issue?.inspection_signed

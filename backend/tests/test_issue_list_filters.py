@@ -45,7 +45,6 @@ class IssueListFilterTests(unittest.TestCase):
                 "date_from": "2026-09-01",
                 "date_to": "2026-09-04",
                 "status": "待签名",
-                "audit_state": "done",
             }
         )
         clauses = []
@@ -57,7 +56,7 @@ class IssueListFilterTests(unittest.TestCase):
         self.assertIn("i.created_at >= %s::date", sql_text)
         self.assertIn("i.created_at < (%s::date + INTERVAL '1 day')", sql_text)
         self.assertIn("i.status = '待整改'", sql_text)
-        self.assertIn("COALESCE(i.audit_status, 'pending') <> 'pending'", sql_text)
+        self.assertIn("COALESCE(i.audit_status, 'pending') = 'approved'", sql_text)
         self.assertEqual(params[:2], ["2026-09-01", "2026-09-04"])
 
     def test_closed_status_keeps_legacy_status_aliases_visible(self):
@@ -133,6 +132,21 @@ class IssueListFilterTests(unittest.TestCase):
         summary = {'issueDescription': '任一包含：接地、锈蚀'}
         self.assertEqual(api.normalize_issue_export_filter_summary(summary), summary)
 
+    def test_pending_display_and_audit_permission_follow_record_confirmation(self):
+        for completion, expected, can_audit in (
+            (None, '待确认', False),
+            (api.INSPECTION_COMPLETION_PENDING, '待确认', False),
+            (api.INSPECTION_COMPLETION_DONE, '待审核', True),
+        ):
+            with self.subTest(completion=completion):
+                issue = api.normalize_issue_row_for_response(
+                    dict(status='待整改', audit_status='pending', inspection_completion_status=completion),
+                    user={'id': 1, 'role': 'root'}, can_explicit_audit=True,
+                )
+                self.assertEqual(issue['status'], expected)
+                self.assertEqual(issue['raw_status'], '待整改')
+                self.assertEqual(issue['can_audit_issue'], can_audit)
+
     @unittest.skipUnless(os.environ.get('ISSUE_LIFECYCLE_DB_TEST') == '1', 'local PostgreSQL; temporary table only')
     def test_postgres_literal_matches_scope_count_and_pagination(self):
         conn = api.get_db_connection()
@@ -157,6 +171,86 @@ class IssueListFilterTests(unittest.TestCase):
         finally:
             conn.rollback()
             conn.close()
+
+
+@unittest.skipUnless(os.environ.get('ISSUE_LIFECYCLE_DB_TEST') == '1', 'local PostgreSQL; temporary tables only')
+class IssueListStatusDatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.conn = api.get_db_connection()
+        self.addCleanup(self.conn.close)
+        self.cur = self.conn.cursor()
+        self.addCleanup(self.cur.close)
+        self.cur.execute("""
+            CREATE TEMP TABLE users (id int PRIMARY KEY, role text, station_id int, real_name text, phone text);
+            CREATE TEMP TABLE stations (id int PRIMARY KEY, region text, station_name text,
+                station_manager_name text, station_manager_phone text);
+            CREATE TEMP TABLE inspection_tables (id int PRIMARY KEY, table_name text);
+            CREATE TEMP TABLE inspections (id int PRIMARY KEY, inspector_id int, inspector_completion_status text,
+                sign_status text, station_manager_signed_name text, station_manager_signed_at timestamp,
+                station_manager_signature_path text);
+            CREATE TEMP TABLE issues (id int PRIMARY KEY, inspection_id int, station_id int DEFAULT 1,
+                inspection_table_id int DEFAULT 1, inspector_id int, created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+                status text DEFAULT '待整改', audit_status text, audited_by int, audited_at timestamp, audit_source text,
+                auto_audit_rule_id int, auto_audit_rule_name text, auto_audit_match_summary text, is_excellent boolean,
+                standard_id int, standard_detail_text text, internal_standard_id text, internal_standard_detail_text text,
+                description text, photo_path text, rectification_result text, rectification_note text,
+                rectification_at timestamp, rectification_photo_path text, review_result text, review_note text,
+                review_at timestamp, review_photo_path text);
+            INSERT INTO users VALUES (1, 'root', NULL, '测试审核人', NULL);
+            INSERT INTO stations VALUES (1, '测试片区', '测试站', '测试负责人', NULL);
+            INSERT INTO inspection_tables VALUES (1, '测试检查表');
+            INSERT INTO inspections (id, inspector_id, inspector_completion_status, sign_status)
+            VALUES (1, 1, '待检查人确认', '待签名确认'), (2, 1, '已确认完成', '待签名确认'),
+                   (3, 1, NULL, '待签名确认'), (4, 1, '已确认完成', '已签名确认');
+            INSERT INTO issues (id, inspection_id, audit_status, status)
+            VALUES (11,1,'pending','待整改'), (12,2,'pending','待整改'), (13,3,NULL,'待整改'),
+                   (14,2,'approved','待整改'), (15,2,'rejected','待整改'), (16,4,'approved','待整改'),
+                   (17,4,'approved','已整改'), (18,4,'approved','站经无法整改');
+        """)
+        self.actor = {'id': 1, 'role': 'root'}
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.object(api, 'get_db_connection', return_value=self.conn))
+        for name in ('ensure_issue_inspector_schema', 'ensure_inspection_completion_schema', 'auto_complete_overdue_inspections',
+                     'close_db_resources', 'attach_internal_standard_tags_to_issue_rows'):
+            self.stack.enter_context(patch.object(api, name))
+
+    def issue_page(self, **filters):
+        with api.app.test_request_context('/api/issues', query_string={'user_id': 1, 'page': 1, 'page_size': 1, **filters}):
+            response = api.get_issues()
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def test_list_filter_counts_and_export_share_statuses(self):
+        for status, ids in {
+            '待确认': [13, 11], '待审核': [12], '待签名': [14], '已销毁': [15],
+            '待整改': [16], '已闭环': [17], '站级无法整改': [18],
+        }.items():
+            with self.subTest(status=status):
+                page = self.issue_page(status=status)
+                self.assertEqual(page['total'], len(ids))
+                self.assertEqual([(item['id'], item['status']) for item in page['items']], [(ids[0], status)])
+                export_ids = api.fetch_issue_list_ids(self.cur, self.actor, {'status': status})
+                self.assertEqual(export_ids, ids)
+                excel_rows = api.fetch_issue_export_rows(self.cur, self.actor, export_ids)
+                self.assertEqual([(row['id'], row['status']) for row in excel_rows], [(id_, status) for id_ in ids])
+                self.assertTrue(all('inspection_completion_status' not in row for row in excel_rows))
+
+    def test_same_issue_moves_from_confirmation_to_audit_then_signature(self):
+        self.assertEqual(self.issue_page(status='待确认', issue_id=11)['total'], 1)
+        with api.app.test_request_context('/api/issues/11/audit', method='POST', json={'action': 'approved'}), \
+             patch.object(api, 'get_authenticated_request_user_id', return_value=1), \
+             patch.object(api, 'get_user_by_id', return_value=self.actor):
+            response, status = api.audit_issue(11)
+        self.assertEqual(status, 400)
+        self.assertIn('等待检查人确认', response.get_json()['error'])
+        self.cur.execute('UPDATE inspections SET inspector_completion_status=%s WHERE id=1', (api.INSPECTION_COMPLETION_DONE,))
+        self.assertEqual(self.issue_page(status='待确认', issue_id=11)['total'], 0)
+        row = self.issue_page(status='待审核', issue_id=11)['items'][0]
+        self.assertTrue(row['can_audit_issue'])
+        self.cur.execute("UPDATE issues SET audit_status='approved' WHERE id=11")
+        self.assertEqual(self.issue_page(status='待审核', issue_id=11)['total'], 0)
+        self.assertEqual(self.issue_page(status='待签名', issue_id=11)['items'][0]['status'], '待签名')
 
 
 if __name__ == "__main__":
