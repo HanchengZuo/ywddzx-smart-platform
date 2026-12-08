@@ -15,6 +15,7 @@ from psycopg2.extras import RealDictCursor
 from inspection_schedule import register_inspection_schedule, save_cell, VIEW_PERMISSION, EDIT_PERMISSION
 from inspection_schedule_dispatch import register_schedule_dispatch
 from inspection_schedule_catalog import COLUMNS, roster, roster_position
+from schedule_lock_policy import MANAGE_LOCK_POLICY
 from scheduling_map import period
 
 
@@ -43,6 +44,7 @@ class ScheduleTest(unittest.TestCase):
         for role in core.ROLE_OPTIONS:
             self.assertEqual(core.role_default_permission(role, VIEW_PERMISSION), role == 'root')
             self.assertEqual(core.role_default_permission(role, EDIT_PERMISSION), role == 'root')
+            self.assertEqual(core.role_default_permission(role, MANAGE_LOCK_POLICY), role == 'root')
         self.assertEqual(core.PERMISSION_DEPENDENCIES[EDIT_PERMISSION], VIEW_PERMISSION)
         self.assertEqual({item['key'] for item in core.PERMISSION_CATALOG if item['category'] == '巡检排班'},
                          {VIEW_PERMISSION, EDIT_PERMISSION})
@@ -68,6 +70,58 @@ class ScheduleTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv('INSPECTION_SCHEDULE_DB_TEST') == '1', 'isolated database opt-in')
 class ScheduleDatabaseTest(unittest.TestCase):
+    def test_station_lock_exceptions_are_permissioned_and_do_not_replan_started_cells(self):
+        url='/api/management/inspection-schedule'
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.assertEqual(self.client.put(url,json=dict(revision=0,exempt_table_ids=[1])).status_code,403)
+        self.permissions.add(MANAGE_LOCK_POLICY)
+        config=self.client.get(url).json
+        self.assertEqual(config['exempt_table_ids'],[])
+        self.assertEqual(next(item['modes'] for item in config['checklists'] if item['id']==8),['online','annual'])
+        self.record(table=1)
+        before=self.board()
+        self.assertTrue(before['rows'][0]['locked'])
+        self.assertEqual(self.client.put(url,json=dict(revision=0,exempt_table_ids=[999])).status_code,400)
+        response=self.client.put(url,json=dict(revision=0,exempt_table_ids=[1]))
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertEqual(response.json['revision'],1)
+        self.assertEqual(self.client.put(url,json=dict(revision=0,exempt_table_ids=[])).status_code,409)
+        after=self.board()
+        self.assertNotEqual(after['board_token'],before['board_token'])
+        row=after['rows'][0]
+        self.assertFalse(row['locked'])
+        self.assertEqual(row['cells']['odor']['status'],'completed')
+        self.assertEqual(self.save().status_code,409)
+        self.assertEqual(self.save(cells=[dict(station_id=1,column_key=k,revision=c['revision'])
+                                          for k,c in row['cells'].items() if k!='odor']).status_code,200)
+        self.assertEqual(self.board()['rows'][0]['cells']['odor']['revision'],0)
+        self.record(table=2)
+        self.assertTrue(self.board()['rows'][0]['locked'])
+        self.cur.execute('SELECT before_ids,after_ids,actor_id FROM inspection_schedule_lock_events')
+        self.assertEqual(self.cur.fetchall(),[dict(before_ids=[],after_ids=[1],actor_id=2)])
+
+    def test_video_pending_confirmation_is_protected_when_its_checklist_is_exempt(self):
+        query=dict(mode='online',year=2026,month=10)
+        cells=[dict(station_id=1,column_key=k,revision=0) for k,_,_ in COLUMNS['online']]
+        saved=self.client.put('/api/inspection-schedule',json=dict(**query,inspector_ids=[2],
+                              scheduled_date='2026-10-19',cells=cells))
+        self.assertEqual(saved.status_code,200,saved.json)
+        self.record(table=7,inspector=2,day='2026-10-19',completion='待检查人确认')
+        self.assertTrue(self.board(query)['rows'][0]['locked'])
+        self.permissions.add(MANAGE_LOCK_POLICY)
+        changed=self.client.put('/api/management/inspection-schedule',json=dict(revision=0,exempt_table_ids=[7]))
+        self.assertEqual(changed.status_code,200,changed.json)
+        board=self.board(query)
+        row=board['rows'][0]
+        self.assertFalse(row['locked'])
+        self.assertEqual(row['cells']['safety']['unconfirmed_count'],1)
+        clear=self.client.post('/api/inspection-schedule/dispatch',json=dict(**query,action='clear_today',
+                               board_token=board['board_token']))
+        self.assertEqual(clear.status_code,200,clear.json)
+        row=clear.json['board']['rows'][0]
+        self.assertEqual((row['cells']['safety']['status'],row['cells']['safety']['revision']),('assigned',1))
+        self.assertEqual(row['cells']['measurement']['status'],'unassigned')
+
     def test_compact_board_matches_legacy_and_keeps_permission_metadata(self):
         query = 'mode=offline&year=2026&quarter=4'
         old = self.client.get('/api/inspection-schedule?' + query).json
@@ -135,6 +189,7 @@ class ScheduleDatabaseTest(unittest.TestCase):
         self.cur.execute((Path(__file__).resolve().parents[1] / 'db/init/565_schedule_dispatch_quotas.sql').read_text())
         self.cur.execute((Path(__file__).resolve().parents[1] / 'db/init/570_video_task_exceptions.sql').read_text())
         self.cur.execute((Path(__file__).resolve().parents[1] / 'db/init/580_driving_matrix.sql').read_text())
+        self.cur.execute((Path(__file__).resolve().parents[1] / 'db/init/590_schedule_lock_policy.sql').read_text())
         # Existing scheduling scenarios explicitly qualify their leaders, not the migration default.
         self.cur.execute("UPDATE users SET has_driving_permit=TRUE WHERE id IN (2,3)")
         self.cur.execute('CREATE TABLE quality_work_calendar AS SELECT * FROM public.quality_work_calendar')

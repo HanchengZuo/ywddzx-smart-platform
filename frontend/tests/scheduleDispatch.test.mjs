@@ -267,7 +267,7 @@ test('video drop targets all three columns; clear sends server board token, not 
 test('clear-today UI preserves waiting cards and requires plans in the table', () => {
   const panel=source('components/InspectionSchedulePanel.vue')
   assert.match(panel,/:disabled="loading \|\| shelfSaving \|\| !hasTodayPlans \|\| !canEdit"/)
-  assert.match(panel,/一键清空今日排班只将未开始站点转入本区，原有待选安排保留/)
+  assert.match(panel,/一键清空只将今日可调度且未开始的派工转入本区，已产生记录的表与原有待选安排保留/)
   assert.doesNotMatch(panel,/一键清空今日排班也会清空本区/)
 })
 

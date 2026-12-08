@@ -112,13 +112,14 @@ export function inspectorPreview(cell) {
 
 export function scheduleCellEditable(cell, allowed) {
   return Boolean(
-    allowed && cell && !cell.row_locked && ['assigned', 'unassigned'].includes(cell.status),
+    allowed && cell && !cell.row_locked && !cell.record_count && !cell.unconfirmed_count &&
+    ['assigned', 'unassigned'].includes(cell.status),
   )
 }
 
 export function scheduleRowLocked(row) {
   return Boolean(
-    row?.locked ||
+    row?.locked ??
     Object.values(row?.cells || {}).some(
       (c) => c.row_locked || ['completed', 'exception'].includes(c.status),
     ),

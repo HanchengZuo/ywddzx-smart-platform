@@ -151,6 +151,12 @@ class MeteringDatabaseTests(unittest.TestCase):
         self.assertEqual(cells['finance']['status'],'assigned')
         self.assertTrue(cells['finance']['row_locked'])
         self.assertEqual(self.assign_annual(ids=[]).status_code,409)
+        self.permissions.add('manage_inspection_schedule_lock_policy')
+        changed=self.client.put('/api/management/inspection-schedule',json=dict(revision=0,exempt_table_ids=[1]))
+        self.assertEqual(changed.status_code,200,changed.json)
+        self.assertFalse(self.annual()['rows'][0]['locked'])
+        self.assertEqual(self.assign_annual(ids=[]).status_code,200)
+        self.assertEqual(self.board()['rows'][0]['cells']['odor']['status'],'completed')
 
     def test_shared_shelf_park_place_keeps_both_boards_in_sync(self):
         self.cur.execute("INSERT INTO staff_daily_teams(day,assignments,revision,updated_by) SELECT '2026-10-19',assignments,1,1 FROM staff_daily_teams WHERE day='2026-10-20'")

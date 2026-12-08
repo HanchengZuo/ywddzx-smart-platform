@@ -9,7 +9,7 @@ from inspection_schedule import EDIT_PERMISSION, VIEW_PERMISSION, read_board, sa
 from schedule_common import ScheduleConflict, day_value, lock_schedule, require_workday, today
 from schedule_period import period
 from annual_metering_plan import plan_state
-from schedule_row_state import today_assignments
+from schedule_row_state import cell_available_for_planning, today_assignments
 from schedule_smart import planning_board, replacement_summary, protected_daily_stations, apply_smart_plan
 from schedule_quotas import read_quotas, save_quotas
 from staff_availability import available_people, excluded_reason, STAFF
@@ -111,9 +111,9 @@ def proposal(cur, actor, day, options=None, *, driving_plan=None, reserved=()):
             if row.get('locked'):
                 if mode == 'offline': screening['locked'] += 1
                 continue
-            assigned = any(c['status']=='assigned' for c in row['cells'].values())
+            assigned = any(c['status']=='assigned' and cell_available_for_planning(c) for c in row['cells'].values())
             cells = [dict(station_id=row['station_id'], column_key=c['key'], revision=row['cells'][c['key']]['revision'], label=c['label'])
-                     for c in board['columns'] if row['cells'][c['key']]['status'] == 'unassigned']
+                     for c in board['columns'] if row['cells'][c['key']]['status']=='unassigned' and cell_available_for_planning(row['cells'][c['key']])]
             if cells and not assigned:
                 demands[mode].append(dict(station_id=row['station_id'], station_name=row['station_name'],
                   region=row['region'], address=row['address'], longitude=row['longitude'], latitude=row['latitude'], cells=cells,
@@ -155,16 +155,17 @@ def proposal(cur, actor, day, options=None, *, driving_plan=None, reserved=()):
     by_id={s['station_id']:s for s in valid}
     priority=[]
     for row in annual_board['rows']:
-        site=row['cells']['metering_site']
         qrow=quarter_rows.get(row['station_id'])
-        if not qrow or row.get('locked') or qrow.get('locked') or site['status'] not in ('assigned','unassigned') or any(c['status']=='assigned' and (c.get('scheduled_date') or '')>=day.isoformat() for c in row['cells'].values()): continue
-        if any(c['status']=='assigned' for c in qrow['cells'].values()) or not coordinate(row): continue
+        if not qrow or row.get('locked') or qrow.get('locked') or any(
+                c['status']=='assigned' and cell_available_for_planning(c) and (c.get('scheduled_date') or '')>=day.isoformat()
+                for c in row['cells'].values()): continue
+        if any(c['status']=='assigned' and cell_available_for_planning(c) for c in qrow['cells'].values()) or not coordinate(row): continue
         annual_cells=[dict(station_id=row['station_id'],column_key=c['key'],revision=row['cells'][c['key']]['revision'],label='计量'+c['label'])
-                      for c in annual_board['columns'] if row['cells'][c['key']]['status'] in ('assigned','unassigned')]
+                      for c in annual_board['columns'] if cell_available_for_planning(row['cells'][c['key']])]
         if not annual_cells: continue
         candidate=by_id.get(row['station_id']) or dict(station_id=row['station_id'],station_name=row['station_name'],region=row['region'],
             address=row['address'],longitude=row['longitude'],latitude=row['latitude'],cells=[dict(station_id=row['station_id'],column_key=c['key'],revision=qrow['cells'][c['key']]['revision'],label=c['label'])
-              for c in ordinary['columns'] if qrow['cells'][c['key']]['status']=='unassigned'],covered=any(c['status']=='completed' for c in qrow['cells'].values()))
+              for c in ordinary['columns'] if qrow['cells'][c['key']]['status']=='unassigned' and cell_available_for_planning(qrow['cells'][c['key']])],covered=any(c['status']=='completed' for c in qrow['cells'].values()))
         priority.append(dict(candidate,metering_cells=annual_cells,metering_priority=True))
     batch_metering = Counter(region for region, _ in {
         (g['region'],g['station_id']) for g in reserved if g.get('metering_cells') and g['day'][:7]==day.strftime('%Y-%m')})

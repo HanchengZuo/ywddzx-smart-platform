@@ -194,6 +194,12 @@ export const PAGE_VISIBILITY_GROUPS = [
         description: '管理巡检记录确认、封存和周期规则。'
       },
       {
+        key: '/management/inspection-schedule',
+        path: '/management/inspection-schedule',
+        title: '巡检排班管理',
+        description: '配置哪些检查表的巡检记录不触发整站排班锁定。'
+      },
+      {
         key: '/management/quality-deadlines',
         path: '/management/quality-deadlines',
         title: '质安流程时限管理',

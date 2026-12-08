@@ -1116,6 +1116,13 @@ PERMISSION_CATALOG = [
         "defaults": {"root": True},
     },
     {
+        "key": "manage_inspection_schedule_lock_policy",
+        "name": "管理整站锁定规则",
+        "category": "巡检排班管理",
+        "description": "查看、修改不触发整站锁定的检查表，不授予排班编辑或巡检记录修改权限。",
+        "defaults": {"root": True},
+    },
+    {
         "key": "manage_web_push",
         "name": "管理浏览器消息通知",
         "category": "消息通知管理",

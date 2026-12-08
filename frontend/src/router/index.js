@@ -124,6 +124,10 @@ const routes = [
     component: () => import('../views/management/InspectionCompletionManagementView.vue')
   },
   {
+    path: '/management/inspection-schedule',
+    component: () => import('../views/management/InspectionScheduleManagementView.vue')
+  },
+  {
     path: '/management/quality-deadlines',
     component: () => import('../views/management/QualityDeadlineManagementView.vue')
   },
@@ -206,6 +210,7 @@ const canAccessPath = (path, role, permissions) => {
   if (path === '/management/ai-usage') return hasPermission(role, permissions, 'manage_ai_usage')
   if (path === '/management/ai-models') return hasPermission(role, permissions, 'manage_ai_models')
   if (path === '/management/notifications') return hasPermission(role, permissions, 'manage_web_push')
+  if (path === '/management/inspection-schedule') return hasPermission(role, permissions, 'manage_inspection_schedule_lock_policy')
   if (path === '/management/driving-matrix') return hasPermission(role, permissions, 'view_driving_matrix')
   if (path === '/management/security') return hasPermission(role, permissions, 'manage_security')
   if (path === '/management/inspection-completion') return role === 'root'

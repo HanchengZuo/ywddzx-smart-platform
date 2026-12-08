@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.5', date: '2026-12-08', title: '巡检排班整站锁定例外',
+    summary: '巡检排班管理可设置不触发整站锁定的检查表，其余未开始项仍可进入排班。',
+    items: ['已产生记录的表仍受保护，默认不设置例外；普通账号须单独授权才能管理规则。'] },
   { version: 'v14.4', date: '2026-12-08', title: '待复核部门视角与盛大队列',
     summary: '非油事业部新增常驻等待盛大复核入口，督导组可切换只读部门视角。',
     items: ['支持查看质安部、发展计划部、油气事业部、非油事业部、片区和财务部负责的待复核事项，不改变办理权限。', '统一待办工具栏样式，字段显示支持常用精简。'] },

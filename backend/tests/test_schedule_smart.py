@@ -52,6 +52,24 @@ class SmartDatabaseTests(unittest.TestCase):
     def apply(self,preview):
         return self.smart('confirm',token=preview['token'],replace_confirmed=True)
 
+    def test_smart_plan_includes_exempt_station_but_preserves_its_recorded_checklist(self):
+        self.confirm()
+        self.record(station=1,table=1)
+        before=self.smart().json
+        self.assertFalse(any(g['station_id']==1 and g['mode']=='offline' for g in before['groups']))
+        self.permissions.add('manage_inspection_schedule_lock_policy')
+        changed=self.client.put('/api/management/inspection-schedule',json=dict(revision=0,exempt_table_ids=[1]))
+        self.assertEqual(changed.status_code,200,changed.json)
+        self.assertEqual(self.apply(before).status_code,409)
+        after=self.smart().json
+        field=next(g for g in after['groups'] if g['station_id']==1 and g['mode']=='offline')
+        self.assertNotIn('odor',{cell['column_key'] for cell in field['cells']})
+        applied=self.apply(after)
+        self.assertEqual(applied.status_code,200,applied.json)
+        row=next(r for r in self.board()['rows'] if r['station_id']==1)
+        self.assertEqual((row['cells']['odor']['status'],row['cells']['odor']['revision']),('completed',0))
+        self.assertFalse(row['locked'])
+
     def test_smart_scheme_ignores_today_manual_intent_and_explicitly_replaces_it(self):
         saved=self.confirm().json
         base=self.smart().json

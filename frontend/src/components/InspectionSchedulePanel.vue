@@ -388,7 +388,7 @@
     <footer class="panel-footer">
       <span
         >{{ board?.period.label || '当前周期' }} ·
-        任一适用检查项有记录即整行锁定，黄色为逾期未录问题，蓝色为已录问题待检查人确认。<template v-if="mode === 'online'"
+        参与整站锁定的检查表有记录后整行锁定；例外表有记录只保护本表。黄色为逾期未录问题，蓝色为已录问题待检查人确认。<template v-if="mode === 'online'"
           >灰色表示整站视频异常免检，不计为已检查。</template
         ></span
       >
@@ -418,7 +418,7 @@
       <details class="shelf-help">
         <summary>调度说明</summary>
         <p>
-          同日同组或同人只显示一张卡片，红色角标为剩余待派站数，采用智能排班中保存的站数目标；同站多表只计一次，现场与计量共享计数。剩余为0时不再显示，也不能继续从待选区派站；撤下未开始的计划或提高站数目标后会重新出现。拖到目标站整行直接保存，已有巡检记录的站点整行锁定。一键清空今日排班只将未开始站点转入本区，原有待选安排保留。同一日期全局共享，过去日期自动清理，未来待选安排保留，历史调度留痕保留。
+          同日同组或同人只显示一张卡片，红色角标为剩余待派站数，现场与计量共享计数。拖到目标站可安排可调度的未开始检查表。一键清空只将今日可调度且未开始的派工转入本区，已产生记录的表与原有待选安排保留。
         </p>
       </details>
       <div
@@ -514,7 +514,7 @@
               </span></div>
             </div>
             <div v-if="currentCell.record_count > 0" class="completion-note">
-              <strong>本周期已有巡检记录，已锁定</strong>
+              <strong>{{ currentCell.row_locked ? '本周期已有巡检记录，已锁定' : '本表已有记录，不影响本站其他未开始项' }}</strong>
               <p>
                 共 {{ currentCell.record_count }} 条记录，最近检查
                 {{ currentCell.last_inspection_date }}。以下为实际检查人，与原排班人分开保留。
@@ -675,6 +675,12 @@
                 </button>
               </p>
             </template>
+            <p
+              v-else-if="currentCell.unconfirmed_count && !currentCell.row_locked"
+              class="readonly-note"
+            >
+              本表已登记巡检记录，不能重排；本站其他未开始项仍可安排。
+            </p>
             <p
               v-else-if="currentCell.status !== 'completed' && !currentCell.row_locked"
               class="readonly-note"
@@ -953,7 +959,7 @@ const hasTodayPlans = computed(() =>
     (row) =>
       !scheduleRowLocked(row) &&
       Object.values(row.cells).some(
-        (cell) => cell.status === 'assigned' && cell.scheduled_date === board.value.today,
+        (cell) => cell.status === 'assigned' && scheduleCellEditable(cell, true) && cell.scheduled_date === board.value.today,
       ),
   ),
 )

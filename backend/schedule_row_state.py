@@ -2,7 +2,15 @@
 from inspection_schedule_catalog import COLUMNS
 
 
-def linked_started_stations(cur, chosen, station_ids):
+def cell_started(cell):
+    return bool(cell.get('record_count') or cell.get('unconfirmed_count'))
+
+
+def cell_available_for_planning(cell):
+    return cell['status'] in ('assigned', 'unassigned') and not cell_started(cell)
+
+
+def linked_started_stations(cur, chosen, station_ids, exempt):
     if chosen['mode']=='online' or not station_ids:
         return set()
     # Only the same saved team/day links the two field boards. Independent plans
@@ -33,10 +41,12 @@ def linked_started_stations(cur, chosen, station_ids):
       WHERE EXISTS (
         SELECT 1 FROM inspections ins JOIN definitions t ON t.id=ins.inspection_table_id
         WHERE ins.station_id=lp.station_id
+          AND NOT (t.id=ANY(%s))
           AND ins.inspection_date>=lp.start_day AND ins.inspection_date<lp.start_day+%s::interval
           AND (t.checklist_mode='offline' OR s.monitoring_status='未运行')
       )''', (chosen['mode'], chosen['year'], 1 if chosen['mode']=='annual' else chosen['quarter'], station_ids,
-              linked_mode, table_names, COLUMNS['annual'][1][2], '1 year' if linked_mode=='annual' else '3 months'))
+              linked_mode, table_names, COLUMNS['annual'][1][2], sorted(exempt),
+              '1 year' if linked_mode=='annual' else '3 months'))
     return {r['station_id'] for r in cur.fetchall()}
 
 
@@ -62,7 +72,7 @@ def today_assignments(boards, day):
                     station['video_exception']=cell['video_exception']
                 station['cells'].append(dict(key=f"{board['period']['mode']}:{col['key']}",
                     label=('计量' if board['period']['mode']=='annual' else '')+col['label'],
-                    status=cell['status'],record_count=cell['record_count']))
+                    status=cell['status'],record_count=cell['record_count'],unconfirmed_count=cell.get('unconfirmed_count',0)))
     result=[]
     for index,group in enumerate(grouped.values()):
         stations=list(group['stations'].values())

@@ -9,6 +9,7 @@ from inspection_schedule import (VIEW_PERMISSION, EDIT_PERMISSION, integer, read
 from schedule_common import ScheduleConflict, lock_schedule, today
 from schedule_shelf_store import event, park_item, expire_shelf
 from schedule_period import period, field_mode
+from schedule_row_state import cell_available_for_planning
 
 
 def checked_cells(board, edits):
@@ -18,7 +19,7 @@ def checked_cells(board, edits):
         row=rows.get(edit['station_id'])
         if not row: raise PermissionError('本站已不在当前排班名单内。')
         cell=row['cells'][edit['column_key']]
-        if cell['revision']!=edit['revision'] or cell['status'] not in ('assigned','unassigned'):
+        if cell['revision']!=edit['revision'] or not cell_available_for_planning(cell):
             raise ScheduleConflict('排班或实际记录已经变化，请载入最新排班后再调度。')
         result.append((edit,row,cell))
     return result
@@ -108,7 +109,7 @@ def apply_dispatch(cur,actor,data,chosen,start,end):
         for row in board['rows']:
             if row.get('locked'): continue
             for key,cell in row['cells'].items():
-                if cell['status']=='assigned' and cell['scheduled_date']==today().isoformat():
+                if cell['status']=='assigned' and cell_available_for_planning(cell) and cell['scheduled_date']==today().isoformat():
                     selected.append((dict(station_id=row['station_id'],column_key=key,revision=cell['revision']),row,cell))
         cards=park_saved(cur,actor,chosen,start,end,selected,action='cleared_to_shelf')
         stations=len({row['station_id'] for _,row,_ in selected})

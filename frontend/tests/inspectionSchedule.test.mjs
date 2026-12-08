@@ -22,6 +22,8 @@ test('row execution locks preserve plan status but disable all assigned/unassign
   assert.equal(scheduleCellEditable({status:'unassigned',row_locked:true},true),false)
   assert.equal(scheduleRowLocked({cells:{a:{status:'completed'},b:{status:'assigned'}}}),true)
   assert.equal(scheduleRowLocked({locked:true,cells:{a:{status:'assigned'}}}),true)
+  assert.equal(scheduleRowLocked({locked:false,cells:{a:{status:'completed'},b:{status:'unassigned'}}}),false)
+  assert.equal(scheduleCellEditable({status:'unassigned',unconfirmed_count:1,row_locked:false},true),false)
   assert.equal(scheduleRowLocked({cells:{a:{status:'assigned',overdue:true}}}),false)
 })
 const completed = { status: 'completed', assignees: [people[0]], completed_inspectors: people }

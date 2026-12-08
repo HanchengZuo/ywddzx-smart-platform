@@ -18,7 +18,8 @@ from staff_daily_teams import field_team, group_assignments, team_days
 from schedule_shelf_store import shelf_items, refresh_field_shelf, expire_shelf
 from schedule_quotas import read_quotas
 from annual_metering_plan import plan_state, register_metering_plan
-from schedule_row_state import linked_started_stations
+from schedule_row_state import cell_started, linked_started_stations
+from schedule_lock_policy import lock_policy_rules, register_schedule_lock_policy
 from schedule_video_exceptions import video_exceptions
 from schedule_completion import completed_record_sql
 from schedule_board_wire import WIRE_FORMAT, pack_schedule_board
@@ -124,7 +125,8 @@ def read_board(cur, chosen, start, end):
     people = {row['id']: person(row) for row in cur.fetchall()}
     roster = roster_people(cur)
     inspectors = [p for p in roster if p['id']]
-    linked_locks = linked_started_stations(cur,chosen,station_ids)
+    exempt, lock_revision = lock_policy_rules(cur)
+    linked_locks = linked_started_stations(cur,chosen,station_ids,exempt)
     exceptions = video_exceptions(cur, chosen, station_ids)
     rows = []
     summary = dict(completed=0, assigned=0, unassigned=0)
@@ -154,7 +156,7 @@ def read_board(cur, chosen, start, end):
                 scheduled_date=existing['scheduled_date'].isoformat() if existing.get('scheduled_date') else None,
                 overdue=bool(status=='assigned' and existing.get('scheduled_date') and existing['scheduled_date']<as_of))
         locked=station['id'] in exceptions or station['id'] in linked_locks or any(
-            c['record_count'] or c['unconfirmed_count'] for c in cells.values())
+            cell_started(cells[col['key']]) for col in columns if col['table_id'] not in exempt)
         for cell in cells.values():
             cell['row_locked']=locked
         rows.append(dict(station_id=station['id'], station_name=station['station_name'],
@@ -168,7 +170,8 @@ def read_board(cur, chosen, start, end):
     eligible_keys = {(normalized_region(s['region']), str(s['station_name']).strip()) for s in stations}
     excluded = [dict(region=r,station_name=n) for r,n in fixed_roster(chosen['mode']) if (r,n) not in eligible_keys]
     evidence = dict(rows=[(r['station_id'],r['locked'],[(k,c['revision'],c['status'],c['pending_confirmation_count']) for k,c in r['cells'].items()]) for r in rows],
-                    shelf=[(s['id'],s['revision']) for s in shelf], quotas=dispatch_quotas['revision'], day=as_of.isoformat())
+                    shelf=[(s['id'],s['revision']) for s in shelf], quotas=dispatch_quotas['revision'],
+                    lock_policy=lock_revision, day=as_of.isoformat())
     token=hashlib.sha256(json.dumps(evidence).encode()).hexdigest()
     return dict(period=chosen, columns=columns, rows=rows, inspectors=inspectors, summary=summary,
                 shelf=shelf, dispatch_quotas=dispatch_quotas, board_token=token, roster_total=len(fixed_roster(chosen['mode'])), excluded_stations=excluded,
@@ -214,8 +217,13 @@ def save_cell(cur, actor, data, chosen, start, end, availability_cache=None, *, 
     if not column_available(column, stations[0], chosen['mode']):
         raise PermissionError('检查表未启用或定义不唯一，不能安排。')
     required_ids=[c['table_id'] for c in columns if column_available(c,stations[0],chosen['mode'])]
-    if not (refresh_team or withdraw_personnel) and (record_cells(cur,[station_id],required_ids,start,end) or station_id in linked_started_stations(cur,chosen,[station_id])):
-        raise ScheduleConflict('该站已有巡检记录或关联任务已开始，整行已锁定，不能调整或移入调度待选区。')
+    if not (refresh_team or withdraw_personnel):
+        exempt = lock_policy_rules(cur)[0]
+        actual = record_cells(cur,[station_id],required_ids,start,end)
+        if any(tid not in exempt for _, tid in actual) or station_id in linked_started_stations(cur,chosen,[station_id],exempt):
+            raise ScheduleConflict('该站已有触发锁定的巡检记录或关联任务，整行已锁定，不能调整或调度。')
+        if (station_id, column['table_id']) in actual:
+            raise ScheduleConflict('此检查表已产生巡检记录，仅可调整本站其他未开始的检查表。')
     cur.execute('''SELECT inspector_ids,revision,scheduled_date,plan_team FROM inspection_schedule_cells
       WHERE mode=%s AND year=%s AND period_number=%s AND station_id=%s AND column_key=%s FOR UPDATE''', cell_key)
     existing = cur.fetchone() or dict(inspector_ids=[], revision=0, scheduled_date=None, plan_team=None)
@@ -280,18 +288,20 @@ def validate_edits(cur, edits, chosen, start, end):
         by_station[sid].add(key)
     columns = table_columns(cur, chosen['mode'])
     actual = record_cells(cur, list(by_station), [c['table_id'] for c in columns if c['table_id']], start, end)
-    linked_locks=linked_started_stations(cur,chosen,list(by_station))
+    exempt = lock_policy_rules(cur)[0]
+    linked_locks=linked_started_stations(cur,chosen,list(by_station),exempt)
     exceptions=video_exceptions(cur,chosen,list(by_station))
     for sid, keys in by_station.items():
         if sid in exceptions:
             raise ScheduleConflict('本站本月已登记视频异常免检，原派工已留存，不能调整或移入待选区。')
         stations = eligible_stations(cur, chosen, sid)
         if len(stations) != 1: raise PermissionError('本站不在排班名单内，或已关闭对应计划纳入。')
-        if sid in linked_locks or any((sid,c['table_id']) in actual for c in columns if column_available(c,stations[0],chosen['mode'])):
+        if sid in linked_locks or any((sid,c['table_id']) in actual for c in columns
+                                     if c['table_id'] not in exempt and column_available(c,stations[0],chosen['mode'])):
             raise ScheduleConflict('该站已有检查项完成，整行已锁定，不能调整或移入调度待选区。')
         expected = {c['key'] for c in columns if column_available(c, stations[0], chosen['mode']) and (sid, c['table_id']) not in actual}
         if keys != expected:
-            raise ScheduleConflict('请按站点整行安排所有尚未检查的检查表，已完成的实际记录保持不变。')
+            raise ScheduleConflict('请按站点整行安排所有尚未开始的检查表，已有巡检记录的表保持不变。')
 
 
 def apply_edits(cur, actor, data, chosen, start, end):
@@ -390,7 +400,9 @@ def sync_metering_row(cur, actor, chosen, station, ids, day, previous, cache):
         {'quarter':(effective_day.month-1)//3+1} if other_mode=='offline' else {})))
     columns = table_columns(cur,other_mode)
     actual = record_cells(cur,[station['id']],[c['table_id'] for c in columns if c['table_id']],start,end)
-    if any((station['id'],c['table_id']) in actual for c in columns if column_available(c,station,other_mode)):
+    exempt = lock_policy_rules(cur)[0]
+    if any((station['id'],c['table_id']) in actual for c in columns
+           if c['table_id'] not in exempt and column_available(c,station,other_mode)):
         # An independent already-started board is read-only, not a reason to
         # manufacture new assignments in its remaining cells.
         return
@@ -421,6 +433,7 @@ def sync_metering_row(cur, actor, chosen, station, ids, day, previous, cache):
 
 def register_inspection_schedule(app, *, connect, has_permission):
     register_metering_plan(app,connect=connect,has_permission=has_permission)
+    register_schedule_lock_policy(app,connect=connect,has_permission=has_permission,table_columns=table_columns)
     @app.route('/api/inspection-schedule', methods=['GET', 'PUT'])
     def inspection_schedule_board():
         actor = getattr(g, 'current_user', None)

@@ -1,6 +1,6 @@
 """Smart planning projections and atomic replacement of unstarted daily intent."""
 from inspection_schedule import read_board, save_cell
-from schedule_row_state import today_assignments
+from schedule_row_state import cell_available_for_planning, today_assignments
 from schedule_common import today, day_value
 from schedule_period import period
 
@@ -12,7 +12,8 @@ def planning_board(board,day, *, reserved=(), replace_days=()):
         cells={}
         for key,cell in row['cells'].items():
             planned = cell.get('scheduled_date') or ''
-            clear=not row['locked'] and cell['status']=='assigned' and (planned in replacing or planned < today().isoformat())
+            clear=(not row['locked'] and cell['status']=='assigned' and cell_available_for_planning(cell)
+                   and (planned in replacing or planned < today().isoformat()))
             cells[key]=dict(cell,status='unassigned',assignees=[],plan_team=None,scheduled_date=None,overdue=False) if clear else dict(cell)
         rows.append(dict(row,cells=cells))
     if reserved:
@@ -26,7 +27,7 @@ def planning_board(board,day, *, reserved=(), replace_days=()):
             if not row: continue
             for entry in cells:
                 key = entry['column_key']
-                if key in row['cells'] and row['cells'][key]['status']=='unassigned':
+                if key in row['cells'] and row['cells'][key]['status']=='unassigned' and cell_available_for_planning(row['cells'][key]):
                     row['cells'][key] = dict(row['cells'][key], status='assigned', scheduled_date=group['day'],
                                             assignees=[dict(id=uid) for uid in group['inspector_ids']])
     return dict(board,rows=rows)
@@ -34,7 +35,8 @@ def planning_board(board,day, *, reserved=(), replace_days=()):
 
 def replacement_summary(boards,day):
     tasks=today_assignments(boards,day)
-    return dict(stations=sum(not s['locked'] for g in tasks for s in g['stations']),
+    return dict(stations=sum(not s['locked'] and any(cell_available_for_planning(c) for c in s['cells'])
+                             for g in tasks for s in g['stations']),
                 protected=sum(s['locked'] for g in tasks for s in g['stations']))
 
 
@@ -57,7 +59,7 @@ def apply_smart_plan(cur,actor,result,periods,day):
         for row in board['rows']:
             if row['locked']: continue
             for key,cell in row['cells'].items():
-                if cell['status']=='assigned' and cell['scheduled_date']==day.isoformat():
+                if cell['status']=='assigned' and cell_available_for_planning(cell) and cell['scheduled_date']==day.isoformat():
                     save_cell(cur,actor,dict(station_id=row['station_id'],column_key=key,revision=cell['revision'],inspector_ids=[]),chosen,start,end,cache)
                     cleared+=1
     current={mode:read_board(cur,*p) for mode,p in periods.items()}

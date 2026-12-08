@@ -386,6 +386,11 @@
           <span class="nav-item-icon">封</span>
           <span v-if="!sidebarCollapsed">巡检封存管理</span>
         </button>
+        <button v-if="canManageScheduleLockPolicy" class="nav-item"
+          :class="{ active: isActive('/management/inspection-schedule'), collapsed: sidebarCollapsed }" type="button"
+          @click="go('/management/inspection-schedule')" :title="sidebarCollapsed ? '巡检排班管理' : ''">
+          <span class="nav-item-icon">规</span><span v-if="!sidebarCollapsed">巡检排班管理</span>
+        </button>
         <button v-if="isRoot && isPageVisible('/management/quality-deadlines')" class="nav-item"
           :class="{ active: isActive('/management/quality-deadlines'), collapsed: sidebarCollapsed }" type="button"
           @click="go('/management/quality-deadlines')" :title="sidebarCollapsed ? '质安流程时限管理' : ''">
@@ -1057,6 +1062,7 @@ const canManageStations = computed(() => hasPermissionKey('manage_stations') && 
 const canManageChecklists = computed(() => hasPermissionKey('manage_checklists') && isPageVisible('/management/checklists'))
 const canManageInternalStandards = computed(() => hasPermissionKey('manage_internal_standards') && isPageVisible('/management/internal-standards'))
 const canManageInspectionCompletion = computed(() => isRoot.value && isPageVisible('/management/inspection-completion'))
+const canManageScheduleLockPolicy = computed(() => hasPermissionKey('manage_inspection_schedule_lock_policy') && isPageVisible('/management/inspection-schedule'))
 const canManageAutoAudit = computed(() => hasPermissionKey('manage_auto_audit_rules') && isPageVisible('/management/auto-audit'))
 const canManageBackups = computed(() => isRoot.value && isPageVisible('/management/backups'))
 const canManageAiUsage = computed(() => hasPermissionKey('manage_ai_usage') && isPageVisible('/management/ai-usage'))
@@ -1070,6 +1076,7 @@ const canViewManagementSection = computed(() => (
   canManageChecklists.value ||
   canManageInternalStandards.value ||
   canManageInspectionCompletion.value ||
+  canManageScheduleLockPolicy.value ||
   canManageAutoAudit.value ||
   canManageBackups.value ||
   canManageAiModels.value ||
