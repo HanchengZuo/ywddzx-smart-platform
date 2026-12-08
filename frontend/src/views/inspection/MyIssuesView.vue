@@ -7,7 +7,7 @@
           <h2 id="review-page-title">我的待复核问题</h2>
         </div>
         <div class="review-overview-count" aria-live="polite">
-          <span>{{ isNonOilDepartmentQueue ? nonOilQueueTitle : '待复核' }}</span>
+          <span>{{ isNonOilDepartmentQueue ? nonOilQueueTitle : reviewDepartment ? '部门待复核' : '待复核' }}</span>
           <div><strong>{{ loading ? '…' : listError ? '—' : resultTotal }}</strong><small> 条</small></div>
         </div>
       </div>
@@ -15,15 +15,25 @@
         <div class="review-scope-heading">
           <span class="review-scope-label">当前视角</span>
           <strong>{{ queueScopeLabel }}</strong>
-          <span v-if="!canSubmitQueue || nonOilQueueView" class="review-scope-label">只读</span>
+          <span v-if="!canSubmitQueue || nonOilQueueView || reviewDepartment" class="review-scope-label">只读</span>
         </div>
-        <template v-if="isSupervisionPerspective">
+        <label v-if="isSupervisionPerspective" class="review-department-switch">
+          <span>切换待办视角</span>
+          <select :value="reviewDepartment" @change="switchReviewDepartment($event.target.value)">
+            <option value="">督导中心 · 我的待办</option>
+            <optgroup label="部门与片区 · 仅查看">
+              <option v-for="(label, key) in reviewDepartments" :key="key" :value="key">{{ label }}</option>
+            </optgroup>
+          </select>
+        </label>
+        <template v-if="isSupervisionPerspective && !reviewDepartment">
           <div class="scope-checklists" aria-label="督导中心复核覆盖部门">
             <span>质安部</span><span>非油事业部 · 现场转交</span>
           </div>
           <p>质安问题可转交质安部；非油现场复核的所有意见均返回非油事业部终审。</p>
         </template>
         <template v-else>
+          <p v-if="reviewDepartment">仅查看负责环节的待复核问题、整改材料及流转记录，不可提交复核或转交。</p>
           <p v-if="accountRole === 'quality_safety'">仅显示督导中心转交给质安部的待复核问题。</p>
           <p v-if="accountRole === 'non_oil'">默认仅显示可由非油事业部终审的问题；等待片区或盛大现场复核的事项可切换查看。</p>
           <p v-if="areaReviewRoles.includes(accountRole)">仅处理本片区非油问题。初审通过交非油事业部终审，初审驳回退站；部门驳回的事项由片区确认退回站点。</p>
@@ -321,7 +331,7 @@
       <div class="table-card-head">
         <div>
           <div class="filter-kicker">待办清单</div>
-          <h3>{{ isNonOilDepartmentQueue ? nonOilQueueTitle : tableFullscreen ? '全屏查看待办' : '待办明细' }}</h3>
+          <h3>{{ isNonOilDepartmentQueue ? nonOilQueueTitle : reviewDepartment ? reviewDepartments[reviewDepartment] + '待复核' : tableFullscreen ? '全屏查看待办' : '待办明细' }}</h3>
         </div>
         <div class="table-view-actions">
           <label v-if="tableFullscreen" class="table-zoom-control">
@@ -332,8 +342,8 @@
           <NonOilReviewQueueSwitch v-if="isNonOilDepartmentQueue && !isMobileView" :view="nonOilQueueView"
             :counts="nonOilWaitingCounts" @select="switchNonOilQueue" />
         <div ref="columnSettingsRef" class="column-settings-wrap">
-          <button class="btn btn-secondary column-settings-btn" type="button" @click.stop="toggleColumnSettings">
-            字段显示 {{ visibleMyIssueColumns.length }}/{{ myIssueColumnDefinitions.length }}
+          <button class="btn btn-secondary column-settings-btn" type="button" :aria-expanded="columnSettingsOpen" @click.stop="toggleColumnSettings">
+            字段显示 <span>{{ visibleMyIssueColumns.length }}/{{ myIssueColumnDefinitions.length }}</span>
           </button>
           <div v-if="columnSettingsOpen" class="column-settings-panel card-surface" @click.stop>
             <div class="column-settings-header">
@@ -341,11 +351,11 @@
                 <strong>字段显示设置</strong>
                 <p>隐藏暂时不看的字段，待办数据不会受影响。</p>
               </div>
-              <button class="close-btn" type="button" @click="columnSettingsOpen = false">×</button>
+              <button class="close-btn" type="button" aria-label="关闭字段显示设置" @click="columnSettingsOpen = false">×</button>
             </div>
             <div class="column-settings-actions">
               <button class="btn btn-primary btn-sm" type="button" @click="showAllMyIssueColumns">全部显示</button>
-              <button class="btn btn-secondary btn-sm" type="button" @click="applyDefaultMyIssueColumns">默认字段</button>
+              <button class="btn btn-secondary btn-sm" type="button" @click="applyCompactMyIssueColumns">常用精简</button>
               <button class="btn btn-secondary btn-sm" type="button" @click="resetMyIssueColumns">恢复默认</button>
             </div>
             <div class="column-settings-groups">
@@ -538,7 +548,7 @@
           <button class="drawer-close" type="button" aria-label="关闭转交" :disabled="transferring" @click="transferItem = null">×</button>
         </div>
         <div class="drawer-content">
-          <div v-if="transferItem.can_transfer_to_field" class="review-handoff-note"><strong>转交后由督导中心现场复核</strong><span>非油事业部可继续查看，现场通过后返回非油事业部终审；未通过则直接退回站点。</span></div>
+          <div v-if="transferItem.can_transfer_to_field" class="review-handoff-note"><strong>转交后由督导中心现场复核</strong><span>可在「等待盛大复核」继续查看；现场复核意见均返回非油事业部终审。</span></div>
           <div v-else class="review-handoff-note"><strong>转交后由质安部处理</strong><span>事项将移出督导中心待办。转交原因会写入流转记录，并通知有权限的质安部人员。</span></div>
           <div class="form-item">
             <label for="quality-review-reason">转交原因</label>
@@ -572,9 +582,9 @@
         </div>
 
         <div class="drawer-content" v-if="actionDrawer.item">
-          <div v-if="actionDrawer.item.non_oil_review_stage" class="review-handoff-note">
-            <strong>{{ nonOilStageLabel(actionDrawer.item) }}</strong>
-            <span v-if="actionDrawer.item.non_oil_review_stage === 'area_return'">终审结论：{{ actionDrawer.item.review_result }} · {{ actionDrawer.item.review_note || '未填写说明' }}。请向站点传达并退回整改。</span>
+          <div v-if="actionDrawer.item.non_oil_review_stage || reviewIsReadOnly(actionDrawer.item)" class="review-handoff-note">
+            <strong>{{ nonOilStageLabel(actionDrawer.item) || '整改材料' }}</strong>
+            <span v-if="actionDrawer.item.non_oil_review_stage === 'area_return'">终审结论：{{ actionDrawer.item.review_result }} · {{ actionDrawer.item.review_note || '未填写说明' }}。{{ reviewIsReadOnly(actionDrawer.item) ? '' : '请向站点传达并退回整改。' }}</span>
             <span v-if="reviewIsReadOnly(actionDrawer.item)">当前仅可查看整改材料和流转记录。</span>
             <span>整改结果：{{ rectificationResultLabel(actionDrawer.item.rectification_result) }} · {{ actionDrawer.item.rectification_at || '时间未记录' }}</span>
             <span>整改说明：{{ actionDrawer.item.rectification_note || '未填写' }}</span>
@@ -803,18 +813,24 @@ const appealSubmitted = () => {
 const props = defineProps({ queue: { type: String, required: true } })
 const accountRole = localStorage.getItem('user_role') || ''
 const isSupervisionPerspective = isSupervisorRole(accountRole)
+const reviewDepartments = {
+  quality_safety: '质安部', development_plan: '发展计划部', oil_gas: '油气事业部',
+  non_oil: '非油事业部', area: '片区', finance: '财务部',
+}
+const reviewDepartment = ref('')
 const isNonOilDepartmentQueue = computed(() => props.queue === 'review' && accountRole === 'non_oil')
 const nonOilQueueView = ref('')
 const nonOilWaitingCounts = ref({})
 const nonOilQueueTitle = computed(() => ({
-  area: '等待片区复核', field: '盛大现场复核中',
+  area: '等待片区复核', field: '等待盛大复核',
 })[nonOilQueueView.value] || '待我处理')
 // Shared UI follows the independent route, not the user's role.
 const currentRole = computed(() => props.queue === 'rectification' ? 'station_manager' : accountRole)
 let queuePermissions = {}
 try { queuePermissions = JSON.parse(localStorage.getItem('permissions') || '{}') } catch { /* Server remains authoritative. */ }
-const canSubmitQueue = computed(() => canSubmitIssueQueue(accountRole, queuePermissions, props.queue))
-const reviewIsReadOnly = item => Boolean(item?.non_oil_review_stage && (!item.review_can_act || !canSubmitQueue.value))
+const canSubmitQueue = computed(() => !reviewDepartment.value && canSubmitIssueQueue(accountRole, queuePermissions, props.queue))
+const reviewIsReadOnly = item => Boolean(reviewDepartment.value || item?.review_read_only ||
+  (item?.non_oil_review_stage && (!item.review_can_act || !canSubmitQueue.value)))
 const isNonOilPreliminary = item => ['area', 'field'].includes(item?.non_oil_review_stage)
 const availableReviewOptions = item => reviewOptionsFor(item.rectification_result)
   .filter(result => item.non_oil_review_stage !== 'area_return' || isReviewReturned(result))
@@ -826,13 +842,15 @@ const reviewActionText = item => reviewIsReadOnly(item) ? '查看整改与流转
   area: '提交片区复核', department: '提交终审', field: '提交现场复核',
   area_return: '退回站点整改',
 })[item?.non_oil_review_stage] || '提交复核'
-const queueScopeLabel = computed(() => props.queue === 'rectification' ? '本站待整改' : reviewQueuePerspective(accountRole))
+const queueScopeLabel = computed(() => props.queue === 'rectification' ? '本站待整改' :
+  reviewDepartments[reviewDepartment.value] || reviewQueuePerspective(accountRole))
 const myIssuesEmptyTitle = computed(() => isNonOilDepartmentQueue.value ? `没有符合条件的「${nonOilQueueTitle.value}」事项`
   : currentRole.value === 'station_manager' ? '当前没有待整改问题' : '当前没有待复核问题')
 const myIssuesEmptyDescription = computed(() => (
   currentRole.value === 'station_manager'
     ? '目前没有需要你提交整改反馈的问题，后续新任务会在这里集中出现。'
     : isNonOilDepartmentQueue.value ? '可调整筛选条件，或切换到其他复核清单。'
+      : reviewDepartment.value ? '这个视角没有符合条件的待复核事项。可调整筛选条件，或切换待办视角。'
       : accountRole === 'quality_safety' ? '当前没有符合筛选条件的转交事项；督导中心转交后会在这里显示。'
       : '当前可见范围内没有待复核问题，站点提交整改后符合范围的事项会自动进入这里。'
 ))
@@ -1106,6 +1124,12 @@ const resetMyIssueColumns = () => {
   applyDefaultMyIssueColumns()
 }
 
+const applyCompactMyIssueColumns = () => {
+  const compact = new Set(['id', 'station', 'inspection_table_name', 'description', 'rectification_result', 'status', 'action'])
+  myIssueColumnVisibility.value = Object.fromEntries(myIssueColumnDefinitions.map(({ key }) => [key, compact.has(key)]))
+  saveMyIssueColumnVisibility()
+}
+
 const toggleColumnSettings = () => {
   columnSettingsOpen.value = !columnSettingsOpen.value
 }
@@ -1324,6 +1348,9 @@ const resolveImage = (path) => {
 
 
 
+const reviewQueueParams = () => reviewDepartment.value ? { review_department: reviewDepartment.value } :
+  nonOilQueueView.value ? { review_view: nonOilQueueView.value } : {}
+
 const fetchMyIssues = async ({ preserveList = false } = {}) => {
   const userId = localStorage.getItem('user_id') || ''
   if (!userId) {
@@ -1344,7 +1371,7 @@ const fetchMyIssues = async ({ preserveList = false } = {}) => {
       params: isReviewQueue.value ? {
         ...reviewRequestParams(isMobileReview.value ? mobileReviewFilters(appliedFilters.value) : appliedFilters.value, page.value, pageSize.value),
         ...(isMobileReview.value ? { issue_id: notificationIssueId.value, keyword: appliedFilters.value.keyword.trim() } : {}),
-        ...(nonOilQueueView.value ? { review_view: nonOilQueueView.value } : {}),
+        ...reviewQueueParams(),
       } : { user_id: userId },
       signal: listController.signal,
     })
@@ -1388,7 +1415,7 @@ const fetchReviewOptions = async () => {
   optionsLoading.value = true; optionsError.value = ''
   try {
     const { data } = await axios.get('/api/my-review-issues/filter-options', {
-      signal: controller.signal, params: nonOilQueueView.value ? { review_view: nonOilQueueView.value } : {},
+      signal: controller.signal, params: reviewQueueParams(),
     })
     if (controller.signal.aborted) return
     if (!data?.success) throw new Error(data?.error)
@@ -1408,12 +1435,30 @@ const switchNonOilQueue = view => {
   fetchReviewOptions()
 }
 
+const switchReviewDepartment = department => {
+  if (!isSupervisionPerspective || (department && !Object.hasOwn(reviewDepartments, department)) || department === reviewDepartment.value) return
+  reviewDepartment.value = department
+  scopeTables.value = []
+  serverOptions.value = {}
+  // An old issue/checklist selection can belong to a different department.
+  filters.value = { ...filters.value, id: '', inspectionTableName: [] }
+  appliedFilters.value = { ...appliedFilters.value, id: '', inspectionTableName: [] }
+  if (notificationIssueId.value) {
+    notificationIssueId.value = ''
+    clearReviewFocus()
+  }
+  acceptingPage = true; page.value = 1; acceptingPage = false
+  fetchMyIssues()
+  fetchReviewOptions()
+}
+
 const transferItem = ref(null)
 const transferReason = ref('')
 const transferReasonInput = ref(null)
 const transferError = ref('')
 const transferring = ref(false)
 const openTransfer = async item => {
+  if (reviewIsReadOnly(item) || (!item?.can_transfer_to_field && !item?.can_transfer_to_quality)) return
   transferItem.value = item
   transferReason.value = ''
   transferError.value = ''
@@ -1428,6 +1473,7 @@ const openTransferFromReview = () => {
 const submitTransfer = async () => {
   if (transferring.value || !transferItem.value || !transferReason.value.trim()) return
   const item = transferItem.value
+  if (reviewIsReadOnly(item)) return
   const id = item.id
   const position = captureIssueListPosition(pageRef.value, id)
   transferring.value = true
@@ -1453,6 +1499,12 @@ const submitTransfer = async () => {
 
 const focusNotifiedReview = value => {
   if (!isReviewQueue.value || typeof value !== 'string' || !/^[1-9][0-9]{0,9}$/.test(value)) return false
+  if (reviewDepartment.value) {
+    reviewDepartment.value = ''
+    scopeTables.value = []
+    serverOptions.value = {}
+    fetchReviewOptions()
+  }
   notificationIssueId.value = value
   filters.value = { ...emptyReviewFilters(), id: value }
   return true
@@ -1765,6 +1817,14 @@ onBeforeUnmount(() => {
 .review-overview-scope { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:16px 28px; background:#f7fafc; }
 .review-scope-heading { display:flex; align-items:center; flex-wrap:wrap; gap:8px; color:#163851; }
 .review-scope-label,.handoff-badge { padding:3px 8px; border-radius:6px; background:#e5eff5; color:#285777; font-size:12px; }
+.review-department-switch {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 9px; margin-left:auto;
+  font-size:13px; font-weight:700; color:#33556d;
+}
+.review-department-switch select {
+  min-height:36px; max-width:100%; padding:5px 10px; border:1px solid #bad8e7;
+  border-radius:8px; color:#184565; background:#fff; font:inherit; cursor:pointer;
+}
 .review-overview-scope .scope-checklists { margin:0; }
 .review-overview-scope p { flex-basis:100%; margin:0; color:#425e72; font-size:13px; line-height:1.55; }
 .review-scope-details { flex-basis:100%; font-size:13px; color:#285777; }
@@ -1779,11 +1839,21 @@ onBeforeUnmount(() => {
   .review-overview-count { min-width:0; padding-left:13px; }
   .review-overview-count strong { font-size:27px; }
   .review-overview-scope { padding:12px 16px; }
+  .review-department-switch { flex-basis:100%; margin-left:0; justify-content:space-between; }
 }
 .scope-checklists { display:flex; flex-wrap:wrap; gap:7px; margin:14px 0; max-width:680px; }
 .scope-checklists > span { display:inline-flex; align-items:center; gap:5px; padding:6px 10px; border:1px solid #cbdde8; border-radius:8px; background:#eaf3f8; color:#244e69; font-size:12px; font-weight:600; line-height:1.5; }
 .scope-checklists small { color:#64748b; font-weight:400; }
-.table-view-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.table-view-actions {
+  --review-tool-height: 38px;
+  --review-tool-font: 13px;
+  display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap;
+}
+.table-view-actions > .btn, .table-view-actions .column-settings-btn {
+  display:inline-flex; align-items:center; gap:6px; height:var(--review-tool-height);
+  padding:6px 11px; border-radius:10px; font-size:var(--review-tool-font); font-weight:700;
+  line-height:1.3; white-space:nowrap;
+}
 .mobile-review-queue { padding:10px; }
 .review-table-card .table-scroll { max-height:none; overflow-x:auto; }
 .review-table-card .table-scroll-wrap { min-width:0; }
@@ -2455,19 +2525,21 @@ onBeforeUnmount(() => {
 }
 
 .column-settings-btn {
-  min-width: 148px;
-  font-weight: 800;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
 }
+.column-settings-btn span { font-variant-numeric: tabular-nums; }
 
 .column-settings-panel {
   position: absolute;
   top: calc(100% + 12px);
   right: 0;
   z-index: 50;
-  width: min(720px, calc(100vw - 48px));
-  padding: 18px;
-  border-radius: 20px;
-  box-shadow: 0 22px 48px rgba(15, 23, 42, 0.16);
+  width: min(620px, calc(100vw - 48px));
+  padding: 16px;
+  border-radius: 16px;
+  box-shadow: 0 24px 58px rgba(15, 23, 42, 0.18);
 }
 
 .column-settings-panel::before {
@@ -2522,10 +2594,10 @@ onBeforeUnmount(() => {
 }
 
 .column-settings-group {
-  padding: 14px;
+  padding: 12px;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  background: radial-gradient(circle at 100% 0%, #2563eb14, transparent 34%), #f8fafc;
 }
 
 .column-settings-group-title {
@@ -2540,8 +2612,11 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   min-height: 34px;
-  padding: 7px 9px;
-  border-radius: 10px;
+  margin-top: 7px;
+  padding: 0 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
   color: #475569;
   font-size: 13px;
   cursor: pointer;

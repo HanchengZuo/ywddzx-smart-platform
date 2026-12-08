@@ -1,14 +1,14 @@
 <template>
   <div class="review-queue-switch" role="group" aria-label="切换非油复核清单">
-    <button v-if="view" class="queue-switch-button return-switch" type="button" @click="emit('select', '')">
+    <button v-if="view" class="btn btn-secondary queue-switch-button return-switch" type="button" @click="emit('select', '')">
       返回待我处理
     </button>
-    <button v-if="counts.field > 0 || view === 'field'" class="queue-switch-button" type="button"
-      :aria-pressed="view === 'field'" @click="emit('select', 'field')">
-      盛大现场复核中
+    <button class="btn btn-secondary queue-switch-button" type="button"
+      title="角标为全部待盛大复核事项数" :aria-pressed="view === 'field'" @click="emit('select', 'field')">
+      等待盛大复核
       <span v-if="counts.field != null" class="queue-count">{{ counts.field }}</span>
     </button>
-    <button class="queue-switch-button area-switch" type="button" :aria-pressed="view === 'area'"
+    <button class="btn btn-secondary queue-switch-button area-switch" type="button" :aria-pressed="view === 'area'"
       title="角标为全部待片区复核事项数" @click="emit('select', 'area')">
       等待片区复核
       <span v-if="counts.area != null" class="queue-count">{{ counts.area }}</span>
@@ -27,9 +27,9 @@ const emit = defineEmits(['select'])
 <style scoped>
 .review-queue-switch { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .queue-switch-button {
-  display:inline-flex; align-items:center; gap:7px; min-height:36px; padding:6px 10px;
-  border:1px solid #c6dbe6; border-radius:9px; background:#f1f7fa; color:#234e66;
-  font:inherit; font-size:13px; font-weight:650; cursor:pointer; white-space:nowrap;
+  display:inline-flex; align-items:center; gap:7px; height:var(--review-tool-height, 38px); padding:6px 11px;
+  border:1px solid #c6dbe6; border-radius:10px; background:#f1f7fa; color:#234e66;
+  font-size:var(--review-tool-font, 13px); font-weight:700; line-height:1.3; cursor:pointer; white-space:nowrap;
 }
 .queue-switch-button:hover { border-color:#548ca3; background:#e5f1f6; }
 .queue-switch-button[aria-pressed="true"] { background:#1e5973; color:#fff; border-color:#1e5973; }
@@ -39,5 +39,6 @@ const emit = defineEmits(['select'])
   text-align:center; font-size:11px; font-variant-numeric:tabular-nums;
 }
 .area-switch .queue-count { background:#ffebc1; color:#804807; }
+.queue-switch-button[aria-pressed="true"] .queue-count { background:#fff; color:#1e5973; }
 .return-switch { background:#fff; }
 </style>

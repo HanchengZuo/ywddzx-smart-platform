@@ -916,7 +916,7 @@ PERMISSION_CATALOG = [
         "key": "view_my_review_issues",
         "name": "查看页面",
         "category": "我的待复核问题",
-        "description": "片区经理与非油专员查看本片区非油初审事项；非油事业部可查看非油各复核阶段；质安部仅查看转交事项。范围包含历史版本。",
+        "description": "片区经理与非油专员查看本片区非油初审事项；非油事业部可查看非油各复核阶段；质安部仅查看转交事项。督导组可只读查看各部门及片区待办，范围包含历史版本。",
         "defaults": {"root": True, "supervisor": True, "quality_safety": True},
     },
     {
@@ -6489,6 +6489,28 @@ def review_queue_scope(cur, user, *, actionable=False):
             scope += " AND (NOT (i.inspection_table_id = ANY(%s)) OR i.non_oil_review_stage = 'field')"
             params.append(non_oil_ids)
     return scope, params
+
+
+REVIEW_OBSERVER_DEPARTMENTS = frozenset((*ROLE_DEFAULT_CHECKLIST_SCOPES, "area"))
+
+
+def review_observer_scope(cur, user, department):
+    """Read-only projection of a department's actionable queue, not a role switch."""
+    if not is_supervisor_role(user.get("role")) or department not in REVIEW_OBSERVER_DEPARTMENTS:
+        raise PermissionError("当前账号无权查看所选部门的待复核问题。")
+    table_role = "non_oil" if department == "area" else department
+    ids = get_role_default_inspection_table_ids(cur, table_role, include_inactive=True)
+    scope = "i.inspection_table_id = ANY(%s)"
+    if department == "quality_safety":
+        scope += " AND i.quality_review_handoff_id IS NOT NULL"
+    elif department in ("non_oil", "area"):
+        scope += " AND " + non_oil_review.department_queue_predicate("area" if department == "area" else None)
+    return scope, [ids], ids
+
+
+def read_only_review_row(row):
+    return {key: False if key.startswith("can_") or key == "review_can_act" else value
+            for key, value in row.items() if key != "non_oil_review_token"} | {"review_read_only": True}
 
 
 def issue_in_review_queue_scope(cur, user, issue):
@@ -26349,11 +26371,13 @@ def get_my_issues():
             )
 
         if can_view_review_queue(cur, user):
+            observed_department = request.args.get("review_department", "")
+            observed_scope = review_observer_scope(cur, user, observed_department) if observed_department else None
             page, page_size = normalize_page_args(request.args.get('page'), request.args.get('page_size') or 20)
             hide_inspector = (user["role"] in non_oil_review.AREA_REVIEW_ROLES
                               and should_hide_inspector_contact_info(cur, user))
             where_clause, params = build_pending_review_filters(request.args, hide_inspector=hide_inspector)
-            scope, scope_params = review_queue_scope(cur, user)
+            scope, scope_params = observed_scope[:2] if observed_scope else review_queue_scope(cur, user)
             where_clause += " AND " + scope
             params.extend(scope_params)
             waiting_counts = {}
@@ -26426,7 +26450,7 @@ def get_my_issues():
                 """, [*params, page_size, (page - 1) * page_size]
             )
             rows = cur.fetchall()
-            submit_allowed = bool(rows and has_permission(cur, user, "submit_my_issue_reviews"))
+            submit_allowed = bool(not observed_scope and rows and has_permission(cur, user, "submit_my_issue_reviews"))
             for row in rows:
                 if is_non_oil_review_table(row):
                     stage = non_oil_review.stage_for(row)
@@ -26443,28 +26467,23 @@ def get_my_issues():
                         row.get("inspection_table_id") in quality_ids and row.get("audit_status") == "approved"
                     )
             attach_internal_standard_tags_to_issue_rows(cur, rows)
-            can_explicit_edit = can_edit_inspection_issues(cur, user)
-            can_explicit_delete = can_delete_inspection_issues(cur, user)
-            can_explicit_change_inspector = can_change_issue_inspector(cur, user)
+            can_explicit_edit = not observed_scope and can_edit_inspection_issues(cur, user)
+            can_explicit_delete = not observed_scope and can_delete_inspection_issues(cur, user)
+            can_explicit_change_inspector = not observed_scope and can_change_issue_inspector(cur, user)
+            items = [normalize_issue_row_for_response(
+                row, user, can_explicit_edit, can_explicit_delete, False, can_explicit_change_inspector,
+                hide_inspector_contact_info=hide_inspector,
+            ) for row in rows]
             return jsonify({
                 'success': True, 'total': total, 'page': page, 'page_size': page_size,
                 'total_pages': max(1, (total + page_size - 1) // page_size),
                 **waiting_counts,
-                'items': [
-                    normalize_issue_row_for_response(
-                        row,
-                        user,
-                        can_explicit_edit,
-                        can_explicit_delete,
-                        False,
-                        can_explicit_change_inspector,
-                        hide_inspector_contact_info=hide_inspector,
-                    )
-                    for row in rows
-                ]
+                'items': [read_only_review_row(row) for row in items] if observed_scope else items
             })
 
         return jsonify(success=False, error="当前账号无权查看待复核问题。"), 403
+    except PermissionError as exc:
+        return jsonify(success=False, error=str(exc)), 403
     except IssueDescriptionFilterError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
     except ValueError:
@@ -26528,7 +26547,12 @@ def get_pending_review_filter_options():
         user = get_current_request_user()
         if not can_view_review_queue(cur, user):
             return jsonify(success=False, error='当前账号无权查看待复核筛选项。'), 403
-        scope, params = review_queue_scope(cur, user)
+        observed_department = request.args.get("review_department", "")
+        if observed_department:
+            scope, params, scope_ids = review_observer_scope(cur, user, observed_department)
+        else:
+            scope, params = review_queue_scope(cur, user)
+            scope_ids = review_queue_table_ids(cur, user)
         if user["role"] == "non_oil":
             scope += " AND " + non_oil_review.department_queue_predicate(request.args.get("review_view"))
         # Only distinct lightweight facets; never ship all issue descriptions or photos.
@@ -26545,12 +26569,13 @@ def get_pending_review_filter_options():
         if user["role"] in non_oil_review.AREA_REVIEW_ROLES and should_hide_inspector_contact_info(cur, user):
             options["inspectors"] = []
         scope_tables = []
-        scope_ids = review_queue_table_ids(cur, user)
         if scope_ids is not None:
             cur.execute("SELECT id,table_name,is_active FROM inspection_tables WHERE id=ANY(%s) ORDER BY id",
                         (scope_ids,))
             scope_tables = [dict(table) for table in cur.fetchall()]
         return jsonify(success=True, filter_options=options, scope_tables=scope_tables)
+    except PermissionError as exc:
+        return jsonify(success=False, error=str(exc)), 403
     except Exception:
         logging.exception('Failed to load pending review facets')
         return jsonify(success=False, error='读取筛选项失败，请重试。'), 500

@@ -14,6 +14,10 @@
 
 参考：[Microsoft Authenticator添加其他帐户](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator)、[Fernet加密说明](https://cryptography.io/en/latest/fernet/)。
 
+## v14.4 待复核部门视角
+
+督导组管理人员及组员可在待复核工作台只读查看质安部、发展计划部、油气事业部、非油事业部、片区和财务部目前负责的待办，查询与筛选选项按同一阶段和检查表范围生成，不授予复核或转交权限。非油事业部可随时切换等待片区及等待盛大复核，角标仅统计各阶段的事项。
+
 ## v14.3.4 外勤组人数目标调整
 
 自动安排保留内外勤轮换，优先让外勤组达到3人（含带队人），人数不足时可少于3人。生成、手动调组和派站均取消5人上限；带队、准驾及实绩保护不变。

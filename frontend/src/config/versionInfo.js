@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.4', date: '2026-12-08', title: '待复核部门视角与盛大队列',
+    summary: '非油事业部新增常驻等待盛大复核入口，督导组可切换只读部门视角。',
+    items: ['支持查看质安部、发展计划部、油气事业部、非油事业部、片区和财务部负责的待复核事项，不改变办理权限。', '统一待办工具栏样式，字段显示支持常用精简。'] },
   { version: 'v14.3.4', date: '2026-12-07', title: '外勤组人数目标调整',
     summary: '外勤每组尽量达到3人（含带队人），不足仍可安排，不设人数上限。',
     items: ['保留内外勤轮换、管理人员带队、准驾和实绩保护。'] },

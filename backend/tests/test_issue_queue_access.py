@@ -221,6 +221,64 @@ class QueueScopeDatabaseTests(unittest.TestCase):
         self.assertEqual(status,200,body)
         return next(iter(body['items']), None)
 
+    def test_supervisors_can_observe_six_queues_without_review_or_transfer_rights(self):
+        self.cur.execute("""WITH handoff AS (
+            INSERT INTO inspection_issue_flow_history(issue_id,round_no,action_type,from_status,to_status)
+            VALUES(44,1,'review_transferred_to_quality','待复核','待复核') RETURNING id
+          ) UPDATE issues SET quality_review_handoff_id=(SELECT id FROM handoff) WHERE id=44;
+          INSERT INTO issues(id,inspection_table_id,status,rectification_result,audit_status,station_id,
+                             non_oil_review_stage,non_oil_review_event_id)
+          VALUES(51,6,'待复核','已整改','approved',2,'area_return',0),
+                (52,6,'待复核','已整改','approved',2,'department',0),
+                (53,6,'待复核','已整改','approved',2,'field',0),
+                (54,6,'待复核','已整改','rejected',2,'department',0);""")
+        self.admin.commit()
+        targets = {'quality_safety': {44}, 'finance': {45}, 'development_plan': {46},
+                   'oil_gas': {47}, 'area': {48,51}, 'non_oil': {52}}
+        for role in ('supervisor', 'supervisor_manager'):
+            self.role(role)
+            for department, ids in targets.items():
+                with self.subTest(role=role, department=department):
+                    query = '?review_department=' + department
+                    data, status = self.call('/api/my-review-issues'+query, api.get_my_issues)
+                    self.assertEqual(status,200,data)
+                    self.assertEqual({row['id'] for row in data['items']},ids)
+                    for row in data['items']:
+                        self.assertTrue(row['review_read_only'])
+                        self.assertFalse(row.get('review_can_act',False))
+                        self.assertFalse(any(value for key,value in row.items() if key.startswith('can_')))
+                        self.assertNotIn('non_oil_review_token',row)
+                        _, status = self.call('/api/issues/review'+query, lambda:api.submit_review(row['id']),
+                                             method='POST',data={'review_result':'整改通过'})
+                        self.assertEqual(status,403)
+                    facets, status = self.call('/api/my-review-issues/filter-options'+query,
+                                               api.get_pending_review_filter_options)
+                    self.assertEqual(status,200,facets)
+                    expected_stations = (['乙站','甲站'] if department=='area' else
+                                         ['乙站'] if department in ('quality_safety','non_oil') else ['甲站'])
+                    self.assertEqual(facets['filter_options']['stations'],expected_stations)
+            own,status = self.call('/api/my-review-issues',api.get_my_issues)
+            self.assertEqual(status,200)
+            self.assertEqual({row['id'] for row in own['items']},{42,53})
+            self.assertTrue(next(row['review_can_act'] for row in own['items'] if row['id']==53))
+        self.role('non_oil')
+        waiting,status = self.call('/api/my-review-issues?review_view=field',api.get_my_issues)
+        self.assertEqual(status,200)
+        self.assertEqual([row['id'] for row in waiting['items']],[53])
+        self.assertFalse(waiting['items'][0]['review_can_act'])
+
+    def test_department_observation_requires_real_supervisor_with_existing_page_access(self):
+        for role, department, page_access in (
+            ('non_oil','finance',True), ('area_account','non_oil',True), ('root','area',True),
+            ('supervisor','invalid',True), ('supervisor_manager','finance',False),
+        ):
+            self.role(role)
+            self.overrides['view_my_review_issues'] = page_access
+            for path, handler in (('/api/my-review-issues',api.get_my_issues),
+                                  ('/api/my-review-issues/filter-options',api.get_pending_review_filter_options)):
+                body,status = self.call(path+'?review_department='+department,handler)
+                self.assertEqual(status,403,body)
+
     def test_non_oil_handoff_preserves_pending_state_and_finalizes_only_after_field_review(self):
         self.role('non_oil')
         self.assertIsNone(self.non_oil_row())
