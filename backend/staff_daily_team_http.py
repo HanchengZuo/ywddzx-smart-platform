@@ -7,7 +7,7 @@ import secrets
 from datetime import timedelta
 from flask import g, jsonify, request
 from schedule_common import ScheduleConflict, day_value, lock_schedule, require_workday, today
-from staff_availability import (STAFF, VIEW, EDIT, available_people, daily_modes, excluded_reason,
+from staff_availability import (STAFF, VIEW, EDIT, available_people, daily_modes, excluded_reason, roster_people,
                                 ensure_today_availability, field_dispatch_days)
 from staff_actuals import actuals_window, assert_actuals_window
 from inspection_schedule import sync_personnel_plans
@@ -17,6 +17,7 @@ from staff_dispatch_execution import change_modes, execution_locks
 from driving_permits import validate_driving_teams
 from schedule_dates import planning_days, eligible_dates
 from schedule_shelf_store import seed_daily_shelf
+from staff_leadership import register_staff_leadership
 
 ROTATION_LOOKBACK = 90
 
@@ -41,7 +42,7 @@ def rotation_history(cur, day, as_of, people, cache):
     return cache[key], start.isoformat(), (end-timedelta(days=1)).isoformat()
 
 
-def rotation_explanation(history, start, end, people, before, assignments=None):
+def rotation_explanation(history, start, end, people, before, assignments=None, leader_modes=None):
     frozen = {p['id'] for p in before if p.get('dispatch_locked') or p.get('field_dispatched')}
     proposed = {p['id']: p for p in assignments or []}
     rows = []
@@ -49,6 +50,7 @@ def rotation_explanation(history, start, end, people, before, assignments=None):
         uid = p['id']
         balance = historical_field_balance(history, uid)
         basis = ('preserved' if uid in frozen else 'manager' if p['position']=='管理人员'
+                 else 'student_leader' if (leader_modes or {}).get(str(uid)) in ('offline', 'online')
                  else 'fixed' if change_modes(p) else 'ranked')
         rows.append(dict(id=uid, name=p['display_name'], position=p['position'], **history[uid],
                          balance=balance, basis=basis,
@@ -153,7 +155,7 @@ def process_day(cur, actor, data, can_edit, history_cache=None):
         annotated = [p for group in result['groups'] for p in group['members']]
         history, start, end = rotation_history(cur, day, window.as_of, result['people'], history_cache)
         assignments = propose_teams(result['people'], annotated, data.get('manager_modes'), seed, history)
-        rotation = rotation_explanation(history, start, end, result['people'], annotated, assignments)
+        rotation = rotation_explanation(history, start, end, result['people'], annotated, assignments, data.get('manager_modes'))
         token = proposal_token(actor, dict(result, rotation=rotation), assignments, seed)
         if data['action'] in ('confirm', 'apply'):
             if data['action'] == 'apply' and data.get('source') != 'generated':
@@ -183,6 +185,9 @@ def process_day(cur, actor, data, can_edit, history_cache=None):
 
 
 def register_staff_daily_teams(app, *, connect, has_permission):
+    register_staff_leadership(app, connect=connect, has_permission=has_permission,
+                              roster_people=roster_people, view=VIEW, edit=EDIT)
+
     @app.get('/api/staff-availability/inspection-dates')
     def staff_planning_dates():
         actor = getattr(g, 'current_user', None)

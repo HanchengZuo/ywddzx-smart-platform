@@ -36,7 +36,7 @@
         <details class="planning-help"><summary>安排规则与实绩保护</summary><p class="method">
           仅当天未设置的档期默认有空；未来日期必须全部确认有空/没空，已设置的没空及原因保持不变；仅安排有空且账号匹配的人员。上海时间
           17:00
-          前的当日记录不影响档期展示；但外勤组任一成员或视频检查人在派工后登记了对应任务的巡检记录，将立即锁定相关人员。尚未开工即使已派站也可调组或在档期表标记没空：普通外勤成员退出不影响原组站点任务；带队人离开则解散原组、撤下原组计划，大学生转内勤待分配。内勤转出或没空会撤下其所选日期的整站视频任务。采用后统一同步排班与个人待办，历史记录保留。外勤每组由一位管理人员带队，至少1人持准驾证，人数不设上限。
+          前的当日记录不影响档期展示；但外勤组任一成员或视频检查人在派工后登记了对应任务的巡检记录，将立即锁定相关人员。尚未开工即使已派站也可调组或在档期表标记没空：普通外勤成员退出不影响原组站点任务；带队人离开则解散原组、撤下原组计划，大学生转内勤待分配。内勤转出或没空会撤下其所选日期的整站视频任务。采用后统一同步排班与个人待办，历史记录保留。外勤由管理人员或取得资格的大学生带队，每组至少1人持准驾证，人数不设上限。
         </p></details>
         <p v-if="loading" role="status" class="empty">正在核对所选日期档期与已有安排…</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -55,14 +55,14 @@
             <summary class="step-heading">
               <b>01</b>
               <div class="step-copy">
-                <strong>确定管理人员分工</strong
+                <strong>确定带队人员分工</strong
                 ><small
-                  >该日有空的 {{ managers.length }} 位管理人员 ·
+                  >该日有空的 {{ managers.length }} 位带队人员 · 共
                   {{ students.length }} 位大学生</small
                 >
               </div>
               <span class="stage-status" :class="{ ready: managersAssigned === managers.length }">
-                {{ managers.length ? `已选 ${managersAssigned} / ${managers.length}` : '无管理人员' }}
+                {{ managers.length ? `已选 ${managersAssigned} / ${managers.length}` : '无带队人员' }}
               </span>
               <span class="stage-chevron" aria-hidden="true"></span>
             </summary>
@@ -71,6 +71,7 @@
               <div>
                 <strong
                   >{{ person.display_name }}
+                  <em v-if="person.staff_student_leader" class="permit-tag">大学生带队</em>
                   <em v-if="person.has_driving_permit" class="permit-tag">准驾证</em></strong
                 ><small v-if="lockedMode(person)"
                   >对应{{
@@ -96,10 +97,11 @@
                 <option value="online" :disabled="lockedMode(person) === 'offline'">
                   视频巡检 · 内勤
                 </option>
+                <option v-if="person.staff_student_leader" value="auto">参与轮换 · 不带队</option>
               </select>
               </div>
-              <p v-if="!managers.length" class="warning">该日无有空的管理人员，只能安排视频巡检。</p>
-              <p v-else class="manager-note">未安排的管理人员默认现场带队，可改为视频巡检。历史轮换建议仅供参考。</p>
+              <p v-if="!managers.length" class="warning">该日没有可新编组的带队人员。已派站的外勤组仍会保留。</p>
+              <p v-else class="manager-note">尚未安排的带队人员默认现场带队，可改为视频巡检；获准带队的大学生也可按轮换安排、不带队。</p>
             </div>
           </details>
           <section v-if="rotation && editable && context.working" class="planning-stage rotation-panel" aria-labelledby="daily-rotation-title">
@@ -126,7 +128,7 @@
               </div>
               <p class="rotation-rule"><b>轮换规则</b> 同人、同日、同方式只计 1 天。外勤天数减内勤天数，差值越小越优先外勤。先保障带队、准驾和实绩约束，外勤每组尽量达到 {{ rotation.field_team_target }} 人（含带队人），人数不足时可少于此人数。</p>
               <div class="rotation-toolbar">
-                <p role="status">{{ rotation.ran ? rotationSummary : batchReady ? '分工已就绪，可以生成草案。' : '请先完成所选日期的管理人员分工。' }}</p>
+                <p role="status">{{ rotation.ran ? rotationSummary : batchReady ? '分工已就绪，可以生成草案。' : '请先完成所选日期的带队人员分工。' }}</p>
                 <div class="rotation-actions">
                   <button v-if="preview?.source === 'generated'" type="button" @click="showPlan">查看方案 ↓</button>
                   <button type="button" class="primary" :disabled="!batchReady || loading || saving" @click="createPreview">
@@ -305,7 +307,7 @@
               <p v-if="preview" class="draft-warning">本次操作将放弃此日期尚未采用的草案，按当前生效安排处理；其他日期草案保留。</p>
             </section>
             <div v-if="editable && videoManagers.length" class="restore-leaders">
-              <span>有空的内勤或待编组管理人员可独立带队：</span>
+              <span>可设为外勤带队：</span>
               <button
                 v-for="person in videoManagers"
                 :key="person.id"
@@ -320,7 +322,7 @@
               {{
                 saving
                   ? '正在采用方案…'
-                  : '拖动姓名可调整草案，手机或键盘可先点姓名，再点目标组“移至”。管理人员只能移至内勤或独立带队，离开外勤时原组大学生自动转内勤。分组草案须采用后才生效；“设为没空”为独立保存操作。'
+                  : '拖动姓名可调整草案，手机或键盘可先点姓名，再点目标组“移至”。带队人离开外勤时，原组成员转入内勤。分组草案须采用后才生效；“设为没空”为独立保存操作。'
               }}
               <button v-if="selectedStudent" type="button" @click="selectedStudent = null">
                 取消选择
@@ -329,7 +331,7 @@
             <p v-else-if="!displayGroups.length" class="empty">
               {{
                 editable
-                  ? '完成所选各日管理人员分工后，点击“智能生成巡检方案”。'
+                  ? '完成所选各日带队人员分工后，点击“智能生成巡检方案”。'
                   : '所选日期暂未保存巡检分组。'
               }}
             </p>
@@ -339,7 +341,7 @@
               "
               class="warning"
             >
-              没有现场带队管理人员，本次大学生全部安排视频巡检。
+              本次未安排现场带队，所有人员均安排视频巡检。
             </p>
             <p v-if="unsafeGroups.length" class="error" role="alert">
               {{
@@ -382,7 +384,7 @@
 <script setup>
 import axios from 'axios'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { fieldDriverCount, currentTeamDraft, movePreviewMember } from '@/utils/dailyTeamPreview'
+import { fieldDriverCount, currentTeamDraft, movePreviewMember, canLeadFieldTeam, isFieldLeader } from '@/utils/dailyTeamPreview'
 import TransientNotice from '@/components/TransientNotice.vue'
 import PlanningDateSelection from '@/components/PlanningDateSelection.vue'
 import { dateSelection, preferredPlanningDay, planSession, personnelApplyPlan } from '@/utils/datedPlans'
@@ -399,7 +401,7 @@ const dialog = ref(null),
 const dateOptions = ref([]), selectedDates = ref([]), activeDay = ref(''), sessions = ref({})
 const sessionFor = day => planSession(day, activeDay.value, { context: context.value, preview: preview.value, managerModes: managerModes.value }, sessions.value)
 const dayReady = session => session?.context?.working && session.context.unconfirmed?.length === 0 && session.context.people.length > 0 &&
-  session.context.people.filter(p => p.position === '管理人员').every(p => session.managerModes[p.id])
+  session.context.people.filter(canLeadFieldTeam).every(p => session.managerModes[p.id])
 const batchReady = computed(() => selectedDates.value.length > 0 && selectedDates.value.every(day => dayReady(sessionFor(day))))
 const batchDraftCount = computed(() => selectedDates.value.filter(day => sessionFor(day)?.preview).length)
 const batchAdoptable = computed(() => batchDraftCount.value > 0 && selectedDates.value.every(day => {
@@ -424,7 +426,7 @@ const groupLocked = (g) =>
     (saved) => saved.mode === 'offline' && saved.leader_id === g.leader_id && saved.dispatch_locked,
   )
 const managers = computed(() =>
-  (context.value?.people || []).filter((p) => p.position === '管理人员'),
+  (context.value?.people || []).filter(canLeadFieldTeam),
 )
 const managersAssigned = computed(() => managers.value.filter(p => managerModes.value[p.id]).length)
 const students = computed(() =>
@@ -453,6 +455,7 @@ const rotationPreference = (row) => row.preferred ? '优先' + modeName(row.pref
   row.offline || row.online ? '天数持平' : '暂无实绩'
 const rotationBasis = (row) => ({
   manager: '管理人员确认',
+  student_leader: '带队资格 · 手动分工',
   preserved: '保留原安排',
   fixed: '受已有安排或实绩约束',
   ranked: !row.proposed ? '按实绩排序' : !row.preferred ? '同分按准驾及预览顺序' :
@@ -486,7 +489,9 @@ const videoManagers = computed(() =>
   [
     ...displayGroups.value.filter((g) => g.mode === 'online').flatMap((g) => g.members),
     ...unassignedPeople.value,
-  ].filter((p) => p.position === '管理人员'),
+    ...displayGroups.value.filter((g) => g.mode === 'offline').flatMap(g => g.members)
+      .filter(p => p.id === selectedStudent.value && !isFieldLeader(p)),
+  ].filter((p) => managers.value.some(leader => leader.id === p.id)),
 )
 const driverCount = (group) => fieldDriverCount(group, context.value?.people)
 const unsafeGroups = computed(() =>
@@ -558,7 +563,7 @@ function canMoveTo(group) {
   const person = [...displayGroups.value.flatMap((g) => g.members), ...unassignedPeople.value].find(
     (p) => p.id === selectedStudent.value,
   )
-  return person?.position !== '管理人员' || group.mode === 'online' || group.leader_id === person.id
+  return (!isFieldLeader(person) && person?.position !== '管理人员') || group.mode === 'online' || group.leader_id === person.id
 }
 function restoreLeader(person) {
   selectedStudent.value = person.id
@@ -591,8 +596,13 @@ function saveActive() {
 }
 function initialSession(data) {
   const members = data.groups.flatMap(group => group.members)
-  return { context: data, preview: null, managerModes: Object.fromEntries(data.people.filter(p => p.position === '管理人员')
-    .map(p => [p.id, lockedMode(p) || members.find(member => member.id === p.id)?.mode || 'offline'])) }
+  return { context: data, preview: null, managerModes: Object.fromEntries(data.people.filter(canLeadFieldTeam)
+    .map(p => {
+      const saved = members.find(member => member.id === p.id)
+      const mode = p.position === '大学生' && saved?.mode === 'offline' && !isFieldLeader(saved)
+        ? 'auto' : lockedMode(p) || saved?.mode || 'offline'
+      return [p.id, mode]
+    })) }
 }
 function activateDay(date, persist = true) {
   if (persist) saveActive()

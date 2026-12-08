@@ -7,6 +7,7 @@
       </div>
       <div class="head-meta">
         <div class="head-actions">
+          <StudentFieldLeaders v-if="board?.can_edit" />
           <DailyInspectionTeams
             v-if="board"
             :can-edit="board.can_edit"
@@ -342,6 +343,7 @@ import {
 import { createAdaptivePolling } from '@/utils/adaptivePolling'
 import { actualsRefreshDelay } from '@/utils/staffActuals'
 import DailyInspectionTeams from '@/components/DailyInspectionTeams.vue'
+import StudentFieldLeaders from '@/components/StudentFieldLeaders.vue'
 import StaffDispatchDetails from '@/components/StaffDispatchDetails.vue'
 import TransientNotice from '@/components/TransientNotice.vue'
 let displayModeKey
@@ -833,11 +835,13 @@ h2 {
 }
 .head-meta {
   flex-shrink: 0;
+  max-width: 100%;
 }
 .head-actions {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   white-space: nowrap;
 }
 .access {

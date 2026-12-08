@@ -1,4 +1,9 @@
 // Preview moves are local only. The server validates these choices again on confirmation.
+export const canLeadFieldTeam = (person) => person?.position === '管理人员' ||
+  (person?.position === '大学生' && person.staff_student_leader === true)
+export const isFieldLeader = (person) => person?.mode === 'offline' && person.leader_id === person.id
+const leaderFirst = (a, b) => Number(isFieldLeader(b)) - Number(isFieldLeader(a))
+
 export function fieldDriverCount(group, people) {
   return (group.members || []).filter((person) =>
     (people || []).some((p) => p.id === person.id && p.has_driving_permit === true),
@@ -10,13 +15,8 @@ export function movePreviewStudent(preview, people, studentId, leaderId) {
   const student = assignments.find((p) => p.id === studentId && p.position === '大学生')
   const eligible = people.find((p) => p.id === studentId && p.available === true)
   if (!student || !eligible) throw new Error('只能移动今日有空且已参与预览的大学生。')
-  const leader = assignments.find(
-    (p) =>
-      p.id === leaderId &&
-      p.position === '管理人员' &&
-      p.mode === 'offline' &&
-      p.leader_id === p.id,
-  )
+  if (isFieldLeader(student)) throw new Error('请使用带队人员调组功能调整外勤带队人。')
+  const leader = assignments.find((p) => p.id === leaderId && isFieldLeader(p))
   if (leaderId !== null && !leader) throw new Error('请选择预览中的外勤带队组或内勤视频组。')
   const mode = leader ? 'offline' : 'online'
   if ((eligible.execution_modes || (eligible.actual_modes || []).map(m => m.mode)).some(m => m !== mode))
@@ -42,9 +42,7 @@ export function movePreviewStudent(preview, people, studentId, leaderId) {
     groups.get(member.group_name).members.push(member)
   }
   for (const group of groups.values())
-    group.members.sort(
-      (a, b) => Number(b.position === '管理人员') - Number(a.position === '管理人员'),
-    )
+    group.members.sort(leaderFirst)
   return {
     ...preview,
     groups: [...groups.values()],
@@ -95,16 +93,20 @@ export function movePreviewMember(preview, people, personId, leaderId) {
         '相关组或视频人员派工后已有对应任务的巡检实绩，不能调整。',
     )
   const manager = person.position === '管理人员'
-  if (manager && leaderId !== null && leaderId !== person.id)
-    throw new Error('一个外勤组只能有一位管理人员；可移至内勤视频组或独立带队。')
-  if (!manager && leaderId !== null && !target)
+  const wasLeader = isFieldLeader(person)
+  const self = leaderId === personId
+  if ((manager || wasLeader) && leaderId !== null && !self)
+    throw new Error(manager ? '一个外勤组只能有一位管理人员；可移至内勤视频组或独立带队。' : '带队人员须先解散原组，再加入另一外勤组。')
+  if (leaderId !== null && !self && !target)
     throw new Error('请选择已有外勤带队组或内勤视频组。')
   const mode = leaderId === null ? 'online' : 'offline'
   if (person.mode === mode && person.leader_id === leaderId) return preview
+  if (self && !canLeadFieldTeam(eligible.get(personId)))
+    throw new Error('该人员未获得外勤带队资格。')
   const members = assignments.map((p) => {
     if (
       p.id !== personId &&
-      !(manager && person.mode === 'offline' && p.mode === 'offline' && p.leader_id === personId)
+      !(wasLeader && p.mode === 'offline' && p.leader_id === personId)
     )
       return { ...p }
     const chosenMode = p.id === personId ? mode : 'online'
@@ -123,7 +125,7 @@ export function movePreviewMember(preview, people, personId, leaderId) {
       group_name:
         chosenMode === 'online'
           ? '内勤视频组'
-          : manager
+          : self
             ? `外勤${person.display_name}组`
             : target.name,
     }
@@ -145,9 +147,7 @@ export function movePreviewMember(preview, people, personId, leaderId) {
       .filter((g) => g.mode === 'online' || g.members.some((p) => p.id === g.leader_id))
       .map((g) => ({
         ...g,
-        members: g.members.sort(
-          (a, b) => Number(b.position === '管理人员') - Number(a.position === '管理人员'),
-        ),
+        members: g.members.sort(leaderFirst),
       })),
     moves: [...(preview.moves || []), { person_id: personId, leader_id: leaderId }],
     unassigned_people: (preview.unassigned_people || []).filter((p) => p.id !== personId),

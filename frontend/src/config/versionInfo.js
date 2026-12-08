@@ -14,6 +14,9 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.6', date: '2026-12-08', title: '大学生外勤带队配置',
+    summary: '人员档期新增大学生带队配置，与一键安排巡检共用编辑权限。',
+    items: ['获准的大学生可独立带队，也可按内外勤轮换安排。取消资格不改变已保存的分组与派工。'] },
   { version: 'v14.5', date: '2026-12-08', title: '巡检排班整站锁定例外',
     summary: '巡检排班管理可设置不触发整站锁定的检查表，其余未开始项仍可进入排班。',
     items: ['已产生记录的表仍受保护，默认不设置例外；普通账号须单独授权才能管理规则。'] },

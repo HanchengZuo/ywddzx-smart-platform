@@ -7,6 +7,7 @@ from schedule_common import ScheduleConflict
 from driving_permits import require_field_driver, validate_driving_teams
 from inspection_schedule_catalog import roster_position
 from staff_dispatch_execution import execution_locks, change_modes
+from staff_leadership import can_lead, is_field_leader
 
 FIELD_TEAM_TARGET = 3
 
@@ -23,13 +24,14 @@ def join_unassigned(people, before, member_id, leader_id):
     mode = 'online' if leader_id is None else 'offline'
     if change_modes(person) - {mode}:
         raise ScheduleConflict('该人员已有另一种巡检实绩，不能调整到此组。')
-    if person['position'] == '管理人员':
-        if leader_id not in (None, member_id):
-            raise ValueError('一个外勤组只能有一位管理人员；管理人员可移至内勤视频组或独立带队。')
+    if person['position'] == '管理人员' and leader_id not in (None, member_id):
+        raise ValueError('一个外勤组只能有一位管理人员；管理人员可移至内勤视频组或独立带队。')
+    if leader_id == member_id:
+        if not can_lead(person):
+            raise ValueError('该人员未获得外勤带队资格。')
         name = f"外勤{person['display_name']}组"
     else:
-        leader = next((p for p in before if p['id'] == leader_id and p['position'] == '管理人员'
-                       and p['mode'] == 'offline' and p['leader_id'] == p['id']), None)
+        leader = next((p for p in before if p['id'] == leader_id and is_field_leader(p)), None)
         if leader_id is not None and not leader:
             raise ValueError('请选择已保存的外勤带队组或内勤视频组。')
         name = leader['group_name'] if leader else '内勤视频组'
@@ -79,8 +81,9 @@ def move_student(people, before, student_id, leader_id):
     eligible = next((p for p in people if p['id'] == student_id and p['available'] is True), None)
     if not person or not eligible:
         raise ValueError('只能移动今日有空且已分组的大学生。')
-    leader = next((p for p in result if p['id'] == leader_id and p['position'] == '管理人员'
-                   and p['mode'] == 'offline' and p['leader_id'] == p['id']), None)
+    if is_field_leader(person):
+        raise ValueError('请使用带队人员调组功能调整外勤带队人。')
+    leader = next((p for p in result if p['id'] == leader_id and is_field_leader(p)), None)
     if leader_id is not None and (not leader or not any(p['id']==leader_id and p['available'] is True for p in people)):
         raise ValueError('请选择已保存的外勤带队组或内勤视频组。')
     if person['leader_id'] == leader_id and person['mode'] == ('offline' if leader else 'online'):
@@ -100,8 +103,7 @@ def without_member(before, member_id):
         if person['id'] == member_id:
             continue
         person = dict(person)
-        if (departing and departing['position'] == '管理人员' and departing['mode'] == 'offline'
-                and person['mode'] == 'offline' and person['leader_id'] == member_id):
+        if is_field_leader(departing) and person['mode'] == 'offline' and person['leader_id'] == member_id:
             person.update(mode='online', leader_id=None, group_name='内勤视频组')
         result.append(person)
     return result
@@ -115,15 +117,18 @@ def move_member(people, before, member_id, leader_id):
         return join_unassigned(people, before, member_id, leader_id)
     if member_id not in eligible:
         raise ValueError('只能调整今日有空且已参与方案的人员。')
-    if person['position'] == '大学生':
+    if person['position'] == '大学生' and not is_field_leader(person) and leader_id != member_id:
         return move_student(people, before, member_id, leader_id)
     if leader_id not in (None, member_id):
-        raise ValueError('一个外勤组只能有一位管理人员；管理人员可移至内勤视频组或独立带队。')
-    result = without_member(before, member_id)
+        raise ValueError('一个外勤组只能有一位管理人员；管理人员可移至内勤视频组或独立带队。'
+                         if person['position'] == '管理人员' else '带队人员须先解散原组，再加入另一外勤组。')
     mode = 'online' if leader_id is None else 'offline'
     # Restoring a leader does not dissolve an already unchanged group.
     if (person['mode'], person['leader_id']) == (mode, leader_id):
         return [dict(p) for p in before]
+    if leader_id == member_id and not can_lead(eligible[member_id]):
+        raise ValueError('该人员未获得外勤带队资格。')
+    result = without_member(before, member_id)
     result.append(dict(person, mode=mode, leader_id=leader_id,
                        group_name='内勤视频组' if leader_id is None else f"外勤{person['display_name']}组"))
     old = {p['id']: p for p in before}
@@ -150,18 +155,28 @@ def adjust_members(people, assignments, moves):
     return assignments
 
 
+def validate_leader_modes(people, modes):
+    leaders = {str(p['id']): p for p in people if can_lead(p)}
+    if not isinstance(modes, dict) or set(modes) != leaders.keys():
+        raise ValueError('有空的带队人员已变化或尚未分工，请重新载入并确认。')
+    for uid, p in leaders.items():
+        choices = ('offline', 'online', 'auto') if p['position'] == '大学生' else ('offline', 'online')
+        if modes[uid] not in choices:
+            raise ValueError('请选择有效的巡检分工。')
+
+
 def propose_teams(people, before, manager_modes, seed, history=None):
     """Re-generate only undispatched people; dispatched teams remain intact."""
-    managers = [p for p in people if p['position'] == '管理人员']
-    if not isinstance(manager_modes, dict) or set(manager_modes) != {str(p['id']) for p in managers}:
-        raise ValueError('请为每一位今日有空的管理人员选择现场或视频巡检。')
+    validate_leader_modes(people, manager_modes)
     frozen = [dict(p) for p in before if p.get('dispatch_locked') or p.get('field_dispatched')]
     for p in frozen:
-        if p['position'] == '管理人员' and manager_modes.get(str(p['id'])) != p['mode']:
+        uid = str(p['id'])
+        expected = 'auto' if p['position'] == '大学生' and p['mode'] == 'offline' and not is_field_leader(p) else p['mode']
+        if uid in manager_modes and manager_modes[uid] != expected:
             raise ScheduleConflict(f"{p['display_name']}已有今日站点派工，不能更换分工。")
     ids = {p['id'] for p in frozen}
     free = [p for p in people if p['id'] not in ids]
-    choices = {str(p['id']): manager_modes[str(p['id'])] for p in free if p['position'] == '管理人员'}
+    choices = {str(p['id']): manager_modes[str(p['id'])] for p in free if can_lead(p)}
     assignments = frozen + random_teams(free, choices, seed, history)
     validate_driving_teams(people, assignments)
     return assignments
@@ -243,16 +258,15 @@ def historical_field_balance(history, person_id):
 
 def random_teams(people, manager_modes, seed, history=None):
     """Balance field and video staffing, preferring at least three in each field team."""
-    managers = [p for p in people if p['position'] == '管理人员']
-    students = [p for p in people if p['position'] == '大学生']
-    if not isinstance(manager_modes, dict) or set(manager_modes) != {str(p['id']) for p in managers}:
-        raise ValueError('请为每一位今日有空的管理人员选择现场或视频巡检。')
+    validate_leader_modes(people, manager_modes)
+    students = [p for p in people if p['position'] == '大学生'
+                and manager_modes.get(str(p['id']), 'auto') == 'auto']
     rng = random.Random(seed)
     result, leaders = [], []
-    for p in managers:
-        mode = manager_modes[str(p['id'])]
-        if mode not in ('offline', 'online'):
-            raise ValueError('管理人员分工只能选择现场或视频巡检。')
+    for p in people:
+        mode = manager_modes.get(str(p['id']), 'auto')
+        if mode == 'auto':
+            continue
         locked = change_modes(p) | (set(p.get('station_modes', [])) if 'execution_modes' not in p else set())
         if locked - {mode}:
             raise ValueError(f"{p['display_name']}已有另一种站点排班或巡检实绩，不能更换检查方式。")
@@ -270,7 +284,7 @@ def random_teams(people, manager_modes, seed, history=None):
         if modes: fixed[next(iter(modes))].append(p)
         else: flexible.append(p)
     if not leaders and fixed['offline']:
-        raise ValueError('已有现场安排的大学生需要至少一位现场带队管理人员。')
+        raise ValueError('已有现场安排的大学生需要至少一位具备资格的现场带队人员。')
     # Start shuffled and keep seed-stable ties, favouring licensed people on equal history.
     flexible.sort(key=lambda p: (historical_field_balance(history, p['id']),
                                  p.get('has_driving_permit') is not True))
@@ -278,7 +292,7 @@ def random_teams(people, manager_modes, seed, history=None):
     fixed_drivers = sum(p.get('has_driving_permit') is True for p in fixed['offline'])
     minimum = sum(p.get('has_driving_permit') is not True for p in leaders)
     if len(drivers) + fixed_drivers < minimum:
-        raise ValueError(f'现场带队分工需要至少{minimum}名持准驾证的大学生，目前可安排现场的仅{len(drivers)+fixed_drivers}名。请维护准驾证资料或调整管理人员现场/视频分工。')
+        raise ValueError(f'现场带队分工需要至少{minimum}名持准驾证的大学生，目前可安排现场的仅{len(drivers)+fixed_drivers}名。请维护准驾证资料或调整带队人员分工。')
     selected_drivers = drivers[:max(0, minimum - fixed_drivers)]
     # Roughly half of the students rotate into field unless team coverage or locked duties need more.
     target = min(len(students) - len(fixed['online']), max(

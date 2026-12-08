@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from flask import Flask
-from staff_daily_teams import adjust_preview, random_teams
+from staff_daily_teams import adjust_preview, field_team, random_teams
 from staff_daily_team_http import excluded_reason, register_staff_daily_teams
 from tests import test_staff_scheduling as staff_tests
 from staff_availability import EDIT, VIEW, STAFF
@@ -62,6 +62,8 @@ class DailyTeamAlgorithmTests(unittest.TestCase):
         register_staff_daily_teams(app, connect=connect, has_permission=lambda *_:True)
         self.assertEqual(app.test_client().get('/api/staff-availability/today-inspection').status_code,401)
         self.assertEqual(app.test_client().post('/api/staff-availability/today-inspection').status_code,401)
+        self.assertEqual(app.test_client().get('/api/staff-availability/student-leaders').status_code,401)
+        self.assertEqual(app.test_client().put('/api/staff-availability/student-leaders').status_code,401)
         connect.assert_not_called()
 
     def test_excluded_reasons_distinguish_busy_unknown_and_account_binding(self):
@@ -123,6 +125,48 @@ class DailyTeamDatabaseTests(unittest.TestCase):
         result=self.post('confirm',token=preview.json['token'],seed=preview.json['seed'],moves=moves)
         self.assertEqual(result.status_code,200,result.json)
         return result
+
+    def test_student_leadership_shares_permission_persists_and_preserves_saved_dispatch(self):
+        url = '/api/staff-availability/student-leaders'
+        choices = {'2':'online','3':'online','6':'online','10':'offline'}
+        self.assertEqual(self.post(manager_modes=choices).status_code,400)
+        for key in (VIEW, EDIT):
+            self.permissions.discard(key)
+            self.assertEqual(self.client.get(url).status_code,403)
+            self.assertEqual(self.client.put(url,json=dict(id=10,enabled=True)).status_code,403)
+            self.permissions.add(key)
+        self.assertEqual(self.client.put(url,json=dict(id=2,enabled=True)).status_code,400)
+        self.assertEqual(self.client.put(url,json=dict(id=10,enabled='true')).status_code,400)
+        self.assertFalse(any(p['staff_student_leader'] for p in self.client.get(url).json['students']))
+        self.cur.execute('UPDATE users SET has_driving_permit=true WHERE id=10')
+        self.admin.commit()
+        self.assertEqual(self.client.put(url,json=dict(id=10,enabled=True)).status_code,200)
+        self.assertTrue(next(p for p in self.client.get(url).json['students'] if p['id']==10)['staff_student_leader'])
+        preview=self.post(manager_modes=choices)
+        self.assertEqual(preview.status_code,200,preview.json)
+        self.assertTrue(any(g['name']=='外勤陈中磊组' for g in preview.json['groups']))
+        self.assertFalse(any(g['mode']=='offline' for g in self.post(manager_modes={**choices,'10':'auto'}).json['groups']))
+        saved=self.post('confirm',manager_modes=choices,token=preview.json['token'],seed=preview.json['seed'])
+        self.assertEqual(saved.status_code,200,saved.json)
+        group=next(g for g in saved.json['groups'] if g['leader_id']==10)
+        ids=[p['id'] for p in group['members']]
+        self.assertEqual(field_team(self.cur,date(2026,10,19),ids)['leader_id'],10)
+        self.admin.commit()
+        self.assertEqual(self.client.put(url,json=dict(id=10,enabled=False)).status_code,200)
+        self.cur.execute('SELECT enabled FROM staff_student_leader_events ORDER BY id')
+        self.assertEqual([r['enabled'] for r in self.cur.fetchall()],[True,False])
+        current=self.client.get('/api/staff-availability/today-inspection').json
+        self.assertEqual(current['revision'],saved.json['revision'])
+        self.assertEqual(next(g for g in current['groups'] if g['leader_id']==10),group)
+        self.assertEqual(field_team(self.cur,date(2026,10,19),ids)['leader_id'],10)
+        self.admin.commit()
+        stale=self.post('apply',source='current',revision=current['revision'],token=saved.json['current_token'])
+        self.assertEqual(stale.status_code,409,stale.json)
+        self.assertEqual(self.post(revision=current['revision'],manager_modes=choices).status_code,400)
+        self.assertEqual(self.availability(name='陈中磊',available=False).status_code,200)
+        updated=self.client.get('/api/staff-availability/today-inspection').json
+        self.assertFalse(any(g['leader_id']==10 for g in updated['groups']))
+        self.assertTrue(set(ids)-{10} <= {p['id'] for g in updated['groups'] if g['mode']=='online' for p in g['members']})
 
     def test_rotation_combines_field_dispatch_and_records_without_counting_video_dispatch(self):
         self.record(table=1, inspector=10, day='2026-10-15')

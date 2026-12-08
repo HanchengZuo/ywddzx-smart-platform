@@ -5,10 +5,10 @@ import vm from 'node:vm'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import { parse as parseJavascript } from '@babel/parser'
 import { scheduleRowLocked, shelfHasCapacity } from '../src/utils/inspectionSchedule.js'
-import { currentTeamDraft, movePreviewMember } from '../src/utils/dailyTeamPreview.js'
+import { currentTeamDraft, movePreviewMember, canLeadFieldTeam } from '../src/utils/dailyTeamPreview.js'
 
 const source = file => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
-for (const file of ['App.vue', 'components/InspectionSchedulePanel.vue', 'components/MeteringAnnualPlan.vue', 'components/DailyInspectionTeams.vue', 'components/AutomaticSchedule.vue', 'components/ScheduleTaskInbox.vue', 'components/TodayInspectionDispatch.vue', 'components/TransientNotice.vue', 'components/StaffDispatchDetails.vue', 'views/inspection/StaffAvailabilityView.vue']) {
+for (const file of ['App.vue', 'components/InspectionSchedulePanel.vue', 'components/MeteringAnnualPlan.vue', 'components/DailyInspectionTeams.vue', 'components/StudentFieldLeaders.vue', 'components/AutomaticSchedule.vue', 'components/ScheduleTaskInbox.vue', 'components/TodayInspectionDispatch.vue', 'components/TransientNotice.vue', 'components/StaffDispatchDetails.vue', 'views/inspection/StaffAvailabilityView.vue']) {
   test(`${file}: the actual inline compiled render function is valid JavaScript`, () => {
     const { descriptor } = parse(source(file))
     const result = compileScript(descriptor, { id: file, inlineTemplate: true })
@@ -335,12 +335,14 @@ test('zero-capacity or vanished shelf cards cannot start dragging or be dropped 
 
 test('daily grouping remains disabled while any roster member is unconfirmed', () => {
   const script = source('components/DailyInspectionTeams.vue')
-  const context = vm.createContext({})
+  const context = vm.createContext({ canLeadFieldTeam })
   vm.runInContext(script.slice(script.indexOf('const dayReady ='),script.indexOf('const batchReady ='))+';globalThis.check=dayReady',context)
   const session={context:{working:true,unconfirmed:['甲'],people:[{id:2,position:'管理人员'}]},managerModes:{2:'offline'}}
   assert.equal(context.check(session),false)
   session.context.unconfirmed=[]
   assert.equal(context.check(session),true)
-  session.managerModes={}
+  session.context.people.push({ id: 10, position: '大学生', staff_student_leader: true })
   assert.equal(context.check(session),false)
+  session.managerModes[10]='auto'
+  assert.equal(context.check(session),true)
 })

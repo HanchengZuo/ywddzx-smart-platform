@@ -8,19 +8,22 @@ import {
   movePreviewStudent,
   movePreviewMember,
   currentTeamDraft,
+  canLeadFieldTeam,
+  isFieldLeader,
 } from '../src/utils/dailyTeamPreview.js'
 
 test('unassigned managers default to field duty regardless of history, without overriding saves or actuals', () => {
   const source = readFileSync(new URL('../src/components/DailyInspectionTeams.vue', import.meta.url), 'utf8')
-  const script = vm.createContext({})
+  const script = vm.createContext({ canLeadFieldTeam, isFieldLeader })
   vm.runInContext(source.slice(source.indexOf('function lockedMode('), source.indexOf('function activateDay(')), script)
   const manager = (id, extras) => ({ id, position: '管理人员', ...extras })
   const data = {
-    people: [manager(1), manager(2), manager(3, { execution_modes: ['online'] }), { id: 4, position: '大学生' }],
-    groups: [{ members: [{ id: 2, mode: 'online' }] }],
+    people: [manager(1), manager(2), manager(3, { execution_modes: ['online'] }), { id: 4, position: '大学生' },
+      ...[5, 6, 7].map(id => ({ id, position: '大学生', staff_student_leader: true }))],
+    groups: [{ members: [{ id: 2, mode: 'online' }, { id: 6, mode: 'offline', leader_id: 1 }, { id: 7, mode: 'offline', leader_id: 7 }] }],
     rotation: { people: [{ id: 1, preferred: 'online' }] },
   }
-  assert.deepEqual({ ...script.initialSession(data).managerModes }, { 1: 'offline', 2: 'online', 3: 'online' })
+  assert.deepEqual({ ...script.initialSession(data).managerModes }, { 1: 'offline', 2: 'online', 3: 'online', 5: 'offline', 6: 'auto', 7: 'offline' })
 })
 
 test('attendance headers toggle numeric sort while preserving the original order of ties and source rows', () => {
@@ -77,6 +80,23 @@ function fixture() {
     })),
   }
 }
+
+test('student qualification is read from the roster; revocation preserves a saved group but prevents re-creating it', () => {
+  const { preview, people } = fixture()
+  const member = { id: 11, display_name: '学生乙', position: '大学生', available: true, station_modes: [] }
+  preview.unassigned_people = [member]
+  const qualified = [...people.map(p => p.id === 10 ? { ...p, staff_student_leader: true } : p), member]
+  assert.throws(() => movePreviewMember(preview, people, 10, 10), /带队资格/)
+  const led = movePreviewMember(preview, qualified, 10, 10)
+  assert.equal(led.groups.find(g => g.leader_id === 10).name, '外勤学生甲组')
+  const revoked = [...people, member]
+  const joined = movePreviewMember(led, revoked, 11, 10)
+  assert.deepEqual(joined.groups.find(g => g.leader_id === 10).members.map(p => p.id), [10, 11])
+  const dissolved = movePreviewMember(joined, revoked, 10, null)
+  assert.ok(!dissolved.groups.some(g => g.leader_id === 10))
+  assert.deepEqual(dissolved.groups.find(g => g.mode === 'online').members.map(p => p.id), [10, 11])
+  assert.throws(() => movePreviewMember(dissolved, revoked, 10, 10), /带队资格/)
+})
 
 test('both preview move paths allow adding a sixth person without mutating the draft', () => {
   const { preview, people } = fixture()
