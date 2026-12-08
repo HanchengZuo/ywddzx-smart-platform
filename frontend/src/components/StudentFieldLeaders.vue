@@ -1,5 +1,7 @@
 <template>
-  <button class="leader-trigger" type="button" :disabled="loading" @click="open">大学生带队配置</button>
+  <button class="staff-head-button" type="button" aria-haspopup="dialog" :disabled="loading" @click="open">
+    大学生带队配置
+  </button>
   <Teleport to="body">
     <dialog ref="dialog" class="leader-dialog" aria-labelledby="student-field-leaders-title" @cancel="blockClose">
       <header class="leader-head">
@@ -92,12 +94,12 @@ async function toggle(person) {
 </script>
 
 <style scoped>
-.leader-trigger,.close-button,.leader-toggle,.dismiss {
+.close-button,.leader-toggle,.dismiss {
   border: 1px solid #bad2da; border-radius: 9px; background: #f6fafb; color: #23546a;
   font: inherit; font-weight: 650; cursor: pointer; padding: 8px 12px;
 }
-.leader-trigger:hover,.leader-toggle:hover,.close-button:hover,.dismiss:hover { background: #e4f2f4; }
-button:disabled { cursor: wait; opacity: .6; }
+.leader-toggle:hover,.close-button:hover,.dismiss:hover { background: #e4f2f4; }
+.leader-dialog button:disabled { cursor: wait; opacity: .6; }
 .leader-dialog {
   margin: auto; padding: 0; width: min(580px, calc(100% - 24px)); max-height: min(720px, 90dvh);
   border: 1px solid #b7cdd9; border-radius: 18px; background: #f4f8fa; color: #17384d;

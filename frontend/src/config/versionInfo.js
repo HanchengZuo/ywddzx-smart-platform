@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.6.1', date: '2026-12-08', title: '人员档期顶部按钮样式优化',
+    summary: '统一大学生带队配置与一键安排巡检的字号、字重和高度，区分主、次操作。' },
   { version: 'v14.6', date: '2026-12-08', title: '大学生外勤带队配置',
     summary: '人员档期新增大学生带队配置，与一键安排巡检共用编辑权限。',
     items: ['获准的大学生可独立带队，也可按内外勤轮换安排。取消资格不改变已保存的分组与派工。'] },

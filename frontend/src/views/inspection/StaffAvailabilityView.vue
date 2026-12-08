@@ -844,12 +844,53 @@ h2 {
   flex-wrap: wrap;
   white-space: nowrap;
 }
-.access {
-  padding: 8px 14px;
-  background: #ffffff12;
-  border: 1px solid #ffffff3b;
-  border-radius: 7px;
+.head-actions :deep(.staff-head-button),
+.head-actions .access {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
   font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.head-actions :deep(.staff-head-button) {
+  color: #eff9fc;
+  background: #d8f1fa19;
+  border-color: #a9d2df82;
+  font-weight: 700;
+  cursor: pointer;
+}
+.head-actions :deep(.staff-head-button:hover:not(:disabled)) {
+  background: #d8f1fa32;
+  border-color: #c6e3ed;
+}
+.head-actions :deep(.staff-head-button--primary) {
+  color: #173c59;
+  background: #f2c35c;
+  border-color: #ffda83;
+}
+.head-actions :deep(.staff-head-button--primary:hover:not(:disabled)) {
+  background: #ffcf68;
+  border-color: #ffe4a1;
+}
+.head-actions :deep(.staff-head-button:focus-visible) {
+  outline: 2px solid #b7e3f0;
+  outline-offset: 2px;
+}
+.head-actions :deep(.staff-head-button:disabled) {
+  opacity: .6;
+  cursor: wait;
+}
+.head-actions .access {
+  color: #cee5ee;
+  background: #ffffff0d;
+  border-color: #ffffff24;
 }
 .week-controls {
   display: flex;
@@ -1635,6 +1676,14 @@ input {
   .staff-head {
     flex-direction: column;
     gap: 12px;
+  }
+  .head-actions {
+    justify-content: center;
+    gap: 6px;
+  }
+  .head-actions :deep(.staff-head-button),
+  .head-actions .access {
+    padding-inline: 8px;
   }
   .staff-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));

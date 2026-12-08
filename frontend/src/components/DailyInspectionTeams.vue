@@ -1,5 +1,5 @@
 <template>
-  <button type="button" class="team-trigger" @click="open">
+  <button type="button" class="staff-head-button staff-head-button--primary" aria-haspopup="dialog" @click="open">
     {{ canEdit ? '一键安排巡检' : '查看巡检分组' }}
   </button>
   <Teleport to="body">
@@ -793,20 +793,12 @@ onBeforeUnmount(() => {
   background: #fff0ed;
   color: #9c352a;
 }
-.team-trigger,
 .primary {
   background: #1e6786;
   color: #fff;
   border-color: #1e6786;
 }
-.team-trigger {
-  border: 1px solid #a5d2df;
-  background: #f2c35c;
-  color: #173c59;
-  font-weight: 750;
-  white-space: nowrap;
-}
-button {
+button:where(:not(.staff-head-button)) {
   font: inherit;
   font-size: 12px;
   border: 1px solid #cbd9e7;
@@ -820,7 +812,7 @@ button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
-button:focus-visible,
+button:where(:not(.staff-head-button)):focus-visible,
 select:focus-visible {
   outline: 2px solid #368db4;
   outline-offset: 2px;
