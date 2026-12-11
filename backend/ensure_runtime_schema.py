@@ -219,6 +219,12 @@ def main():
                 verify_account_security_schema(cur)
                 verify_quality_deadline_schema(cur)
                 verify_expert_qa_schema(cur)
+                cur.execute("""
+                    SELECT column_name FROM information_schema.columns
+                    WHERE table_schema='public' AND table_name='ai_usage_logs'
+                """)
+                if not {'record_kind', 'usage_details'}.issubset({row[0] for row in cur.fetchall()}):
+                    raise RuntimeError('AI usage metering migration missing')
                 for table, columns in (
                     ('inspection_checklist_versions', {'inspection_table_id','version_number','fields','original_document','revision'}),
                     ('checklist_standard_registry', {'standard_id','inspection_table_id','checklist_version_id','is_deleted'}),

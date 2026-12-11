@@ -14,6 +14,10 @@
 
 参考：[Microsoft Authenticator添加其他帐户](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator)、[Fernet加密说明](https://cryptography.io/en/latest/fernet/)。
 
+## v14.7.2 AI 请求计量
+
+服务端按每次模型响应的 `usage` 单独留存输入、输出、缓存命中及推理 Token 数，不保存请求或回复正文。DeepSeek 以北京时间的请求发起时段，按 [官方人民币单价](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) 区分缓存命中、未命中和输出，推理用量已经包含在输出中。其他厂商或计价依据不全的请求只记录可确认的用量，不估造收费。功能回退、结果校验失败和历史复用不会重复计费。升级前只保存过字符估算的记录单列，不回填成实测用量，最终以厂商账单为准。
+
 ## v14.6 大学生外勤带队
 
 人员档期的「大学生带队配置」沿用「一键安排巡检」的权限。启用后资格持续有效，直至取消；不改变账号角色或已保存的分组和派工。智能分组可将有资格且有空的大学生安排为外勤带队、视频内勤，或按轮换安排为普通成员。准驾证和巡检实绩保护规则不变，资格变更有留痕。

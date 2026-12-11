@@ -13,7 +13,7 @@ from flask import jsonify, request
 from psycopg2.extras import Json
 
 from ai_utils import get_deepseek_client, extract_json_from_ai_text
-from ai_routing import ai_scene, current_model, create_ai_completion, resolve_model
+from ai_routing import ai_scene, current_model, create_ai_completion, resolve_model, set_ai_metering_actor, reset_ai_metering_actor
 from ai_usage import build_ai_usage_meta
 from expert_knowledge import normalize_request, retrieve, redact, SOURCES
 from expert_query import infer_options
@@ -249,12 +249,14 @@ def register_expert_qa(app, namespace):
                 logging.warning('Expert QA failure could not be saved: task=%s', job_id)
 
     def worker(job_id, initial, question, options, parent):
+        metering_token = set_ai_metering_actor(initial['id'])
         try:
             run_worker(job_id, initial, question, options, parent)
         except Exception:
             logging.warning('Expert QA routing configuration unavailable: task=%s', job_id)
             update(job_id, 'failed', error='大模型配置暂时不可用，请稍后重试。')
         finally:
+            reset_ai_metering_actor(metering_token)
             capacity.release()
 
     def serialize(row):

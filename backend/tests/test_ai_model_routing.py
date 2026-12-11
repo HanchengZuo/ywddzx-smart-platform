@@ -43,11 +43,11 @@ class RoutingTests(unittest.TestCase):
                 self.assertEqual(routing.completion_options(old, {})['model'], 'deepseek-flash')
                 self.assertEqual(config, {'default_model': old, 'overrides': {'expert_qa': old}})
 
-    def test_flash_usage_estimates_keep_legacy_prices_without_double_counting_or_mutating_history(self):
+    def test_flash_estimate_uses_current_off_peak_prices_for_both_model_aliases(self):
         latest = build_ai_usage_meta('deepseek-flash', '问题说明', '回答内容', ai_called=True)
         self.assertTrue(latest['pricing_known'])
         self.assertEqual(latest['input_price_per_million'], 1.0)
-        self.assertEqual(latest['output_price_per_million'], 2.0)
+        self.assertEqual(latest['output_price_per_million'], 4.0)
         for old in routing.MODEL_ALIASES:
             self.assertEqual(build_ai_usage_meta(old, '问题说明', '回答内容', ai_called=True), latest)
 

@@ -76,8 +76,9 @@ from ai_utils import (
     generate_quality_measurement_report_insights,
     generate_standard_recommendations,
 )
-from ai_usage import get_ai_pricing_table, AI_USAGE_PRICING
-from ai_routing import canonical_model, model_aliases
+from ai_usage import get_ai_pricing_table, AI_USAGE_PRICING, PRICING_SOURCE, measure_provider_usage
+from ai_routing import (canonical_model, model_aliases, model_info, SCENARIOS, configure_ai_metering,
+                        set_ai_metering_actor, reset_ai_metering_actor)
 from report_workspace import get_report_workspace, save_report_workspace, list_report_generation_requests
 from report_access import allowed_report_types, report_perspective
 from report_months import list_report_months, valid_report_month
@@ -5554,9 +5555,11 @@ def ensure_ai_usage_schema(cur):
             input_tokens_est NUMERIC(14, 2) NOT NULL DEFAULT 0,
             output_tokens_est NUMERIC(14, 2) NOT NULL DEFAULT 0,
             total_tokens_est NUMERIC(14, 2) NOT NULL DEFAULT 0,
-            input_cost_est NUMERIC(14, 6) NOT NULL DEFAULT 0,
-            output_cost_est NUMERIC(14, 6) NOT NULL DEFAULT 0,
-            total_cost_est NUMERIC(14, 6) NOT NULL DEFAULT 0,
+            input_cost_est NUMERIC(18, 10) NOT NULL DEFAULT 0,
+            output_cost_est NUMERIC(18, 10) NOT NULL DEFAULT 0,
+            total_cost_est NUMERIC(18, 10) NOT NULL DEFAULT 0,
+            record_kind TEXT NOT NULL DEFAULT 'legacy',
+            usage_details JSONB,
             message TEXT,
             request_summary TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -5599,6 +5602,41 @@ def get_integer(value, default=0):
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def record_provider_ai_usage(model, scenario, actor_id, started, response, status_code):
+    if actor_id is None and has_request_context():
+        actor_id = (getattr(g, "current_user", None) or {}).get("id")
+    if not actor_id:
+        return
+    location, action, _ = SCENARIOS.get(scenario, ("AI功能", "模型请求", ""))
+    module = ("AI报告生成" if scenario in SCENARIOS
+              and scenario not in {"standard_recommendation", "expert_qa", "feedback_title"} else location)
+    if module != location:
+        action = f"{location} · {action}"
+    details, input_cost, output_cost = measure_provider_usage(model, response, started)
+    input_tokens, output_tokens = details.get("prompt_tokens", 0), details.get("completion_tokens", 0)
+    # A billed response is independent of whether the feature later accepts or commits its output.
+    with closing(get_db_connection()) as conn, conn, conn.cursor() as cur:
+        cur.execute("SET LOCAL statement_timeout='3s'; SET LOCAL lock_timeout='2s'")
+        cur.execute("""
+            INSERT INTO ai_usage_logs (
+                user_id, username, real_name, role, usage_module, usage_action, model, base_url,
+                record_kind, usage_details, ai_called, success, status_code, created_at,
+                input_tokens_est, output_tokens_est, total_tokens_est,
+                input_cost_est, output_cost_est, total_cost_est
+            )
+            SELECT u.id, u.username, u.real_name, u.role, %s, %s, %s, %s,
+                'request', %s::jsonb, TRUE, %s, %s, %s, %s, %s, %s, %s, %s, %s
+            FROM (SELECT %s::integer AS actor_id) AS actor
+            LEFT JOIN users u ON u.id = actor.actor_id;
+        """, (module, action, model, model_info(model)["base_url"], json.dumps(details),
+              response is not None, 200 if response is not None else status_code,
+              started.astimezone(BEIJING_TZ).replace(tzinfo=None), input_tokens, output_tokens,
+              input_tokens + output_tokens, input_cost, output_cost, input_cost + output_cost, actor_id))
+
+
+configure_ai_metering(record_provider_ai_usage)
 
 
 def record_ai_usage_log(
@@ -5645,11 +5683,12 @@ def record_ai_usage_log(
             output_cost_est,
             total_cost_est,
             message,
-            request_summary
+            request_summary,
+            record_kind
         )
         VALUES (
             %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+            %s, %s, %s, %s, 0, 0, 0, 0, 0, 0, %s, %s, 'feature'
         );
         """,
         (
@@ -5673,12 +5712,6 @@ def record_ai_usage_log(
             get_integer(usage.get("completion_chinese_chars")),
             get_integer(usage.get("completion_other_chars")),
             get_integer(usage.get("total_chars")),
-            get_number(usage.get("input_tokens_est")),
-            get_number(usage.get("output_tokens_est")),
-            get_number(usage.get("total_tokens_est")),
-            get_number(usage.get("input_cost_est")),
-            get_number(usage.get("output_cost_est")),
-            get_number(usage.get("total_cost_est")),
             message,
             str(request_summary or "")[:500],
         ),
@@ -5686,6 +5719,8 @@ def record_ai_usage_log(
 
 
 def serialize_ai_usage_row(row):
+    kind = row["record_kind"]
+    details = row["usage_details"] or {}
     return {
         "id": row["id"],
         "user_id": row["user_id"],
@@ -5695,7 +5730,9 @@ def serialize_ai_usage_row(row):
         "usage_module": row["usage_module"],
         "usage_action": row["usage_action"],
         "model": canonical_model(row["model"]),
-        "pricing_known": canonical_model(row["model"]) in AI_USAGE_PRICING,
+        "pricing_known": details.get("priced", False) if kind == "request" else canonical_model(row["model"]) in AI_USAGE_PRICING,
+        "record_kind": kind,
+        "usage_details": details,
         "base_url": row["base_url"],
         "ai_called": bool(row["ai_called"]),
         "ai_generated": bool(row["ai_generated"]),
@@ -5721,79 +5758,46 @@ def serialize_ai_usage_row(row):
     }
 
 
-def build_ai_usage_aggregate(rows, group_keys, label_builder):
-    grouped = {}
-    for row in rows:
-        key = tuple(str(row.get(item) or "") for item in group_keys)
-        if key not in grouped:
-            grouped[key] = {
-                "key": "||".join(key),
-                "label": label_builder(row),
-                "calls": 0,
-                "ai_called": 0,
-                "success": 0,
-                "fallback": 0,
-                "total_chars": 0,
-                "total_tokens_est": 0.0,
-                "total_cost_est": 0.0,
-            }
-        item = grouped[key]
-        item["calls"] += 1
-        item["ai_called"] += 1 if row.get("ai_called") else 0
-        item["success"] += 1 if row.get("success") else 0
-        item["fallback"] += 1 if row.get("fallback_used") else 0
-        item["total_chars"] += get_integer(row.get("total_chars"))
-        item["total_tokens_est"] += get_number(row.get("total_tokens_est"))
-        item["total_cost_est"] += get_number(row.get("total_cost_est"))
-
-    return sorted(
-        (
-            {
-                **item,
-                "total_tokens_est": round(item["total_tokens_est"], 2),
-                "total_cost_est": round(item["total_cost_est"], 6),
-            }
-            for item in grouped.values()
-        ),
-        key=lambda item: (-item["calls"], -item["total_cost_est"], item["label"]),
-    )
-
-
-def build_ai_usage_summary(rows):
-    return {
-        "unpriced_calls": sum(1 for row in rows if row.get('ai_called') and not row.get('pricing_known', True)),
-        "total_calls": len(rows),
-        "ai_called": sum(1 for row in rows if row.get("ai_called")),
-        "success": sum(1 for row in rows if row.get("success")),
-        "fallback": sum(1 for row in rows if row.get("fallback_used")),
-        "prompt_chars": sum(get_integer(row.get("prompt_chars")) for row in rows),
-        "completion_chars": sum(get_integer(row.get("completion_chars")) for row in rows),
-        "total_chars": sum(get_integer(row.get("total_chars")) for row in rows),
-        "input_tokens_est": round(
-            sum(get_number(row.get("input_tokens_est")) for row in rows),
-            2,
-        ),
-        "output_tokens_est": round(
-            sum(get_number(row.get("output_tokens_est")) for row in rows),
-            2,
-        ),
-        "total_tokens_est": round(
-            sum(get_number(row.get("total_tokens_est")) for row in rows),
-            2,
-        ),
-        "input_cost_est": round(
-            sum(get_number(row.get("input_cost_est")) for row in rows),
-            6,
-        ),
-        "output_cost_est": round(
-            sum(get_number(row.get("output_cost_est")) for row in rows),
-            6,
-        ),
-        "total_cost_est": round(
-            sum(get_number(row.get("total_cost_est")) for row in rows),
-            6,
-        ),
-    }
+def aggregate_ai_usage(cur, where_sql, params):
+    # The detail list is bounded, but money and token totals cover the entire filter range.
+    cur.execute(f"""
+        SELECT GROUPING(username) AS all_users, GROUPING(usage_module) AS all_modules,
+            user_id, username, MAX(NULLIF(real_name, '')) AS real_name, usage_module, usage_action,
+            COUNT(*) AS record_count,
+            COUNT(*) FILTER (WHERE record_kind <> 'request') AS total_calls,
+            COUNT(*) FILTER (WHERE record_kind <> 'request' AND success) AS success,
+            COUNT(*) FILTER (WHERE record_kind <> 'request' AND fallback_used) AS fallback,
+            COUNT(*) FILTER (WHERE record_kind = 'request') AS provider_requests,
+            COUNT(*) FILTER (WHERE record_kind = 'request' AND usage_details->>'measured' = 'true') AS measured_requests,
+            COUNT(*) FILTER (WHERE record_kind = 'request' AND usage_details->>'priced' IS DISTINCT FROM 'true') AS unpriced_calls,
+            COUNT(*) FILTER (WHERE record_kind = 'legacy' AND ai_called) AS historical_requests,
+            COALESCE(SUM(total_chars), 0) AS total_chars,
+            COALESCE(SUM(input_tokens_est) FILTER (WHERE record_kind = 'request'), 0) AS measured_input_tokens,
+            COALESCE(SUM(output_tokens_est) FILTER (WHERE record_kind = 'request'), 0) AS measured_output_tokens,
+            COALESCE(SUM(total_tokens_est) FILTER (WHERE record_kind = 'legacy'), 0) AS historical_tokens,
+            COALESCE(SUM(total_cost_est) FILTER (WHERE record_kind = 'request'), 0) AS metered_cost,
+            COALESCE(SUM(total_cost_est) FILTER (WHERE record_kind = 'legacy'), 0) AS historical_cost
+        FROM ai_usage_logs
+        {where_sql}
+        GROUP BY GROUPING SETS ((), (user_id, username), (usage_module, usage_action));
+    """, params)
+    summary, by_user, by_context = {}, [], []
+    for row in cur.fetchall():
+        metrics = {key: get_number(value) for key, value in row.items() if key not in {
+            "all_users", "all_modules", "user_id", "username", "real_name", "usage_module", "usage_action",
+        }}
+        metrics["total_tokens_est"] = metrics["measured_input_tokens"] + metrics["measured_output_tokens"] + metrics["historical_tokens"]
+        metrics["total_cost_est"] = round(metrics["metered_cost"] + metrics["historical_cost"], 10)
+        if not row["all_users"]:
+            label = row["real_name"] or row["username"] or f"用户{row['user_id'] or '-'}"
+            by_user.append(dict(metrics, key=f"{row['user_id']}||{row['username']}", label=label))
+        elif not row["all_modules"]:
+            by_context.append(dict(metrics, key=f"{row['usage_module']}||{row['usage_action']}",
+                                   label=f"{row['usage_module']} · {row['usage_action']}"))
+        else:
+            summary = metrics
+    order = lambda item: (-item["provider_requests"] - item["historical_requests"], -item["total_cost_est"], item["label"])
+    return summary, sorted(by_user, key=order), sorted(by_context, key=order)
 
 
 def is_root_user(user):
@@ -22644,6 +22648,8 @@ def get_management_ai_usage():
                 input_cost_est,
                 output_cost_est,
                 total_cost_est,
+                record_kind,
+                usage_details,
                 message,
                 request_summary,
                 TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') AS created_at
@@ -22655,6 +22661,7 @@ def get_management_ai_usage():
             params,
         )
         rows = [serialize_ai_usage_row(row) for row in cur.fetchall()]
+        summary, by_user, by_context = aggregate_ai_usage(cur, where_sql, params)
 
         cur.execute(
             """
@@ -22680,24 +22687,15 @@ def get_management_ai_usage():
         return jsonify(
             {
                 "success": True,
-                "summary": build_ai_usage_summary(rows),
-                "by_user": build_ai_usage_aggregate(
-                    rows,
-                    ["user_id", "username"],
-                    lambda row: row.get("real_name")
-                    or row.get("username")
-                    or f"用户{row.get('user_id') or '-'}",
-                ),
-                "by_context": build_ai_usage_aggregate(
-                    rows,
-                    ["usage_module", "usage_action"],
-                    lambda row: f"{row.get('usage_module') or '-'} · {row.get('usage_action') or '-'}",
-                ),
+                "summary": summary,
+                "by_user": by_user,
+                "by_context": by_context,
                 "items": rows,
                 "options": {
                     "modules": modules,
                     "models": models,
                     "pricing": get_ai_pricing_table(),
+                    "pricing_source": PRICING_SOURCE,
                     "status": [
                         {"value": "", "label": "全部状态"},
                         {"value": "success", "label": "AI 成功"},
@@ -28585,6 +28583,7 @@ def run_owned_inspection_report_generation_job(task_id):
     if not job:
         return
     memory_token = None
+    metering_token = set_ai_metering_actor(job.get("requested_by"))
     try:
         report_type = job.get("report_type")
         with closing(get_db_connection()) as guard_conn:
@@ -28652,6 +28651,7 @@ def run_owned_inspection_report_generation_job(task_id):
             str(exc) or "报告生成失败，请稍后重试。",
         )
     finally:
+        reset_ai_metering_actor(metering_token)
         end_report_ai_memory(memory_token)
 
 

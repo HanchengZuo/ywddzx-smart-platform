@@ -1,7 +1,9 @@
 """Model catalog, explicit scenario routing and provider protocol adaptation."""
+import logging
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import datetime, timezone
 from functools import wraps
 
 
@@ -47,6 +49,8 @@ SCENARIOS = {
 }
 _loader = None
 _target = ContextVar('ai_model_target', default=None)
+_metering_actor = ContextVar('ai_metering_actor', default=None)
+_usage_recorder = None
 
 
 def configure_routing(loader):
@@ -163,4 +167,33 @@ def completion_options(model, options):
 
 
 def create_ai_completion(client, **options):
-    return client.chat.completions.create(**completion_options(current_model(), options))
+    model = current_model()
+    payload = completion_options(model, options)
+    started = datetime.now(timezone.utc)
+    response, error_status = None, None
+    try:
+        response = client.chat.completions.create(**payload)
+        return response
+    except Exception as exc:
+        error_status = getattr(exc, 'status_code', None)
+        raise
+    finally:
+        if _usage_recorder:
+            try:
+                _usage_recorder(model, (_target.get() or {}).get('scenario'), _metering_actor.get(),
+                                started, response, error_status)
+            except Exception as exc:
+                logging.error('AI request usage could not be recorded: %s', type(exc).__name__)
+
+
+def configure_ai_metering(recorder):
+    global _usage_recorder
+    _usage_recorder = recorder
+
+
+def set_ai_metering_actor(user_id):
+    return _metering_actor.set(user_id)
+
+
+def reset_ai_metering_actor(token):
+    _metering_actor.reset(token)

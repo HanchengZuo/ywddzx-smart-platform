@@ -4,7 +4,7 @@
       <div>
         <div class="page-kicker">管理系统</div>
         <h2>AI调用统计</h2>
-        <p>统计各厂家模型的调用位置、次数、字符量及估算用量。费用仅供参考，不代替厂家账单。</p>
+        <p>按北京时间统计。API 实测用量与历史估算分列，计价参考厂商规则，实付以厂商账单为准。</p>
       </div>
       <button class="btn btn-secondary" type="button" :disabled="loading" @click="fetchUsage">
         {{ loading ? '刷新中...' : '刷新数据' }}
@@ -22,22 +22,23 @@
         <div class="card-surface summary-card primary">
           <span>功能触发次数</span>
           <strong>{{ formatNumber(summary.total_calls) }}</strong>
-          <small>包含 AI 成功与本地回退记录</small>
+          <small>含本地复用与回退，不等于 API 请求次数</small>
         </div>
         <div class="card-surface summary-card">
-          <span>实际请求 AI</span>
-          <strong>{{ formatNumber(summary.ai_called) }}</strong>
-          <small>成功 {{ formatNumber(summary.success) }} 次，回退 {{ formatNumber(summary.fallback) }} 次</small>
+          <span>API 请求记录</span>
+          <strong>{{ formatNumber(summary.provider_requests) }}</strong>
+          <small>{{ formatNumber(summary.measured_requests) }} 次有实测用量 · 历史记账 {{ formatNumber(summary.historical_requests) }} 条</small>
         </div>
         <div class="card-surface summary-card">
-          <span>估算 Tokens</span>
-          <strong>{{ formatNumber(summary.total_tokens_est, 2) }}</strong>
-          <small>输入 {{ formatNumber(summary.input_tokens_est, 2) }} / 输出 {{ formatNumber(summary.output_tokens_est, 2) }}</small>
+          <span>实测 Tokens</span>
+          <strong>{{ summary.measured_requests ? formatNumber(summary.measured_input_tokens + summary.measured_output_tokens) : '暂无' }}</strong>
+          <small>输入 {{ formatNumber(summary.measured_input_tokens) }} / 输出 {{ formatNumber(summary.measured_output_tokens) }}</small>
+          <small>历史估算 {{ formatNumber(summary.historical_tokens, 2) }}</small>
         </div>
         <div class="card-surface summary-card cost">
-          <span>估算费用</span>
-          <strong>{{ formatMoney(summary.total_cost_est) }}</strong>
-          <small>仅含已配置单价的模型；{{ summary.unpriced_calls }} 次调用未计费估算</small>
+          <span>实测用量计价</span>
+          <strong>{{ summary.provider_requests > summary.unpriced_calls ? formatMoney(summary.metered_cost) : '暂无' }}</strong>
+          <small>历史估算 {{ formatMoney(summary.historical_cost) }} · {{ summary.unpriced_calls }} 次新请求未计价</small>
         </div>
       </section>
 
@@ -103,9 +104,9 @@
             <div v-for="item in byContext" :key="item.key" class="rank-item">
               <div>
                 <strong>{{ item.label }}</strong>
-                <span>{{ formatNumber(item.total_chars) }} 字符 · {{ formatMoney(item.total_cost_est) }}</span>
+                <span>实测计价 {{ formatMoney(item.metered_cost) }} · 历史估算 {{ formatMoney(item.historical_cost) }}</span>
               </div>
-              <em>{{ item.calls }} 次</em>
+              <em>{{ item.record_count }} 条</em>
             </div>
           </div>
         </div>
@@ -122,29 +123,33 @@
             <div v-for="item in byUser" :key="item.key" class="rank-item">
               <div>
                 <strong>{{ item.label }}</strong>
-                <span>{{ formatNumber(item.total_tokens_est, 2) }} tokens · {{ formatMoney(item.total_cost_est) }}</span>
+                <span>实测计价 {{ formatMoney(item.metered_cost) }} · 历史估算 {{ formatMoney(item.historical_cost) }}</span>
               </div>
-              <em>{{ item.calls }} 次</em>
+              <em>{{ item.record_count }} 条</em>
             </div>
           </div>
         </div>
 
         <div class="card-surface pricing-card">
-          <div class="section-kicker">估算规则</div>
-          <h3>字符、Token 与价格</h3>
-          <p>系统按“中文字符约 0.6 token、其他字符约 0.3 token”粗略估算，不包含推理过程。费用按下表单价估算；其他厂家未配置单价，不套用 DeepSeek 价格，不代表免费，实际费用以各厂家账单为准。</p>
+          <div class="section-kicker">计量口径</div>
+          <h3>DeepSeek 人民币单价</h3>
+          <p>每百万 Token，以下按「空闲 / 高峰」显示。北京时间周一至周五 09:00–12:00、14:00–18:00 为高峰，法定节假日除外。</p>
           <div class="pricing-table">
             <div class="pricing-head">
               <span>模型</span>
-              <span>输入/百万</span>
-              <span>输出/百万</span>
+              <span>缓存命中</span>
+              <span>缓存未命中</span>
+              <span>输出</span>
             </div>
             <div v-for="item in options.pricing" :key="item.model" class="pricing-row">
               <span>{{ aiModelDisplayName(item.model) }}</span>
-              <span>¥{{ item.input_cache_miss }}</span>
-              <span>¥{{ item.output }}</span>
+              <span>{{ item.input_cache_hit }} / {{ item.peak_input_cache_hit }}</span>
+              <span>{{ item.input_cache_miss }} / {{ item.peak_input_cache_miss }}</span>
+              <span>{{ item.output }} / {{ item.peak_output }}</span>
             </div>
           </div>
+          <p>推理 Token 已包含在输出内，不重复计费。旧记录没有 API 用量，保留原估算；其他厂商或缺少计价依据的请求不套用 DeepSeek 单价。</p>
+          <a v-if="options.pricing_source" class="pricing-source" :href="options.pricing_source" target="_blank" rel="noopener noreferrer">DeepSeek 官方价格</a>
         </div>
       </section>
 
@@ -153,9 +158,9 @@
           <div>
             <div class="section-kicker">调用明细</div>
             <h3>最近 {{ filteredItems.length }} 条记录</h3>
-            <p>后端最多返回 2000 条筛选结果，页面内做分页展示。</p>
+            <p>共 {{ formatNumber(summary.record_count) }} 条筛选记录；明细最多显示最近 2000 条，汇总不受此限制。</p>
           </div>
-          <div class="detail-meta">总估算费用：{{ formatMoney(summary.total_cost_est) }}</div>
+          <div class="detail-meta">实测计价与历史估算分列</div>
         </div>
 
         <div class="table-wrap">
@@ -167,8 +172,8 @@
                 <th>使用位置</th>
                 <th>模型</th>
                 <th>字符量</th>
-                <th>估算 Token</th>
-                <th>估算费用</th>
+                <th>Token · 来源</th>
+                <th>计价金额</th>
                 <th>状态</th>
               </tr>
             </thead>
@@ -197,8 +202,21 @@
                   <strong>{{ formatNumber(item.total_chars) }}</strong>
                   <small>输入 {{ formatNumber(item.prompt_chars) }} / 输出 {{ formatNumber(item.completion_chars) }}</small>
                 </td>
-                <td>{{ formatNumber(item.total_tokens_est, 2) }}</td>
-                <td>{{ item.pricing_known || !item.ai_called ? formatMoney(item.total_cost_est) : '未配置单价' }}</td>
+                <td v-if="item.record_kind === 'request' && item.usage_details.measured">
+                  <strong>{{ formatNumber(item.total_tokens_est) }} · API 实测</strong>
+                  <small>输入 {{ formatNumber(item.input_tokens_est) }} / 输出 {{ formatNumber(item.output_tokens_est) }}</small>
+                  <small v-if="item.usage_details.cache_hit_tokens != null">命中 {{ formatNumber(item.usage_details.cache_hit_tokens) }} / 未命中 {{ formatNumber(item.usage_details.cache_miss_tokens) }}</small>
+                  <small v-if="item.usage_details.reasoning_tokens != null">输出含推理 {{ formatNumber(item.usage_details.reasoning_tokens) }}</small>
+                </td>
+                <td v-else-if="item.record_kind === 'legacy' && item.ai_called">{{ formatNumber(item.total_tokens_est, 2) }} · 历史估算</td>
+                <td v-else>{{ item.record_kind === 'request' ? '未返回用量' : '功能记录' }}</td>
+                <td>
+                  <template v-if="item.record_kind !== 'feature' && item.ai_called">
+                    <strong>{{ item.pricing_known ? formatMoney(item.total_cost_est) : '未计价' }}</strong>
+                    <small v-if="item.record_kind === 'request' && item.pricing_known">{{ item.usage_details.price_band === 'peak' ? '高峰时段' : '空闲时段' }}</small>
+                  </template>
+                  <template v-else>—</template>
+                </td>
                 <td>
                   <span :class="['status-chip', statusClass(item)]">{{ statusLabel(item) }}</span>
                   <small>{{ item.message || '-' }}</small>
@@ -244,23 +262,23 @@ const byUser = ref([])
 const byContext = ref([])
 const summary = reactive({
   unpriced_calls: 0,
+  record_count: 0,
   total_calls: 0,
-  ai_called: 0,
-  success: 0,
-  fallback: 0,
-  prompt_chars: 0,
-  completion_chars: 0,
-  total_chars: 0,
-  input_tokens_est: 0,
-  output_tokens_est: 0,
-  total_tokens_est: 0,
-  total_cost_est: 0
+  provider_requests: 0,
+  measured_requests: 0,
+  historical_requests: 0,
+  measured_input_tokens: 0,
+  measured_output_tokens: 0,
+  historical_tokens: 0,
+  metered_cost: 0,
+  historical_cost: 0
 })
 const options = reactive({
   modules: [],
   models: [],
   status: [{ value: '', label: '全部状态' }],
-  pricing: []
+  pricing: [],
+  pricing_source: ''
 })
 const filters = reactive({
   date_from: '',
@@ -368,7 +386,10 @@ const formatNumber = (value, digits = 0) => {
   })
 }
 
-const formatMoney = (value) => `¥${Number(value || 0).toFixed(6)}`
+const formatMoney = (value) => {
+  const amount = Number(value || 0)
+  return `¥${amount.toFixed(amount > 0 && amount < 0.000001 ? 8 : 6)}`
+}
 
 const roleLabel = (role) => {
   if (role === 'root') return '系统管理员'
@@ -384,6 +405,7 @@ const roleLabel = (role) => {
 }
 
 const statusLabel = (item) => {
+  if (item.record_kind === 'request') return item.success ? 'API 已返回' : '请求失败'
   if (item.success) return 'AI 成功'
   if (item.fallback_used) return item.ai_called ? 'AI失败回退' : '本地回退'
   if (item.ai_called) return '已请求'
@@ -652,7 +674,7 @@ onMounted(fetchUsage)
 .pricing-head,
 .pricing-row {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr;
+  grid-template-columns: minmax(0, 1.35fr) repeat(3, minmax(0, 1fr));
   gap: 8px;
   align-items: center;
 }
@@ -669,8 +691,11 @@ onMounted(fetchUsage)
   background: #f8fafc;
   color: #334155;
   font-weight: 800;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
+.pricing-source { color: #0f766e; font-size: 13px; font-weight: 700; }
 .detail-meta {
   color: #b45309;
   font-weight: 900;

@@ -1,22 +1,27 @@
 import re
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
 from ai_routing import MODELS, model_info, canonical_model
 
 
 AI_USAGE_BASE_URL = "https://api.deepseek.com"
+PRICING_SOURCE = "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/"
+SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 AI_USAGE_PRICING = {
     "deepseek-flash": {
         "label": "DeepSeek-Flash",
         "input_cache_hit": 0.02,
         "input_cache_miss": 1.0,
-        "output": 2.0,
+        "output": 4.0,
         "concurrency": 2500,
     },
     "deepseek-v4-pro": {
         "label": "DeepSeek-V4-Pro",
-        "input_cache_hit": 0.025,
-        "input_cache_miss": 3.0,
-        "output": 6.0,
+        "input_cache_hit": 0.15,
+        "input_cache_miss": 4.5,
+        "output": 13.5,
         "concurrency": 500,
     },
 }
@@ -100,6 +105,79 @@ def get_ai_pricing_table():
         {
             "model": model,
             **pricing,
+            "peak_input_cache_hit": round(pricing["input_cache_hit"] * 2, 2),
+            "peak_input_cache_miss": pricing["input_cache_miss"] * 2,
+            "peak_output": pricing["output"] * 2,
         }
         for model, pricing in AI_USAGE_PRICING.items()
     ]
+
+
+def deepseek_price_band(started_at):
+    from chinese_calendar import holidays
+
+    local = started_at.astimezone(SHANGHAI)
+    if local.weekday() >= 5 or local.hour not in (9, 10, 11, 14, 15, 16, 17):
+        return "off_peak"
+    if local.date() in holidays:
+        return "off_peak"
+    if min(holidays).year <= local.year <= max(holidays).year:
+        return "peak"
+    return None
+
+
+def _usage_field(obj, key):
+    return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+
+
+def _tokens(obj, key):
+    value = _usage_field(obj, key)
+    return value if type(value) is int and value >= 0 else None
+
+
+def measure_provider_usage(model, response, started_at):
+    """Store counts only. Missing billing evidence never implies a zero-cost call."""
+    usage = _usage_field(response, "usage")
+    prompt = _tokens(usage, "prompt_tokens")
+    output = _tokens(usage, "completion_tokens")
+    if prompt is None or output is None:
+        return {"measured": False, "priced": False}, Decimal(0), Decimal(0)
+
+    details = _usage_field(usage, "prompt_tokens_details")
+    hit = _tokens(usage, "prompt_cache_hit_tokens")
+    miss = _tokens(usage, "prompt_cache_miss_tokens")
+    if hit is None:
+        hit = _tokens(details, "cached_tokens")
+    if hit is None and miss is not None:
+        hit = prompt - miss
+    if hit is not None and miss is None:
+        miss = prompt - hit
+    if prompt == 0 and hit is None and miss is None:
+        hit = miss = 0
+    if hit is None or miss is None or min(hit, miss) < 0 or hit + miss != prompt:
+        hit = miss = None
+    reasoning = _tokens(_usage_field(usage, "completion_tokens_details"), "reasoning_tokens")
+    if reasoning is not None and reasoning > output:
+        reasoning = None
+    model = canonical_model(model)
+    pricing = AI_USAGE_PRICING.get(model)
+    band = deepseek_price_band(started_at) if pricing else None
+    measured = {
+        "measured": True,
+        "priced": bool(band and hit is not None),
+        "prompt_tokens": prompt,
+        "completion_tokens": output,
+        "cache_hit_tokens": hit,
+        "cache_miss_tokens": miss,
+        "reasoning_tokens": reasoning,
+        "price_band": band,
+    }
+    if not measured["priced"]:
+        return measured, Decimal(0), Decimal(0)
+
+    multiplier = Decimal(2 if band == "peak" else 1)
+    rates = {key: Decimal(str(pricing[key])) * multiplier for key in ("input_cache_hit", "input_cache_miss", "output")}
+    measured["rates_per_million_cny"] = {key: str(value) for key, value in rates.items()}
+    return measured, (hit * rates["input_cache_hit"] + miss * rates["input_cache_miss"]) / 1_000_000, (
+        output * rates["output"] / 1_000_000
+    )

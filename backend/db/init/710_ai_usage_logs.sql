@@ -1,7 +1,7 @@
 -- ai_usage_logs 表：AI 调用统计日志
 -- 用途：
 -- 1. 记录用户在系统内触发 AI 能力的位置和结果
--- 2. 按字符数粗略估算 token 用量和费用
+-- 2. 保存模型返回的实际 Token 与计价依据，保留历史估算
 -- 3. 为后续 AI 能力复用、费用分析和异常排查提供基础数据
 
 CREATE TABLE IF NOT EXISTS ai_usage_logs (
@@ -29,9 +29,11 @@ CREATE TABLE IF NOT EXISTS ai_usage_logs (
     input_tokens_est NUMERIC(14, 2) NOT NULL DEFAULT 0,
     output_tokens_est NUMERIC(14, 2) NOT NULL DEFAULT 0,
     total_tokens_est NUMERIC(14, 2) NOT NULL DEFAULT 0,
-    input_cost_est NUMERIC(14, 6) NOT NULL DEFAULT 0,
-    output_cost_est NUMERIC(14, 6) NOT NULL DEFAULT 0,
-    total_cost_est NUMERIC(14, 6) NOT NULL DEFAULT 0,
+    input_cost_est NUMERIC(18, 10) NOT NULL DEFAULT 0,
+    output_cost_est NUMERIC(18, 10) NOT NULL DEFAULT 0,
+    total_cost_est NUMERIC(18, 10) NOT NULL DEFAULT 0,
+    record_kind TEXT NOT NULL DEFAULT 'legacy',
+    usage_details JSONB,
     message TEXT,
     request_summary TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

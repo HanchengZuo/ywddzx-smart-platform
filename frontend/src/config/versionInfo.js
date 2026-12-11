@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.7.2', date: '2026-12-11', title: 'AI调用实测用量与计价',
+    summary: '按 API 返回用量记录每次调用，DeepSeek 按缓存命中和高峰、空闲时段计价，历史估算单列。' },
   { version: 'v14.7.1', date: '2026-12-08', title: '巡检问题状态与复核结果多选',
     summary: '问题状态和问题复核结果支持复选，同一筛选项匹配任一选中值，可组合查询与导出。' },
   { version: 'v14.7', date: '2026-12-08', title: '巡检问题区分待确认与待审核',

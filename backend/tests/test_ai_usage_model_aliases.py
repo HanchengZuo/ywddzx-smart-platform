@@ -1,7 +1,9 @@
 """Disposable database checks for old/new Flash filtering; no paid model requests."""
+import importlib
 import os
 import unittest
 import uuid
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 from flask import Flask
@@ -30,7 +32,8 @@ class UsageModelAliasTests(unittest.TestCase):
         with psycopg2.connect(self.dsn) as conn, conn.cursor() as cur:
             cur.execute('CREATE SCHEMA ' + self.schema)
         with self.connect() as conn, conn.cursor() as cur:
-            cur.execute('CREATE TABLE users(id int PRIMARY KEY)')
+            cur.execute("CREATE TABLE users(id int PRIMARY KEY,username text,real_name text,role text)")
+            cur.execute("INSERT INTO users VALUES (7,'tester','测试','supervisor')")
             self.core.ensure_ai_usage_schema(cur)
             for model in [*model_aliases('deepseek-flash'), 'qwen3.8-max', 'deepseek-v4-pro']:
                 cur.execute('''INSERT INTO ai_usage_logs(model,usage_module,usage_action,ai_called,
@@ -76,3 +79,48 @@ class UsageModelAliasTests(unittest.TestCase):
         response = client.get('/usage', query_string={'model': 'deepseek-flash'})
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json, {'success': False, 'error': '无查看权限'})
+
+    def test_provider_use_survives_feature_rollback_and_totals_are_not_capped(self):
+        started = datetime.fromisoformat('2026-12-11T10:00:00+08:00')
+        response = {'usage': {'prompt_tokens': 1000, 'completion_tokens': 40,
+                              'prompt_cache_hit_tokens': 200, 'prompt_cache_miss_tokens': 800}}
+        self.core.record_provider_ai_usage('deepseek-flash', 'expert_qa', 7, started, response, None)
+        with self.connect() as conn, conn.cursor() as cur:
+            self.core.record_ai_usage_log(cur, {'id': 7}, {'usage': {'model': 'deepseek-flash',
+                'ai_called': True, 'total_tokens_est': 999, 'total_cost_est': 50}}, '运营系统', '专家问答')
+            cur.execute("""INSERT INTO ai_usage_logs(model,usage_module,usage_action,record_kind)
+                           SELECT 'deepseek-flash','测试','无需调用','feature' FROM generate_series(1,2000)""")
+        client = self.app.test_client()
+        response = client.get('/usage', query_string={'model': 'deepseek-flash'})
+        self.assertEqual(response.status_code, 200, response.json)
+        summary = response.json['summary']
+        self.assertEqual(summary['record_count'], 2005)
+        self.assertEqual(len(response.json['items']), 2000)
+        self.assertEqual(summary['provider_requests'], 1)
+        self.assertEqual(summary['historical_requests'], 3)
+        self.assertEqual(summary['metered_cost'], 0.001928)
+        self.assertEqual(summary['historical_cost'], 1.26)
+        logged = client.get('/usage', query_string={'usage_module': '运营系统'}).json['items']
+        self.assertEqual({row['record_kind']: row['total_cost_est'] for row in logged}, {'feature': 0, 'request': 0.001928})
+        with self.connect() as conn, conn.cursor() as cur:
+            self.core.record_ai_usage_log(cur, {'id': 7}, {'usage': {'model': 'deepseek-flash'}}, '运营系统', '专家问答')
+            conn.rollback()
+        self.assertEqual(client.get('/usage', query_string={'usage_module': '运营系统'}).json['summary']['provider_requests'], 1)
+
+    def test_migration_keeps_original_cost_and_full_cache_hit_precision(self):
+        migration = importlib.import_module('migrations.versions.20261211_001_ai_provider_usage')
+        with self.connect() as conn, conn.cursor() as cur:
+            cur.execute("""ALTER TABLE ai_usage_logs DROP COLUMN record_kind, DROP COLUMN usage_details,
+                ALTER COLUMN input_cost_est TYPE NUMERIC(14,6), ALTER COLUMN output_cost_est TYPE NUMERIC(14,6),
+                ALTER COLUMN total_cost_est TYPE NUMERIC(14,6)""")
+            with patch.object(migration.op, 'execute', cur.execute):
+                migration.upgrade()
+            cur.execute("SELECT DISTINCT record_kind, total_cost_est FROM ai_usage_logs")
+            rows = cur.fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]['record_kind'], 'legacy')
+            self.assertEqual(float(rows[0]['total_cost_est']), 0.42)
+        started = datetime.fromisoformat('2026-12-11T19:00:00+08:00')
+        self.core.record_provider_ai_usage('deepseek-flash', 'expert_qa', 7, started,
+            {'usage': {'prompt_tokens': 1, 'prompt_cache_hit_tokens': 1, 'completion_tokens': 0}}, None)
+        self.assertEqual(self.app.test_client().get('/usage').json['summary']['metered_cost'], 0.00000002)

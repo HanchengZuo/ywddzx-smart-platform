@@ -225,10 +225,15 @@ def business_evidence(core, cur, question, options):
         result.append(source('peer:' + str(row['id']), '考核互评任务', row['title'], json.dumps(row, ensure_ascii=False, default=str), ''))
     if any(term in question.lower() for term in ['ai', '费用', '调用', 'token']):
         where, params = period_predicates(options, 'created_at')
-        cur.execute('''SELECT usage_module, COUNT(*) FILTER(WHERE ai_called) AS calls,
-            SUM(total_tokens_est) AS estimated_tokens,SUM(total_cost_est) AS estimated_cost
+        cur.execute('''SELECT usage_module,
+            COUNT(*) FILTER (WHERE record_kind='request') AS provider_requests,
+            COUNT(*) FILTER (WHERE record_kind='legacy' AND ai_called) AS historical_requests,
+            SUM(total_tokens_est) FILTER (WHERE record_kind='request') AS measured_tokens,
+            SUM(total_cost_est) FILTER (WHERE record_kind='request' AND usage_details->>'priced'='true') AS metered_cost,
+            SUM(total_tokens_est) FILTER (WHERE record_kind='legacy') AS historical_estimated_tokens,
+            SUM(total_cost_est) FILTER (WHERE record_kind='legacy') AS historical_estimated_cost
             FROM ai_usage_logs WHERE ''' + ' AND '.join(where or ['TRUE']) + ' GROUP BY usage_module', params)
-        result.append(source('stats:ai', '数据库统计', 'AI使用记录（估算费用，非账单）',
+        result.append(source('stats:ai', '数据库统计', 'AI使用记录（实测计价与历史估算分列，非账单）',
                              json.dumps([dict(row) for row in cur.fetchall()], ensure_ascii=False, default=str), '/management/ai-usage'))
     return result
 
