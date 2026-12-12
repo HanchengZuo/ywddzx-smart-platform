@@ -110,7 +110,7 @@
               <div class="standard-toolbar">
                 <div>
                   <strong>已维护规范</strong>
-                  <span>按编号或内容检索，点开条目可查看完整字段。</span>
+                  <span>摘要按字段的「可显示」配置展示，点击「详情」可查看全部字段。</span>
                 </div>
                 <div class="standard-toolbar-controls">
                   <label class="standard-search">
@@ -277,7 +277,7 @@
             </div>
 
             <div class="schema-note">
-              可筛选用于规范库筛选；可显示仅影响巡检登记规范搜索下拉展示；可评分用于站点评分统计。
+              可筛选用于规范库筛选；可显示用于巡检登记规范搜索下拉和外部规范清单摘要，长文本在清单中仍需展开；可评分用于站点评分统计。
             </div>
           </div>
         </div>
@@ -398,7 +398,7 @@
             </div>
 
             <div class="schema-note">
-              可显示仅影响巡检登记规范搜索下拉展示；可评分决定这张检查表是否进入站点评分。
+              可显示用于巡检登记规范搜索下拉和外部规范清单摘要，长文本在清单中仍需展开；可评分决定这张检查表是否进入站点评分。
             </div>
           </div>
         </div>
@@ -453,7 +453,7 @@
             </div>
           </div>
           <div ref="standardListBodyRef" class="standard-dialog-scroll" :aria-busy="standardState.loading">
-            <p class="standard-list-hint">点开条目可查看全部字段。停用规范不影响历史问题及其规范详情。</p>
+            <p class="standard-list-hint">摘要按字段的「可显示」配置展示。点开详情可查看依据、评分说明等完整字段。</p>
             <div v-if="standardState.loading" class="standard-empty" role="status">规范数据加载中...</div>
             <div v-else-if="standardState.error" class="standard-empty standard-empty-actions">
               <span role="alert">{{ standardState.error }}</span>

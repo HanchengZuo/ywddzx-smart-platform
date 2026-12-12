@@ -30,27 +30,31 @@ test('version filtering narrows within the chosen logical checklist without hidi
   assert.equal(matchesMyIssue(old, { inspectionTableName: [] }), true)
 })
 
-test('checklist previews keep all dynamic fields and place long standards in wide detail blocks', () => {
+test('checklist summaries follow the version field order and visibility, keeping long text in wide detail blocks', () => {
   const basis = '《汽车加油加气加氢站技术标准》GB 50156-2021\n' + '完整的管理要求。'.repeat(20)
-  const item = { standard_id: 13030, ordinal: 31, topic: '设备设施', score: 0,
-    requirement: '接卸油操作规程牌', basis, is_active: true, standard_enabled: true }
+  const item = { standard_id: 13030, ordinal: 31, topic: '设备设施', content: '油罐区其他相关设备设施',
+    requirement: '接卸油操作规程牌', basis, scoringNote: '扣2分', score: 0, extra: '补充条款',
+    is_active: true, standard_enabled: true }
   const fields = [
-    { field_key: 'ordinal', field_label: '序号' },
-    { field_key: 'topic', field_label: '检查主题' },
+    { field_key: 'ordinal', field_label: '序号', is_register_visible: false },
+    { field_key: 'topic', field_label: '检查主题', is_register_visible: true },
     { field_key: 'basis', field_label: '依据' },
+    { field_key: 'content', field_label: '检查内容' },
     { field_key: 'requirement', field_label: '评分项' },
+    { field_key: 'scoringNote', field_label: '评分说明', is_register_visible: true },
     { field_key: 'score', field_label: '总分值' },
+    { field_key: 'extra', field_label: '自定义描述', is_register_visible: true, is_long_text: true },
     { field_key: 'blank', field_label: '检查方法' },
   ]
   const row = presentChecklistStandard(item, fields)
-  assert.equal(row.preview.value, '接卸油操作规程牌')
-  assert.equal(row.context.value, '设备设施')
-  assert.deepEqual(row.details.map((field) => field.value), ['31', '设备设施', basis, '接卸油操作规程牌', '0', ''])
-  assert.equal(row.details[2].wide, true)
-  assert.equal(row.details[4].wide, false)
+  assert.deepEqual(row.summary.map(({ label, value }) => [label, value]), [
+    ['检查主题', '设备设施'], ['检查内容', '油罐区其他相关设备设施'], ['评分项', '接卸油操作规程牌'],
+    ['总分值', '0'], ['检查方法', ''],
+  ])
+  assert.deepEqual(row.details.map((field) => field.value), ['31', '设备设施', basis, '油罐区其他相关设备设施',
+    '接卸油操作规程牌', '扣2分', '0', '补充条款', ''])
+  assert.deepEqual(row.details.filter(({ wide }) => wide).map(({ key }) => key), ['basis', 'scoringNote', 'extra'])
   assert.equal(getStandardValue(item, 'score'), '0')
-  assert.equal(isLongStandardField({ field_label: '自定义文本', is_long_text: true }, '普通内容'), true)
-  assert.equal(isLongStandardField({ field_label: '自定义文本' }, '第一行\n下一行'), true)
   assert.deepEqual(row.status, { label: '已启用', key: 'enabled' })
   assert.deepEqual(presentChecklistStandard({ ...item, is_active: false }, fields).status,
     { label: '版本未启用', key: 'historical' })
@@ -58,11 +62,14 @@ test('checklist previews keep all dynamic fields and place long standards in wid
     { label: '已停用', key: 'disabled' })
 })
 
-test('custom checklist fields are readable even without familiar labels or values', () => {
-  const fields = [{ field_key: 'number', field_label: '流水号' }, { field_key: 'custom', field_label: '自定义项目' }]
-  assert.equal(presentChecklistStandard({ number: '17', custom: '加油机留档' }, fields).preview.value, '加油机留档')
-  assert.equal(presentChecklistStandard({ number: '0' }, fields).preview.value, '0')
-  assert.equal(presentChecklistStandard({}, fields).preview, undefined)
+test('unexpectedly long summary values get room without dropping configured fields', () => {
+  const fields = [{ field_key: 'custom', field_label: '自定义项目', is_register_visible: true }]
+  const custom = '加油机留档，长文本应保留。\n第二行备注。'
+  const item = { custom }
+  const row = presentChecklistStandard(item, fields)
+  assert.deepEqual(row.summary, [{ key: 'custom', label: '自定义项目', value: custom, wide: true }])
+  assert.equal(isLongStandardField(fields[0], '普通内容'), false)
+  assert.deepEqual(presentChecklistStandard(item, [{ ...fields[0], is_register_visible: false }]).summary, [])
 })
 
 for (const path of ['components/ChecklistVersionSelect.vue', 'components/ChecklistStandardList.vue', 'views/management/ChecklistDataManagementView.vue',

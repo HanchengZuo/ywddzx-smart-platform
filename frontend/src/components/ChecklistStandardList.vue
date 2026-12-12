@@ -12,10 +12,6 @@
               {{ row.status.label }}
             </span>
           </span>
-          <span class="record-text">
-            <strong>{{ row.preview?.value || '暂无已填字段' }}</strong>
-            <small v-if="row.context">{{ row.context.label }}：{{ row.context.value }}</small>
-          </span>
           <span class="record-disclosure">
             {{ expandedId === row.item.standard_id ? '收起' : '详情' }}
             <span class="record-chevron" aria-hidden="true"></span>
@@ -25,6 +21,12 @@
           <slot name="actions" :item="row.item" />
         </div>
       </div>
+      <dl v-if="row.summary.length" class="record-preview">
+        <div v-for="field in row.summary" :key="field.key" :class="{ wide: field.wide }">
+          <dt>{{ field.label }}</dt>
+          <dd :class="{ empty: !field.value }" :title="field.value || undefined">{{ field.value || '未填写' }}</dd>
+        </div>
+      </dl>
       <div v-show="expandedId === row.item.standard_id" :id="detailId(row.item)" class="record-detail">
         <dl v-if="expandedId === row.item.standard_id" class="record-fields">
           <div v-for="field in row.details" :key="field.key" :class="{ wide: field.wide }">
@@ -77,15 +79,16 @@ watch(() => props.items, (items) => {
 }
 .standard-record:hover { border-color: #b6d4df; }
 .standard-record.expanded { border-color: #a2cbd8; }
-.record-bar { display: flex; align-items: center; gap: 6px; padding-inline: 4px 10px; }
+.record-bar { display: flex; align-items: center; gap: 8px; padding: 5px 10px; }
 .record-summary {
   display: flex;
   flex: 1;
   align-items: center;
+  justify-content: space-between;
   gap: 14px;
   min-width: 0;
-  min-height: 65px;
-  padding: 10px;
+  min-height: 38px;
+  padding: 4px;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -97,12 +100,11 @@ watch(() => props.items, (items) => {
 .record-summary:focus-visible { outline: 2px solid #0e7490; outline-offset: -1px; }
 .record-identity {
   display: flex;
-  flex: 0 0 102px;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 6px;
 }
-.record-id-label { width: 100%; color: var(--record-muted); font-size: 11px; }
+.record-id-label { color: var(--record-muted); font-size: 12px; }
 .record-identity strong { color: #0e7490; font-size: 16px; font-variant-numeric: tabular-nums; }
 .record-state {
   padding: 2px 6px;
@@ -115,14 +117,6 @@ watch(() => props.items, (items) => {
 }
 .record-state.enabled { color: #176448; background: #e9f7f0; }
 .record-state.historical { color: #815719; background: #fff4dd; }
-.record-text { display: grid; flex: 1; gap: 4px; min-width: 0; }
-.record-text strong, .record-text small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.record-text strong { font-size: 14px; }
-.record-text small { color: var(--record-muted); font-size: 12px; }
 .record-disclosure { display: inline-flex; align-items: center; gap: 6px; color: #0e7490; font-size: 12px; white-space: nowrap; }
 .record-chevron {
   width: 6px;
@@ -133,6 +127,31 @@ watch(() => props.items, (items) => {
 }
 .expanded .record-chevron { transform: translateY(2px) rotate(225deg); }
 .record-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.record-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
+  gap: 7px 12px;
+  margin: 0 10px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f3f7fa;
+}
+.record-preview > div { min-width: 0; }
+.record-preview .wide { grid-column: 1 / -1; }
+.record-preview dt { color: var(--record-muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.record-preview dd {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--record-ink);
+  overflow-wrap: anywhere;
+}
+.record-preview dd.empty { color: var(--record-muted); font-weight: 400; }
 .record-detail {
   padding: 14px;
   border-top: 1px solid var(--record-border);
@@ -145,24 +164,17 @@ watch(() => props.items, (items) => {
 .record-fields dt { margin-bottom: 4px; color: var(--record-muted); font-size: 12px; font-weight: 800; overflow-wrap: anywhere; }
 .record-fields dd { margin: 0; color: var(--record-ink); font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .record-created { margin: 10px 0 0; color: var(--record-muted); font-size: 12px; }
-@container (max-width: 620px) {
-  .record-bar:has(.record-actions) { flex-wrap: wrap; gap: 0; padding: 3px 10px 8px; }
-  .record-bar:has(.record-actions) .record-summary { flex-basis: 100%; padding-inline: 4px; }
-  .record-actions { width: 100%; }
-}
-@container (max-width: 390px) {
-  .record-bar:has(.record-actions) { padding-block: 2px 6px; }
-  .record-summary {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    min-height: 0;
-    gap: 5px 8px;
-    padding: 6px 8px;
-  }
-  .record-id-label { width: auto; margin-inline-end: 4px; }
-  .record-text { grid-column: 1; gap: 2px; }
-  .record-disclosure { grid-area: 1 / 2 / 3; }
+@container (max-width: 420px) {
+  .record-bar:has(.record-actions) { flex-wrap: wrap; gap: 2px; padding-block: 3px 7px; }
+  .record-bar:has(.record-actions) .record-summary { flex-basis: 100%; }
+  .record-actions { margin-inline-start: auto; }
+  .record-preview { grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); }
   .record-detail { padding: 10px; }
   .record-fields { grid-template-columns: 1fr; }
+}
+@container (max-width: 310px) {
+  .record-preview { grid-template-columns: minmax(0, 1fr); }
+  .record-preview > div { display: grid; grid-template-columns: minmax(3.5em, 5em) minmax(0, 1fr); gap: 8px; align-items: baseline; }
+  .record-preview dd { margin-top: 0; }
 }
 </style>
