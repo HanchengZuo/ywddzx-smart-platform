@@ -110,18 +110,18 @@
               <div class="standard-toolbar">
                 <div>
                   <strong>已维护规范</strong>
-                  <span>外部规范ID由系统按检查表号段自动生成；此处用于查看和快速检索。</span>
+                  <span>按编号或内容检索，点开条目可查看完整字段。</span>
                 </div>
                 <div class="standard-toolbar-controls">
                   <label class="standard-search">
-                    <input v-model.trim="standardState.keyword" type="search" placeholder="搜索外部规范ID或字段内容"
+                    <input v-model.trim="standardState.keyword" type="search" aria-label="检索已维护规范" placeholder="搜索外部规范ID或字段内容"
                       @keyup.enter="fetchStandards(standardState, selectedChecklist.id, selectedFields, 1)" />
                     <button class="btn btn-secondary btn-sm" type="button"
                       @click="fetchStandards(standardState, selectedChecklist.id, selectedFields, 1)">
                       搜索
                     </button>
                   </label>
-                  <select v-model.number="standardState.pageSize"
+                  <select v-model.number="standardState.pageSize" aria-label="已维护规范每页条数"
                     @change="fetchStandards(standardState, selectedChecklist.id, selectedFields, 1)">
                     <option :value="8">8条/页</option>
                     <option :value="15">15条/页</option>
@@ -131,29 +131,11 @@
               </div>
 
               <div v-if="standardState.loading" class="standard-empty">规范数据加载中...</div>
+              <div v-else-if="standardState.error" class="standard-empty" role="alert">{{ standardState.error }}</div>
               <div v-else-if="!standardState.items.length" class="standard-empty">
-                暂无规范数据，请点击“维护规范数据”新增。
+                {{ standardState.appliedKeyword ? '没有匹配的规范，请调整搜索条件。' : '当前版本暂无规范数据。' }}
               </div>
-              <div v-else class="standard-table-wrap">
-                <table class="standard-table">
-                  <thead>
-                    <tr>
-                      <th>外部规范ID</th>
-                      <th v-for="field in selectedFields" :key="field.field_key">{{ field.field_label }}</th>
-                      <th>创建时间</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="item in standardState.items" :key="item.standard_id">
-                      <td class="standard-id-cell">{{ item.standard_id }}</td>
-                      <td v-for="field in selectedFields" :key="field.field_key">
-                        {{ getStandardValue(item, field.field_key) || '-' }}
-                      </td>
-                      <td>{{ item.created_at || '-' }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <ChecklistStandardList v-else :items="standardState.items" :fields="selectedFields" />
 
               <div class="pagination-bar">
                 <span>共 {{ standardState.total }} 条，第 {{ standardState.page }} / {{ standardState.totalPages }} 页</span>
@@ -431,168 +413,114 @@
     </div>
 
     <Teleport to="body">
-    <div v-if="standardDialog.visible && selectedChecklist" class="dialog-backdrop standard-backdrop">
-      <section class="edit-dialog standard-dialog card-surface">
-        <div class="dialog-head">
+      <dialog v-if="standardDialog.visible && selectedChecklist" ref="standardDialogRef" class="standard-dialog card-surface"
+        aria-labelledby="standard-dialog-title" @cancel.prevent="handleStandardCancel">
+        <header class="standard-dialog-head">
           <div>
-            <div class="section-kicker">外部规范数据维护</div>
-            <h3>{{ selectedChecklist.table_name }}</h3>
-            <p>外部规范ID由系统按检查表号段自动生成，新增和编辑时只需要维护字段内容。</p>
-          </div>
-          <button class="dialog-close" type="button" @click="closeStandardDialog">×</button>
-        </div>
-
-        <div class="dialog-body">
-          <div class="standard-manager">
-            <div v-if="standardStatusError" class="message-card error" role="alert">{{ standardStatusError }}</div>
-            <div v-if="!standardState.editingDraft" class="standard-editor-card">
-              <div class="standard-section-head">
-                <div>
-                  <strong>新增外部规范</strong>
-                  <span>保存后系统会在本检查表号段内自动分配下一条外部规范ID。</span>
-                </div>
-              </div>
-
-              <div class="standard-form-grid">
-                <label v-for="field in selectedFields" :key="field.field_key" class="form-field">
-                  <span>{{ field.field_label }}</span>
-                  <textarea v-model.trim="standardState.draft.values[field.field_key]" rows="2"
-                    :placeholder="`填写${field.field_label}`"></textarea>
-                </label>
-              </div>
-
-              <div class="standard-form-actions">
-                <button class="btn btn-secondary" type="button" @click="resetStandardDraft(standardState, selectedFields)">
-                  清空新增内容
-                </button>
-                <button class="btn btn-primary" type="button" :disabled="standardState.saving"
-                  @click="createStandard(standardState, selectedChecklist.id, selectedFields)">
-                  {{ standardState.saving ? '保存中...' : '新增外部规范' }}
-                </button>
-              </div>
-            </div>
-
-            <div v-if="standardState.editingDraft" ref="standardEditingPanelRef" class="standard-editor-card editing-panel">
-              <div class="standard-section-head">
-                <div>
-                  <strong>编辑外部规范</strong>
-                  <span>外部规范ID {{ standardState.editingStandardId }} 为系统生成，不支持修改。</span>
-                </div>
-                <button class="btn btn-secondary btn-sm" type="button" @click="cancelEditStandard(standardState)">
-                  取消编辑
-                </button>
-              </div>
-
-              <div class="standard-form-grid">
-                <label v-for="field in selectedFields" :key="field.field_key" class="form-field">
-                  <span>{{ field.field_label }}</span>
-                  <textarea v-model.trim="standardState.editingDraft.values[field.field_key]" rows="2"></textarea>
-                </label>
-              </div>
-
-              <div class="standard-form-actions">
-                <button class="btn btn-secondary" type="button" @click="cancelEditStandard(standardState)">取消</button>
-                <button class="btn btn-primary" type="button" :disabled="standardState.saving"
-                  @click="saveEditingStandard(standardState, selectedChecklist.id, selectedFields)">
-                  {{ standardState.saving ? '保存中...' : '保存修改' }}
-                </button>
-              </div>
-            </div>
-
-            <div class="standard-list-card">
-              <div class="standard-toolbar">
-                <div>
-                  <strong>外部规范数据清单</strong>
-                  <span>停用后不可登记新问题，历史问题及规范详情不受影响。</span>
-                </div>
-                <div class="standard-toolbar-controls">
-                  <label class="standard-search">
-                    <input v-model.trim="standardState.keyword" type="search" placeholder="搜索外部规范ID或字段内容"
-                      @keyup.enter="fetchStandards(standardState, selectedChecklist.id, selectedFields, 1)" />
-                    <button class="btn btn-secondary btn-sm" type="button"
-                      @click="fetchStandards(standardState, selectedChecklist.id, selectedFields, 1)">
-                      搜索
-                    </button>
-                  </label>
-                  <select v-model.number="standardState.pageSize"
-                    @change="fetchStandards(standardState, selectedChecklist.id, selectedFields, 1)">
-                    <option :value="8">8条/页</option>
-                    <option :value="15">15条/页</option>
-                    <option :value="30">30条/页</option>
-                  </select>
-                </div>
-              </div>
-
-              <div v-if="standardState.loading" class="standard-empty">规范数据加载中...</div>
-              <div v-else-if="!standardState.items.length" class="standard-empty">
-                暂无规范数据，可以先在上方新增第一条。
-              </div>
-              <div v-else class="standard-table-wrap">
-                <table class="standard-table">
-                  <thead>
-                    <tr>
-                      <th>外部规范ID</th>
-                      <th v-for="field in selectedFields" :key="field.field_key">{{ field.field_label }}</th>
-                      <th>创建时间</th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="item in standardState.items" :key="item.standard_id"
-                      :class="{ editing: String(standardState.editingStandardId) === String(item.standard_id) }">
-                      <td class="standard-id-cell">{{ item.standard_id }}</td>
-                      <td v-for="field in selectedFields" :key="field.field_key">
-                        {{ getStandardValue(item, field.field_key) || '-' }}
-                      </td>
-                      <td>{{ item.created_at || '-' }}</td>
-                      <td>
-                        <div class="row-actions">
-                          <button type="button" role="switch" :aria-checked="item.standard_enabled !== false"
-                            :aria-label="`外部规范 ${item.standard_id} 启用状态`"
-                            class="standard-switch" :class="{ enabled: item.standard_enabled !== false }"
-                            :disabled="togglingStandards.has(item.standard_id)" @click="toggleStandard(item)">
-                            <span class="switch-track"><span /></span>
-                            {{ togglingStandards.has(item.standard_id) ? '保存中' : item.standard_enabled !== false ? '已启用' : '已停用' }}
-                          </button>
-                          <button class="btn btn-secondary btn-sm" type="button"
-                            @click="startEditStandard(standardState, item, selectedFields)">
-                            编辑
-                          </button>
-                          <button class="btn btn-danger btn-sm" type="button"
-                            :disabled="standardState.deletingId === item.standard_id"
-                            @click="deleteStandard(standardState, selectedChecklist.id, selectedFields, item)">
-                            {{ standardState.deletingId === item.standard_id ? '删除中...' : '删除' }}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="pagination-bar">
-                <span>共 {{ standardState.total }} 条，第 {{ standardState.page }} / {{ standardState.totalPages }} 页</span>
-                <div>
-                  <button class="btn btn-secondary btn-sm" type="button" :disabled="standardState.page <= 1"
-                    @click="changeStandardPage(standardState, selectedChecklist.id, selectedFields, standardState.page - 1)">
-                    上一页
-                  </button>
-                  <button class="btn btn-secondary btn-sm" type="button"
-                    :disabled="standardState.page >= standardState.totalPages"
-                    @click="changeStandardPage(standardState, selectedChecklist.id, selectedFields, standardState.page + 1)">
-                    下一页
-                  </button>
-                </div>
-              </div>
+            <div class="standard-dialog-kicker">外部规范数据维护</div>
+            <h3 id="standard-dialog-title" ref="standardTitleRef" tabindex="-1" autofocus>{{ selectedChecklist.table_name }}</h3>
+            <div v-if="selectedVersion" class="standard-version-meta">
+              <span>v{{ selectedVersion.version_number }} · {{ selectedVersion.version_name }}</span>
+              <span :class="['status-pill', selectedVersion.is_active ? 'success' : 'neutral']">
+                {{ selectedVersion.is_active ? '当前启用' : '版本未启用' }}
+              </span>
             </div>
           </div>
-        </div>
+          <button class="dialog-close standard-close" type="button" aria-label="关闭规范维护"
+            :disabled="standardBusy" @click="closeStandardDialog">×</button>
+        </header>
 
-        <div class="dialog-actions">
-          <button class="btn btn-secondary" type="button" @click="closeStandardDialog">关闭</button>
+        <div v-if="standardDialog.error || standardDialog.notice" class="standard-feedback">
+          <p v-if="standardDialog.error" class="standard-notice error" role="alert">{{ standardDialog.error }}</p>
+          <p v-else class="standard-notice" role="status">{{ standardDialog.notice }}</p>
         </div>
-      </section>
-    </div>
+        <template v-if="standardDialog.mode === 'list'">
+          <div class="standard-dialog-toolbar">
+            <form class="standard-search" @submit.prevent="loadStandardList(1)">
+              <input v-model.trim="standardState.keyword" type="search" aria-label="搜索规范"
+                placeholder="搜索外部规范ID或字段内容" :disabled="standardBusy" />
+              <button class="btn btn-secondary btn-sm" type="submit" :disabled="standardBusy || standardState.loading">搜索</button>
+            </form>
+            <div class="standard-toolbar-controls">
+              <select v-model.number="standardState.pageSize" aria-label="每页规范条数"
+                :disabled="standardBusy || standardState.loading" @change="loadStandardList(1)">
+                <option :value="8">8条/页</option>
+                <option :value="15">15条/页</option>
+                <option :value="30">30条/页</option>
+              </select>
+              <button class="btn btn-primary btn-sm standard-add" type="button" :disabled="standardBusy || !selectedFields.length"
+                @click="openNewStandard"><span aria-hidden="true">+</span> 新增规范</button>
+            </div>
+          </div>
+          <div ref="standardListBodyRef" class="standard-dialog-scroll" :aria-busy="standardState.loading">
+            <p class="standard-list-hint">点开条目可查看全部字段。停用规范不影响历史问题及其规范详情。</p>
+            <div v-if="standardState.loading" class="standard-empty" role="status">规范数据加载中...</div>
+            <div v-else-if="standardState.error" class="standard-empty standard-empty-actions">
+              <span role="alert">{{ standardState.error }}</span>
+              <button class="btn btn-secondary btn-sm" type="button" @click="loadStandardList(standardState.page)">重新加载</button>
+            </div>
+            <div v-else-if="!standardState.items.length" class="standard-empty standard-empty-actions">
+              <span>{{ standardState.appliedKeyword ? '没有匹配的规范。' : '当前版本暂无外部规范。' }}</span>
+              <button v-if="standardState.appliedKeyword" class="btn btn-secondary btn-sm" type="button"
+                @click="clearStandardSearch">清除搜索</button>
+            </div>
+            <ChecklistStandardList v-else :items="standardState.items" :fields="selectedFields">
+              <template #actions="{ item }">
+                <button type="button" role="switch" :aria-checked="item.standard_enabled !== false"
+                  :aria-label="`外部规范 ${item.standard_id} 启用状态`"
+                  class="standard-switch" :class="{ enabled: item.standard_enabled !== false }"
+                  :disabled="standardBusy" @click="toggleStandard(item)">
+                  <span class="switch-track" aria-hidden="true"><span /></span>
+                  {{ togglingStandards.has(item.standard_id) ? '保存中' : item.standard_enabled !== false ? '已启用' : '已停用' }}
+                </button>
+                <button class="btn btn-secondary btn-sm" type="button" :disabled="standardBusy"
+                  :aria-label="`编辑外部规范 ${item.standard_id}`" @click="startEditStandard(item)">编辑</button>
+                <button class="btn btn-danger btn-sm standard-delete" type="button" :disabled="standardBusy"
+                  :aria-label="`删除外部规范 ${item.standard_id}`"
+                  @click="deleteStandard(standardState, selectedChecklist.id, selectedFields, item)">
+                  {{ standardState.deletingId === item.standard_id ? '删除中' : '删除' }}
+                </button>
+              </template>
+            </ChecklistStandardList>
+          </div>
+          <footer class="standard-dialog-footer">
+            <span>共 <strong>{{ standardState.total }}</strong> 条 · 第 {{ standardState.page }} / {{ standardState.totalPages }} 页</span>
+            <nav aria-label="外部规范清单分页">
+              <button class="btn btn-secondary btn-sm" type="button"
+                :disabled="standardBusy || standardState.loading || standardState.page <= 1"
+                @click="loadStandardList(standardState.page - 1)">上一页</button>
+              <button class="btn btn-secondary btn-sm" type="button"
+                :disabled="standardBusy || standardState.loading || standardState.page >= standardState.totalPages"
+                @click="loadStandardList(standardState.page + 1)">下一页</button>
+            </nav>
+          </footer>
+        </template>
+        <form v-else-if="activeStandardDraft" class="standard-dialog-editor" @submit.prevent="saveStandardEditor">
+          <div class="standard-dialog-scroll">
+            <div class="standard-editor-heading">
+              <h4 ref="standardEditorTitleRef" tabindex="-1">{{ isEditingStandard ? '编辑外部规范' : '新增外部规范' }}</h4>
+              <p>{{ isEditingStandard ? `外部规范ID ${standardState.editingStandardId} 不可修改。` : '保存后系统会按检查表号段分配外部规范ID。' }}</p>
+            </div>
+            <div class="standard-form-grid">
+              <label v-for="field in standardEditorFields" :key="field.field_key" class="form-field" :class="{ wide: field.wide }">
+                <span>{{ field.field_label }}</span>
+                <textarea v-model.trim="activeStandardDraft.values[field.field_key]" :rows="field.wide ? 5 : 2"
+                  :placeholder="`填写${field.field_label}`" :disabled="standardState.saving"></textarea>
+              </label>
+            </div>
+          </div>
+          <footer class="standard-dialog-footer standard-editor-footer">
+            <button v-if="!isEditingStandard" class="btn btn-secondary btn-sm" type="button" :disabled="standardBusy"
+              @click="resetStandardDraft(standardState, selectedFields)">清空内容</button>
+            <div>
+              <button class="btn btn-secondary" type="button" :disabled="standardBusy" @click="returnToStandardList">取消</button>
+              <button class="btn btn-primary" type="submit" :disabled="standardBusy">
+                {{ standardState.saving ? '保存中...' : isEditingStandard ? '保存修改' : '保存新增' }}
+              </button>
+            </div>
+          </footer>
+        </form>
+      </dialog>
     </Teleport>
   </div>
 </template>
@@ -600,6 +528,8 @@
 <script setup>
 import axios from 'axios'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import ChecklistStandardList from '../../components/ChecklistStandardList.vue'
+import { getStandardValue, isLongStandardField } from '../../utils/checklistStandardDisplay'
 
 const currentUserId = localStorage.getItem('user_id') || ''
 const currentRole = localStorage.getItem('user_role') || ''
@@ -747,10 +677,12 @@ const createStandardDraft = (fields = []) => ({
 const createStandardState = () => ({
   items: [],
   page: 1,
-  pageSize: 30,
+  pageSize: 15,
   total: 0,
   totalPages: 1,
   keyword: '',
+  appliedKeyword: '',
+  error: '',
   loading: false,
   saving: false,
   deletingId: null,
@@ -760,7 +692,7 @@ const createStandardState = () => ({
 })
 
 const createDialog = reactive({ visible: false })
-const standardDialog = reactive({ visible: false })
+const standardDialog = reactive({ visible: false, mode: 'list', error: '', notice: '' })
 const editDialog = reactive({
   visible: false,
   id: null,
@@ -776,7 +708,24 @@ const editDialog = reactive({
 })
 
 const standardState = reactive(createStandardState())
-const standardEditingPanelRef = ref(null)
+const standardDialogRef = ref(null)
+const standardTitleRef = ref(null)
+const standardEditorTitleRef = ref(null)
+const standardListBodyRef = ref(null)
+const togglingStandards = ref(new Set())
+const standardBusy = computed(() => standardState.saving || standardState.deletingId !== null || togglingStandards.value.size > 0)
+const isEditingStandard = computed(() => standardDialog.mode === 'edit')
+const activeStandardDraft = computed(() => isEditingStandard.value ? standardState.editingDraft : standardState.draft)
+const standardEditorFields = computed(() => {
+  const current = isEditingStandard.value
+    ? standardState.items.find(item => item.standard_id === standardState.editingStandardId)
+    : null
+  return selectedFields.value.map(field => ({
+    ...field, wide: isLongStandardField(field, getStandardValue(current, field.field_key))
+  }))
+})
+let standardListScroll = 0
+let standardRequestSequence = 0
 let messageTimer = null
 
 const setMessage = (text, type = 'info') => {
@@ -806,24 +755,22 @@ const resetStandardDraft = (state, fields = []) => {
 }
 
 const resetStandardState = (state, fields = []) => {
-  const pageSize = state.pageSize || 8
+  standardRequestSequence += 1
+  const pageSize = state.pageSize || 15
   state.items = []
   state.page = 1
   state.pageSize = pageSize
   state.total = 0
   state.totalPages = 1
   state.keyword = ''
+  state.appliedKeyword = ''
+  state.error = ''
   state.loading = false
   state.saving = false
   state.deletingId = null
   state.draft = createStandardDraft(fields)
   state.editingStandardId = null
   state.editingDraft = null
-}
-
-const getStandardValue = (item, fieldKey) => {
-  const value = item?.[fieldKey]
-  return value === null || value === undefined ? '' : String(value).trim()
 }
 
 const buildStandardPayload = (draft, fields) => {
@@ -886,32 +833,38 @@ const fetchStandards = async (state, checklistId, fields = [], page = state.page
   }
   ensureStandardDraftFields(state.draft, fields)
   if (state.editingDraft) ensureStandardDraftFields(state.editingDraft, fields)
+  const sequence = ++standardRequestSequence
+  const versionId = selectedVersionId.value
+  const keyword = state.keyword
   try {
     state.loading = true
+    state.error = ''
     const response = await axios.get(`/api/management/checklists/${checklistId}/standards`, {
       params: {
         user_id: currentUserId,
-        version_id: selectedVersionId.value,
+        version_id: versionId,
         page,
         page_size: state.pageSize,
-        keyword: state.keyword,
+        keyword,
         _ts: Date.now()
       }
     })
+    if (sequence !== standardRequestSequence) return null
     state.items = response.data?.items || []
     state.page = Number(response.data?.page || 1)
     state.pageSize = Number(response.data?.page_size || state.pageSize || 8)
     state.total = Number(response.data?.total || 0)
     state.totalPages = Number(response.data?.total_pages || 1)
-    if (selectedChecklist.value && String(selectedChecklist.value.id) === String(checklistId)) {
+    state.appliedKeyword = keyword
+    if (!keyword && selectedChecklist.value && String(selectedChecklist.value.id) === String(checklistId)) {
       selectedChecklist.value.standard_count = state.total
     }
     return response.data
   } catch (error) {
-    setMessage(error?.response?.data?.error || '规范数据加载失败。', 'error')
+    if (sequence === standardRequestSequence) state.error = error?.response?.data?.error || '规范数据加载失败。'
     return null
   } finally {
-    state.loading = false
+    if (sequence === standardRequestSequence) state.loading = false
   }
 }
 
@@ -992,32 +945,79 @@ const closeEditDialog = () => {
   editDialog.visible = false
 }
 
-const openStandardDialog = () => {
-  if (!selectedChecklist.value) return
-  resetStandardDraft(standardState, selectedFields.value)
-  standardState.editingStandardId = null
-  standardState.editingDraft = null
-  standardDialog.visible = true
+const resetStandardNotice = () => {
+  standardDialog.error = ''
+  standardDialog.notice = ''
+}
+
+const openStandardDialog = async () => {
+  if (!selectedChecklist.value || standardDialog.visible) return
+  standardListScroll = 0
+  Object.assign(standardDialog, { visible: true, mode: 'list', error: '', notice: '' })
+  await nextTick()
+  standardDialogRef.value?.showModal()
 }
 
 const closeStandardDialog = () => {
+  if (standardBusy.value) return
+  standardDialogRef.value?.close()
   standardDialog.visible = false
   standardState.editingStandardId = null
   standardState.editingDraft = null
 }
 
-const togglingStandards = ref(new Set())
-const standardStatusError = ref('')
+const handleStandardCancel = () => {
+  if (standardDialog.mode === 'list') closeStandardDialog()
+  else returnToStandardList()
+}
+
+const loadStandardList = async (page) => {
+  if (standardBusy.value || standardState.loading) return
+  resetStandardNotice()
+  await fetchStandards(standardState, selectedChecklist.value.id, selectedFields.value, page)
+  standardListBodyRef.value?.scrollTo({ top: 0 })
+}
+
+const clearStandardSearch = () => {
+  standardState.keyword = ''
+  return loadStandardList(1)
+}
+
+const showStandardEditor = async (mode) => {
+  resetStandardNotice()
+  standardListScroll = standardListBodyRef.value?.scrollTop || 0
+  standardDialog.mode = mode
+  await nextTick()
+  standardEditorTitleRef.value?.focus()
+}
+
+const openNewStandard = () => {
+  if (standardBusy.value || !selectedFields.value.length) return
+  resetStandardDraft(standardState, selectedFields.value)
+  return showStandardEditor('create')
+}
+
+const returnToStandardList = async () => {
+  if (standardBusy.value) return
+  resetStandardNotice()
+  standardState.editingStandardId = null
+  standardState.editingDraft = null
+  standardDialog.mode = 'list'
+  await nextTick()
+  standardTitleRef.value?.focus({ preventScroll: true })
+  standardListBodyRef.value?.scrollTo({ top: standardListScroll })
+}
+
 const toggleStandard = async (item) => {
-  if (togglingStandards.value.has(item.standard_id)) return
-  standardStatusError.value = ''
+  if (standardBusy.value) return
+  resetStandardNotice()
   togglingStandards.value.add(item.standard_id)
   try {
     const { data } = await axios.put(`/api/management/checklists/${selectedChecklist.value.id}/standards/${item.standard_id}/status`, { is_active: item.standard_enabled === false })
     item.standard_enabled = data.is_active
-    item.is_active = data.is_active && selectedVersion.value.is_active
+    item.is_active = data.is_active && (selectedVersion.value?.is_active ?? selectedChecklist.value.is_active)
   } catch (error) {
-    standardStatusError.value = error.response?.data?.error || '规范状态保存失败，请重试。'
+    standardDialog.error = error.response?.data?.error || '规范状态保存失败，请重试。'
   } finally { togglingStandards.value.delete(item.standard_id) }
 }
 
@@ -1222,7 +1222,7 @@ const importBackup = async (event) => {
     const response = await axios.post('/api/management/checklists/import', formData)
     createDialog.visible = false
     editDialog.visible = false
-    standardDialog.visible = false
+    closeStandardDialog()
     selectedChecklist.value = null
     setMessage(response.data?.message || '巡检表备份已导入。', 'success')
     await fetchChecklists()
@@ -1240,78 +1240,63 @@ const refreshChecklistMetaAfterStandardChange = async (state, checklistId, field
   if (latest) selectedChecklist.value = latest
 }
 
-const createStandard = async (state, checklistId, fields = []) => {
-  if (!checklistId) return
-  try {
-    state.saving = true
-    const payload = buildStandardPayload(state.draft, fields)
-    const response = await axios.post(`/api/management/checklists/${checklistId}/standards`, payload)
-    resetStandardDraft(state, fields)
-    await refreshChecklistMetaAfterStandardChange(state, checklistId, fields, 1)
-    setMessage(response.data?.message || '规范数据已新增。', 'success')
-  } catch (error) {
-    setMessage(error?.response?.data?.error || error?.message || '规范数据新增失败。', 'error')
-  } finally {
-    state.saving = false
-  }
-}
-
-const startEditStandard = async (state, item, fields = []) => {
-  state.editingStandardId = item?.standard_id
-  state.editingDraft = {
-    values: fields.reduce((result, field) => {
+const startEditStandard = (item) => {
+  if (standardBusy.value) return
+  standardState.editingStandardId = item.standard_id
+  standardState.editingDraft = {
+    values: selectedFields.value.reduce((result, field) => {
       result[field.field_key] = getStandardValue(item, field.field_key)
       return result
     }, {})
   }
-  await nextTick()
-  standardEditingPanelRef.value?.scrollIntoView({
-    behavior: 'smooth',
-    block: 'start'
-  })
+  return showStandardEditor('edit')
 }
 
-const cancelEditStandard = (state) => {
-  state.editingStandardId = null
-  state.editingDraft = null
-}
-
-const saveEditingStandard = async (state, checklistId, fields = []) => {
-  if (!checklistId || state.editingStandardId === null || !state.editingDraft) return
+const saveStandardEditor = async () => {
+  const checklistId = selectedChecklist.value?.id
+  if (!checklistId || !activeStandardDraft.value || standardBusy.value) return
+  const fields = selectedFields.value
+  const editing = isEditingStandard.value
+  const url = `/api/management/checklists/${checklistId}/standards`
+  let notice = ''
   try {
-    state.saving = true
-    const payload = buildStandardPayload(state.editingDraft, fields)
-    const response = await axios.put(
-      `/api/management/checklists/${checklistId}/standards/${encodeURIComponent(state.editingStandardId)}`,
-      payload
-    )
-    cancelEditStandard(state)
-    await refreshChecklistMetaAfterStandardChange(state, checklistId, fields, state.page)
-    setMessage(response.data?.message || '规范数据已保存。', 'success')
+    standardState.saving = true
+    resetStandardNotice()
+    const payload = buildStandardPayload(activeStandardDraft.value, fields)
+    const response = editing
+      ? await axios.put(`${url}/${encodeURIComponent(standardState.editingStandardId)}`, payload)
+      : await axios.post(url, payload)
+    await refreshChecklistMetaAfterStandardChange(standardState, checklistId, fields, editing ? standardState.page : 1)
+    notice = response.data?.message || (editing ? '规范数据已保存。' : '规范数据已新增。')
   } catch (error) {
-    setMessage(error?.response?.data?.error || error?.message || '规范数据保存失败。', 'error')
+    standardDialog.error = error?.response?.data?.error || error?.message || '规范数据保存失败。'
   } finally {
-    state.saving = false
+    standardState.saving = false
+  }
+  if (notice) {
+    if (!editing) standardListScroll = 0
+    await returnToStandardList()
+    standardDialog.notice = notice
   }
 }
 
 const deleteStandard = async (state, checklistId, fields = [], item) => {
-  if (!checklistId || !item?.standard_id) return
+  if (!checklistId || !item?.standard_id || standardBusy.value) return
   const confirmed = window.confirm(`确定删除外部规范ID【${item.standard_id}】吗？`)
   if (!confirmed) return
 
   try {
     state.deletingId = item.standard_id
+    resetStandardNotice()
     const response = await axios.delete(
       `/api/management/checklists/${checklistId}/standards/${encodeURIComponent(item.standard_id)}`,
       { data: { user_id: currentUserId, version_id: selectedVersionId.value } }
     )
-    if (String(state.editingStandardId) === String(item.standard_id)) cancelEditStandard(state)
     const nextPage = state.items.length <= 1 && state.page > 1 ? state.page - 1 : state.page
     await refreshChecklistMetaAfterStandardChange(state, checklistId, fields, nextPage)
-    setMessage(response.data?.message || '规范数据已删除。', 'success')
+    standardDialog.notice = response.data?.message || '规范数据已删除。'
   } catch (error) {
-    setMessage(error?.response?.data?.error || '规范数据删除失败。', 'error')
+    standardDialog.error = error?.response?.data?.error || '规范数据删除失败。'
   } finally {
     state.deletingId = null
   }
@@ -1325,7 +1310,7 @@ onMounted(fetchChecklists)
 </script>
 
 <style scoped>
-.version-workspace{padding:20px;background:linear-gradient(115deg,#edf6f7,#f4f7fb);border:1px solid #c4dbe2;border-radius:14px;margin:18px 0;color:#294b65}.version-workspace label{display:block;font-weight:700;margin-bottom:8px}.version-workspace select{width:100%;padding:12px;border:1px solid #acc6d4;background:white;border-radius:9px;font:inherit;color:#173b56}.version-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.version-workspace p,.version-create p{font-size:14px;line-height:1.7}.version-footnote,.version-workspace small{font-size:12px;color:#688296}.version-overlay{position:fixed;inset:0;z-index:4000;display:grid;place-items:center;background:#102d4766;padding:20px}.version-create{width:min(600px,95vw);padding:28px;max-height:90dvh;overflow:auto}.version-create label{display:grid;gap:8px;margin:16px 0;font-weight:600}.version-create input,.version-create textarea{padding:12px;border:1px solid #b9cddc;border-radius:8px;font:inherit}.standards-panel{min-height:100%}.standard-table td{max-width:340px;overflow-wrap:anywhere}.standard-table-wrap{flex:1}
+.version-workspace{padding:20px;background:linear-gradient(115deg,#edf6f7,#f4f7fb);border:1px solid #c4dbe2;border-radius:14px;margin:18px 0;color:#294b65}.version-workspace label{display:block;font-weight:700;margin-bottom:8px}.version-workspace select{width:100%;padding:12px;border:1px solid #acc6d4;background:white;border-radius:9px;font:inherit;color:#173b56}.version-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.version-workspace p,.version-create p{font-size:14px;line-height:1.7}.version-footnote,.version-workspace small{font-size:12px;color:#688296}.version-overlay{position:fixed;inset:0;z-index:4000;display:grid;place-items:center;background:#102d4766;padding:20px}.version-create{width:min(600px,95vw);padding:28px;max-height:90dvh;overflow:auto}.version-create label{display:grid;gap:8px;margin:16px 0;font-weight:600}.version-create input,.version-create textarea{padding:12px;border:1px solid #b9cddc;border-radius:8px;font:inherit}.standards-panel{min-height:100%}
 .page-shell {
   display: flex;
   flex-direction: column;
@@ -1795,30 +1780,13 @@ onMounted(fetchChecklists)
   line-height: 1.7;
 }
 
-.standard-manager {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.standard-editor-card,
-.standard-list-card {
-  border: 1px solid #dbe4ee;
-  border-radius: 22px;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-  padding: 18px;
-}
-
 .embedded-list-card {
+  border: 1px solid #dbe4ee;
+  border-radius: 16px;
   background: #fff;
+  padding: 14px;
 }
 
-.editing-panel {
-  border-color: #bae6fd;
-  background: linear-gradient(180deg, #f0f9ff 0%, #ffffff 100%);
-}
-
-.standard-section-head,
 .standard-toolbar,
 .pagination-bar {
   display: flex;
@@ -1827,11 +1795,6 @@ onMounted(fetchChecklists)
   gap: 14px;
 }
 
-.standard-section-head {
-  margin-bottom: 14px;
-}
-
-.standard-section-head strong,
 .standard-toolbar strong {
   display: block;
   color: #0f172a;
@@ -1839,29 +1802,15 @@ onMounted(fetchChecklists)
   margin-bottom: 5px;
 }
 
-.standard-section-head span,
 .standard-toolbar span {
   color: #64748b;
   font-size: 13px;
   line-height: 1.6;
 }
 
-.standard-form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.standard-form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 14px;
-}
-
 .standard-toolbar {
   align-items: flex-start;
+  flex-wrap: wrap;
   margin-bottom: 14px;
 }
 
@@ -1874,9 +1823,9 @@ onMounted(fetchChecklists)
 }
 
 .standard-search {
-  min-width: min(360px, 100%);
+  min-width: min(250px, 100%);
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
 
@@ -1892,68 +1841,7 @@ onMounted(fetchChecklists)
   box-sizing: border-box;
 }
 
-.standard-table-wrap {
-  width: 100%;
-  overflow-x: auto;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
-  background: #fff;
-}
-
-.standard-table {
-  width: 100%;
-  min-width: 820px;
-  border-collapse: separate;
-  border-spacing: 0;
-}
-
-.standard-table th,
-.standard-table td {
-  padding: 12px 14px;
-  border-bottom: 1px solid #edf2f7;
-  text-align: left;
-  vertical-align: top;
-  color: #334155;
-  font-size: 13px;
-  line-height: 1.6;
-  max-width: 260px;
-}
-
-.standard-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 900;
-  white-space: nowrap;
-}
-
-.standard-table tr.editing td {
-  background: #eff6ff;
-  box-shadow: inset 0 1px 0 #bfdbfe, inset 0 -1px 0 #bfdbfe;
-}
-
-.standard-table tr.editing td:first-child {
-  border-left: 3px solid #2563eb;
-}
-
-.standard-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.standard-id-cell {
-  color: #0e7490;
-  font-weight: 900;
-  white-space: nowrap;
-}
-
-.row-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: nowrap;
-}
+.standard-search input { width: 100%; min-width: 0; }
 
 .standard-empty {
   min-height: 150px;
@@ -2099,20 +1987,96 @@ onMounted(fetchChecklists)
 }
 
 .standard-dialog {
-  width: min(1120px, calc(100vw - 32px));
-  height: calc(100dvh - 32px);
+  --drawer-gutter: 14px;
+  --drawer-padding: clamp(14px, 2vw, 24px);
+  inset: 0 0 0 auto;
+  width: min(1000px, calc(100% - 2 * var(--drawer-gutter)));
+  height: calc(100dvh - 2 * var(--drawer-gutter));
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  margin: var(--drawer-gutter);
+  padding: 0;
+  overflow: hidden;
+  background: #f7fafc;
+  color: #183449;
 }
 
-.standard-backdrop { z-index: 12000; }
-.standard-dialog .dialog-head, .standard-dialog .dialog-actions { flex-shrink: 0; }
-.standard-dialog .dialog-body { min-height: 0; overflow-y: auto; }
-.standard-switch { display:flex; align-items:center; gap:8px; border:0; background:transparent; color:#64748b; cursor:pointer; padding:8px; white-space:nowrap; }
-.standard-switch:disabled { opacity:.6; cursor:wait; }
-.switch-track { display:inline-flex; align-items:center; width:34px; height:20px; border-radius:12px; background:#94a3b8; padding:2px; box-sizing:border-box; }
-.switch-track > span { width:16px; height:16px; border-radius:50%; background:white; transition:transform .15s; }
-.standard-switch.enabled { color:#15803d; }
-.standard-switch.enabled .switch-track { background:#16a34a; }
-.standard-switch.enabled .switch-track > span { transform:translateX(14px); }
+.standard-dialog[open] { display: flex; flex-direction: column; }
+.standard-dialog::backdrop { background: #13263c70; backdrop-filter: blur(4px); }
+.standard-dialog-head {
+  display: flex; flex: none; justify-content: space-between; align-items: flex-start; gap: 12px;
+  padding: 16px var(--drawer-padding);
+  border-bottom: 1px solid #d9e7ed;
+  background: linear-gradient(112deg, #eaf6f8, #fff 66%);
+}
+.standard-dialog-head > div { min-width: 0; }
+.standard-dialog-kicker { color: #0e7490; font-size: 12px; font-weight: 800; letter-spacing: .06em; }
+.standard-dialog-head h3 {
+  margin: 4px 0 0; color: #102f46; font-size: clamp(18px, 2vw, 23px);
+  line-height: 1.35; overflow-wrap: anywhere;
+}
+.standard-version-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  margin-top: 5px; color: #4e6678; font-size: 12px; overflow-wrap: anywhere;
+}
+.standard-version-meta .status-pill { box-sizing: border-box; min-height: 22px; padding: 2px 8px; white-space: nowrap; }
+.standard-dialog .standard-close {
+  flex: none; width: 38px; height: 38px; border: 1px solid #d9e7ed;
+  background: #fff; color: #456277; box-shadow: none;
+}
+.standard-close:hover:not(:disabled) { background: #eaf3f6; }
+.standard-close:disabled, .standard-switch:disabled { opacity: .6; cursor: wait; }
+.standard-dialog-toolbar {
+  display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  padding: 12px var(--drawer-padding);
+  background: #fff; border-bottom: 1px solid #e2ebf0;
+}
+.standard-dialog-toolbar .standard-search { min-width: 0; }
+.standard-dialog-toolbar .btn-sm { min-height: 38px; }
+.standard-dialog .btn { white-space: nowrap; }
+.standard-dialog :is(button, input, select, textarea):focus-visible { outline: 2px solid #0e7490; outline-offset: 2px; }
+.standard-add { gap: 6px; }
+.standard-add span { font-size: 16px; line-height: 1; }
+.standard-dialog-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 12px var(--drawer-padding) 18px;
+}
+.standard-list-hint { margin: 0 0 10px; color: #53697d; font-size: 12px; line-height: 1.6; }
+.standard-empty-actions { flex-direction: column; gap: 10px; padding: 16px; }
+.standard-switch {
+  min-height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px;
+  border: 1px solid #dce7ee; border-radius: 10px; background: #f8fafc; color: #52687a;
+  font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.switch-track { display: flex; align-items: center; width: 29px; height: 17px; border-radius: 12px; background: #758b9b; padding: 2px; box-sizing: border-box; }
+.switch-track > span { width: 13px; height: 13px; border-radius: 50%; background: white; }
+.standard-switch.enabled { color: #176448; background: #f0faf4; border-color: #cbe8d9; }
+.standard-switch.enabled .switch-track { background: #258658; }
+.standard-switch.enabled .switch-track > span { transform: translateX(12px); }
+.standard-delete { background: #fff; border-color: #f2dade; color: #b42336; }
+.standard-delete:hover:not(:disabled) { background: #fff1f3; }
+.standard-dialog-footer {
+  display: flex; flex: none; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px var(--drawer-padding); border-top: 1px solid #dfe9ef; background: #fff;
+  color: #4e6678; font-size: 13px;
+}
+.standard-dialog-footer strong { color: #17394d; }
+.standard-dialog-footer nav, .standard-editor-footer > div { display: flex; gap: 8px; }
+.standard-dialog-editor { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.standard-editor-heading { margin-bottom: 14px; }
+.standard-editor-heading h4 { margin: 0; color: #193951; font-size: 18px; }
+.standard-editor-heading p { margin: 5px 0 0; color: #52687a; font-size: 13px; line-height: 1.6; }
+.standard-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.standard-form-grid .wide { grid-column: 1 / -1; }
+.standard-form-grid textarea { line-height: 1.6; resize: vertical; }
+.standard-editor-footer > div { margin-inline-start: auto; }
+.standard-feedback { flex: none; padding: 8px var(--drawer-padding) 0; }
+.standard-notice {
+  margin: 0; padding: 8px 10px; border: 1px solid #c7e6d4; border-radius: 8px;
+  color: #176448; background: #eef9f3; font-size: 13px; overflow-wrap: anywhere;
+}
+.standard-notice.error { background: #fff3f3; border-color: #f1c9cf; color: #9f293e; }
 
 .public-field-dialog {
   width: min(980px, calc(100vw - 32px));
@@ -2212,8 +2176,7 @@ onMounted(fetchChecklists)
     justify-content: center;
   }
 
-  .edit-dialog,
-  .standard-dialog {
+  .edit-dialog {
     width: calc(100vw - 20px);
     height: calc(100vh - 20px);
     margin: 10px;
@@ -2226,13 +2189,16 @@ onMounted(fetchChecklists)
     padding-right: 16px;
   }
 
-  .standard-toolbar-controls,
-  .standard-search {
+  .standard-toolbar .standard-toolbar-controls,
+  .standard-toolbar .standard-search {
     width: 100%;
   }
 
-  .standard-search {
-    grid-template-columns: 1fr;
-  }
+  .standard-dialog { --drawer-gutter: 8px; }
+  .standard-dialog-head { padding-block: 12px; }
+  .standard-dialog-toolbar { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 9px; }
+  .standard-dialog-toolbar .standard-toolbar-controls { justify-content: space-between; }
+  .standard-dialog-footer { flex-wrap: wrap; }
+  .standard-dialog-footer nav { margin-inline-start: auto; }
 }
 </style>
