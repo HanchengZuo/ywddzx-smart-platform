@@ -13,6 +13,7 @@ import issue_export_cache
 import issue_export_download
 from external_standard_status import disabled_standard_ids, require_active_standards
 import checklist_versions as checklist_editions
+import checklist_standard_excel as standard_excel
 from inspection_registration import parse_standard_selections
 from pending_review_search import pending_review_keyword_clause
 from issue_description_filter import (
@@ -62,7 +63,7 @@ from backups.http import BackupTransferEndpoints
 from backups.transfers import BackupTransfers
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.utils import secure_filename
-from werkzeug.exceptions import RequestedRangeNotSatisfiable
+from werkzeug.exceptions import RequestedRangeNotSatisfiable, RequestEntityTooLarge
 from PIL import Image
 from inspection_record_grouping import monthly_record_cte, monthly_record_page_cte
 from ai_utils import (
@@ -24194,6 +24195,72 @@ def set_external_standard_status(inspection_table_id, standard_id):
         if conn: conn.rollback()
         logging.exception('External standard availability update failed')
         return jsonify(error='规范状态保存失败，请稍后重试。'), 500
+    finally:
+        close_db_resources(cur, conn)
+
+
+@app.route('/api/management/checklists/<int:table_id>/versions/<int:version_id>/standards/excel', methods=['GET', 'POST'])
+def management_standard_excel(table_id, version_id):
+    conn = cur = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        user = require_management_user(cur, None, 'manage_checklists')
+        version = checklist_editions.version(cur, table_id, version_id)
+        secret = app.config['SECRET_KEY']
+        if request.method == 'GET':
+            output = standard_excel.make_template(version, secret)
+            filename = f"{version['table_name']}_v{version['version_number']}_规范导入模板.xlsx"
+            return send_file(output, mimetype=standard_excel.MIME, as_attachment=True, download_name=filename)
+
+        mode = request.form.get('mode')
+        if mode not in ('preview', 'confirm'):
+            raise ValueError('请先上传文件进行导入校验。')
+        upload = request.files.get('file')
+        if not upload or not upload.filename.lower().endswith('.xlsx'):
+            raise ValueError('请选择系统下载的 .xlsx 文件。')
+        data = upload.stream.read(standard_excel.MAX_UPLOAD + 1)
+        proof = [user['id'], table_id, version_id, version['revision'], version['is_active'], hashlib.sha256(data).hexdigest()]
+        signer = URLSafeTimedSerializer(secret, salt='standard-excel-preview-v1')
+        if mode == 'confirm':
+            try:
+                if signer.loads(request.form.get('preview_token', ''), max_age=1800) != proof:
+                    raise BadSignature('preview mismatch')
+            except BadSignature:
+                raise ValueError('文件或版本状态已变化，或预览已过期。请刷新清单后重新上传校验。') from None
+        rows = standard_excel.read_template(data, version, secret)
+
+        # Take the same locks as manual creation only after parsing the workbook.
+        current = checklist_editions.version(cur, table_id, version_id, lock=True)
+        if (current['revision'] != version['revision'] or current['is_active'] != version['is_active']
+                or standard_excel.schema_id(current, secret) != standard_excel.schema_id(version, secret)):
+            raise ValueError('版本配置已更新，请刷新清单并重新下载模板。')
+        checklist = fetch_management_checklist(cur, table_id)
+        physical = get_physical_table_name_by_code(current['table_code'])
+        first_id = get_next_checklist_standard_id(cur, checklist, physical)
+        _, last_allowed = get_checklist_standard_id_bounds(
+            normalize_checklist_standard_id_base(checklist['standard_id_base'], table_id))
+        if first_id + len(rows) - 1 > last_allowed:
+            raise ValueError(f'本检查表号段仅余 {last_allowed - first_id + 1} 个 ID，不能导入 {len(rows)} 条规范。')
+        standard_excel.check_existing(cur, physical, current, rows)
+        if mode == 'preview':
+            return jsonify(success=True, count=len(rows), preview_token=signer.dumps(proof),
+                           fields=[f['field_label'] for f in current['fields']],
+                           sample=[{'line': line, 'values': values} for line, values in rows[:3]])
+        standard_excel.append_rows(cur, physical, current, rows, first_id, user['id'])
+        conn.commit()
+        return jsonify(success=True, count=len(rows), first_id=first_id, last_id=first_id + len(rows) - 1)
+    except RequestEntityTooLarge:
+        raise
+    except PermissionError as exc:
+        return jsonify(error=str(exc)), 403
+    except LookupError:
+        return jsonify(error='检查表或版本不存在，请刷新后重试。'), 404
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception:
+        logging.exception('Checklist Excel operation failed (table=%s version=%s)', table_id, version_id)
+        return jsonify(error='规范模板处理失败，请刷新清单后重试。'), 500
     finally:
         close_db_resources(cur, conn)
 

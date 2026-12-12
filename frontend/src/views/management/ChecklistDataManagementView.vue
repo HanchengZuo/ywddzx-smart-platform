@@ -193,7 +193,7 @@
       <div class="pane-head"><div><div class="section-kicker">保留历史 · 新建草稿</div><h3 id="new-version-title">新增检查表版本</h3></div><button type="button" class="btn btn-secondary" :disabled="saving" @click="newVersion.visible = false">关闭</button></div>
       <p>{{ selectedChecklist?.table_name }}</p><label>版本名称<input v-model.trim="newVersion.name" maxlength="80" required placeholder="例如：2026年11月修订版" /></label>
       <label>修订说明<textarea v-model="newVersion.description" maxlength="1000" rows="3" /></label>
-      <p>复制所选版本的字段结构，不复制规范与规范 ID。创建后可修改全部字段，维护新规范后再启用。</p><button class="btn btn-primary" :disabled="saving">{{ saving ? '创建中…' : '创建未启用版本' }}</button>
+      <p>仅复制所选版本的字段结构，不复制规范与规范 ID。请先在「维护版本与字段」中配置并保存字段，再到「维护规范数据」下载 Excel 模板批量导入，核对后再启用。</p><button class="btn btn-primary" :disabled="saving">{{ saving ? '创建中…' : '创建未启用版本' }}</button>
     </form></div></Teleport>
 
     <div v-if="createDialog.visible" class="dialog-backdrop">
@@ -452,12 +452,16 @@
                 <option :value="15">15条/页</option>
                 <option :value="30">30条/页</option>
               </select>
+              <button type="button" class="btn btn-sm standard-import"
+                :disabled="standardBusy || standardState.loading || !selectedVersion || !selectedFields.length"
+                @click="showStandardEditor('excel')">Excel 批量导入</button>
               <button class="btn btn-primary btn-sm standard-add" type="button" :disabled="standardBusy || !selectedFields.length"
                 @click="openNewStandard"><span aria-hidden="true">+</span> 新增规范</button>
             </div>
           </div>
           <div ref="standardListBodyRef" class="standard-dialog-scroll" :aria-busy="standardState.loading">
-            <p class="standard-list-hint">摘要按字段的「可显示」配置展示。点开详情可查看依据、评分说明等完整字段。</p>
+            <p v-if="!selectedFields.length" class="standard-list-hint">请先在「维护版本与字段」中配置并保存字段，再新增或批量导入规范。</p>
+            <p v-else class="standard-list-hint">摘要按字段的「可显示」配置展示。点开详情可查看依据、评分说明等完整字段。</p>
             <div v-if="standardState.loading" class="standard-empty" role="status">规范数据加载中...</div>
             <div v-else-if="standardState.error" class="standard-empty standard-empty-actions">
               <span role="alert">{{ standardState.error }}</span>
@@ -499,6 +503,9 @@
             </nav>
           </footer>
         </template>
+        <ChecklistStandardImport v-else-if="standardDialog.mode === 'excel' && selectedVersion"
+          :table-id="selectedChecklist.id" :version-id="selectedVersion.id" :fields="selectedFields"
+          @cancel="returnToStandardList" @busy="standardDialog.importBusy = $event" @imported="finishStandardImport" />
         <form v-else-if="activeStandardDraft" class="standard-dialog-editor" @submit.prevent="saveStandardEditor">
           <div class="standard-dialog-scroll">
             <div class="standard-editor-heading">
@@ -533,6 +540,7 @@
 import axios from 'axios'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import ChecklistStandardList from '../../components/ChecklistStandardList.vue'
+import ChecklistStandardImport from '../../components/ChecklistStandardImport.vue'
 import { getStandardValue, isLongStandardField } from '../../utils/checklistStandardDisplay'
 
 const currentUserId = localStorage.getItem('user_id') || ''
@@ -696,7 +704,7 @@ const createStandardState = () => ({
 })
 
 const createDialog = reactive({ visible: false })
-const standardDialog = reactive({ visible: false, mode: 'list', error: '', notice: '' })
+const standardDialog = reactive({ visible: false, mode: 'list', error: '', notice: '', importBusy: false })
 const editDialog = reactive({
   visible: false,
   id: null,
@@ -728,7 +736,7 @@ const standardTitleRef = ref(null)
 const standardEditorTitleRef = ref(null)
 const standardListBodyRef = ref(null)
 const togglingStandards = ref(new Set())
-const standardBusy = computed(() => standardState.saving || standardState.deletingId !== null || togglingStandards.value.size > 0)
+const standardBusy = computed(() => standardDialog.importBusy || standardState.saving || standardState.deletingId !== null || togglingStandards.value.size > 0)
 const isEditingStandard = computed(() => standardDialog.mode === 'edit')
 const activeStandardDraft = computed(() => isEditingStandard.value ? standardState.editingDraft : standardState.draft)
 const standardEditorFields = computed(() => {
@@ -1258,6 +1266,21 @@ const refreshChecklistMetaAfterStandardChange = async (state, checklistId, field
   await fetchChecklists({ reloadStandards: false })
   const latest = checklists.value.find((item) => String(item.id) === String(checklistId))
   if (latest) selectedChecklist.value = latest
+}
+
+const finishStandardImport = async ({ count, first_id, last_id }) => {
+  const version = selectedVersion.value
+  const lastPage = Math.ceil((Number(version.standard_count || 0) + count) / standardState.pageSize)
+  standardState.keyword = ''
+  standardListScroll = 0
+  try {
+    await refreshChecklistMetaAfterStandardChange(standardState, selectedChecklist.value.id, selectedFields.value, lastPage)
+  } finally {
+    standardDialog.importBusy = false
+    await returnToStandardList()
+    const ids = count === 1 ? first_id : `${first_id} 至 ${last_id}`
+    standardDialog.notice = `已向 v${version.version_number} 导入 ${count} 条规范，外部规范 ID：${ids}。版本启用状态未变。`
+  }
 }
 
 const startEditStandard = (item) => {
@@ -2200,6 +2223,8 @@ onMounted(fetchChecklists)
 }
 .standard-dialog-toolbar .standard-search { min-width: 0; }
 .standard-dialog-toolbar .btn-sm { min-height: 38px; }
+.standard-dialog-toolbar .standard-import { color: #11685f; border: 1px solid #99c9bf; background: #f0faf7; }
+.standard-dialog-toolbar .standard-import:hover:not(:disabled) { background: #dff4ed; border-color: #5eaa99; }
 .standard-dialog .btn { white-space: nowrap; }
 .standard-dialog :is(button, input, select, textarea):focus-visible { outline: 2px solid #0e7490; outline-offset: 2px; }
 .standard-add { gap: 6px; }
@@ -2372,6 +2397,9 @@ onMounted(fetchChecklists)
 }
 
 @media (max-width: 520px) {
+  .standard-dialog-toolbar .standard-toolbar-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .standard-dialog-toolbar select { grid-column: 1 / -1; width: 100%; }
+  .standard-dialog-toolbar .btn-sm { padding-inline: 6px; }
   .checklist-pane-actions { gap: 6px; }
   .btn.checklist-action { flex-direction: column; justify-content: flex-start; gap: 4px; padding: 7px 4px; font-size: 12px; }
   .checklist-action span { text-wrap: balance; }

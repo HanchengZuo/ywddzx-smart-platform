@@ -108,7 +108,7 @@ test('version maintenance opens above the page chrome and restores focus after d
   assert.deepEqual(calls, ['open', 'close', 'focus'])
 })
 
-for (const path of ['components/ChecklistVersionSelect.vue', 'components/ChecklistStandardList.vue', 'views/management/ChecklistDataManagementView.vue',
+for (const path of ['components/ChecklistVersionSelect.vue', 'components/ChecklistStandardList.vue', 'components/ChecklistStandardImport.vue', 'views/management/ChecklistDataManagementView.vue',
   'views/inspection/ChecklistOriginalsView.vue', 'views/inspection/RecordsView.vue', 'views/inspection/MyIssuesView.vue']) {
   test(`${path} compiles against actual component bindings`, () => {
     const { descriptor, errors } = parse(readFileSync(new URL('../src/' + path, import.meta.url), 'utf8'), { filename: path })
