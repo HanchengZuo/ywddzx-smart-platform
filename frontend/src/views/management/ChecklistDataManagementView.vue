@@ -65,30 +65,46 @@
 
         <section ref="standardsPanelRef" class="card-surface standards-card">
           <div v-if="selectedChecklist" class="standards-panel">
-            <div class="pane-head">
-              <div>
+            <div class="pane-head checklist-pane-head">
+              <div class="checklist-pane-title">
                 <div class="section-kicker">外部规范数据清单</div>
                 <h3>{{ selectedChecklist.table_name }}</h3>
                 <p>{{ selectedChecklist.description || '当前检查表暂无说明。' }}</p>
               </div>
-              <button class="btn btn-primary" type="button" @click="openStandardDialog">维护规范数据</button>
+              <div class="checklist-pane-actions" role="group" aria-label="检查表维护操作">
+                <button class="btn checklist-action" type="button" aria-haspopup="dialog"
+                  :disabled="loading || saving" @click="newVersion.visible = true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 5h14v14H5zM12 8v8m-4-4h8" />
+                  </svg>
+                  <span>新增版本</span>
+                </button>
+                <button ref="editVersionTriggerRef" class="btn checklist-action" type="button"
+                  aria-haspopup="dialog" :disabled="!selectedVersion || loading || saving" @click="openEditDialog(selectedChecklist)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M14 5H5v14h14v-9M10 14l4-.8L21 6l-3-3-7 7.2-1 3.8Z" />
+                  </svg>
+                  <span>维护版本与字段</span>
+                </button>
+                <button class="btn checklist-action" type="button" aria-haspopup="dialog"
+                  :disabled="loading" @click="openStandardDialog">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 5h14v14H5zM8 9h8m-8 3h8m-8 3h8" />
+                  </svg>
+                  <span>维护规范数据</span>
+                </button>
+              </div>
             </div>
 
             <div class="version-workspace">
               <div><label for="edition-picker">检查表版本</label><select id="edition-picker" v-model="selectedVersionId" @change="changeVersion">
                 <option v-for="v in selectedChecklist.versions" :key="v.id" :value="v.id">v{{ v.version_number }} · {{ v.version_name }}（{{ v.is_active ? '当前启用' : '未启用' }}）</option>
               </select></div>
-              <div class="version-actions">
-                <button ref="editVersionTriggerRef" class="btn btn-version-maintenance" type="button"
-                  aria-haspopup="dialog" :disabled="!selectedVersion || loading || saving" @click="openEditDialog(selectedChecklist)">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M14 5H5v14h14v-9M10 14l4-.8L21 6l-3-3-7 7.2-1 3.8Z" />
-                  </svg>
-                  维护版本与字段
-                </button>
-                <button class="btn btn-secondary" type="button" @click="newVersion.visible = true">新增版本</button>
-                <button v-if="selectedVersion && !selectedVersion.is_active" class="btn btn-primary" type="button"
+              <div v-if="selectedVersion && !selectedVersion.is_active" class="version-actions">
+                <button class="btn btn-primary" type="button"
                   :disabled="saving" @click="activateVersion">启用此版本</button>
               </div>
               <p>{{ selectedVersion?.is_active ? '当前可用于登记；其他版本仅供历史查看。' : '此版本未启用，规范不会出现在巡检登记或 AI 引用中。' }} 字段结构大改请新增版本，不会覆盖旧版。</p>
@@ -1454,6 +1470,16 @@ onMounted(fetchChecklists)
   margin-bottom: 16px;
 }
 
+.checklist-pane-head { flex-wrap: wrap; }
+.checklist-pane-title { flex: 1 1 230px; min-width: 0; overflow-wrap: anywhere; }
+.checklist-pane-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: min(420px, 100%);
+  margin-inline-start: auto;
+}
+
 .checklist-list {
   display: flex;
   flex-direction: column;
@@ -1950,6 +1976,21 @@ onMounted(fetchChecklists)
   color: #fff;
 }
 
+.btn.checklist-action {
+  gap: 6px;
+  height: auto;
+  padding-inline: 8px;
+  border-color: #c5dee7;
+  background: #ecf6f8;
+  color: #175269;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.checklist-action svg { flex: none; width: 16px; height: 16px; }
+.checklist-action span { min-width: 0; }
+.btn.checklist-action:hover:not(:disabled) { border-color: #8cbfcf; background: #dcf0f4; }
+.checklist-action:focus-visible { outline: 2px solid #0e7490; outline-offset: 2px; }
+
 .btn-version-maintenance {
   gap: 8px;
   border-color: #93551e;
@@ -2293,6 +2334,9 @@ onMounted(fetchChecklists)
     grid-template-columns: 1fr;
   }
 
+  .checklist-pane-title { flex-basis: auto; }
+  .checklist-pane-actions { width: 100%; }
+
   .field-row {
     grid-template-columns: 1fr;
   }
@@ -2325,5 +2369,11 @@ onMounted(fetchChecklists)
   .standard-dialog-toolbar .standard-toolbar-controls { justify-content: space-between; }
   .standard-dialog-footer { flex-wrap: wrap; }
   .standard-dialog-footer nav { margin-inline-start: auto; }
+}
+
+@media (max-width: 520px) {
+  .checklist-pane-actions { gap: 6px; }
+  .btn.checklist-action { flex-direction: column; justify-content: flex-start; gap: 4px; padding: 7px 4px; font-size: 12px; }
+  .checklist-action span { text-wrap: balance; }
 }
 </style>

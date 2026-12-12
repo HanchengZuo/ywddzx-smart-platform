@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.7.6', date: '2026-12-12', title: '检查表维护入口统一',
+    summary: '新增版本、维护版本与字段、维护规范数据集中在规范清单顶部，统一按钮尺寸和样式。' },
   { version: 'v14.7.5', date: '2026-12-12', title: '检查表版本维护面板优化',
     summary: '新增琥珀色「维护版本与字段」入口；弹窗不再被顶栏遮挡，版本信息与字段设置清晰分区。' },
   { version: 'v14.7.4', date: '2026-12-12', title: '外部规范按配置展示摘要',
