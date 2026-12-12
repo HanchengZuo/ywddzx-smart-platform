@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { matchesMyIssue } from '../src/utils/myIssueFilters.js'
 import { groupOriginalVersions, selectedOriginalVersions } from '../src/utils/checklistOriginalVersions.js'
@@ -70,6 +71,41 @@ test('unexpectedly long summary values get room without dropping configured fiel
   assert.deepEqual(row.summary, [{ key: 'custom', label: '自定义项目', value: custom, wide: true }])
   assert.equal(isLongStandardField(fields[0], '普通内容'), false)
   assert.deepEqual(presentChecklistStandard(item, [{ ...fields[0], is_register_visible: false }]).summary, [])
+})
+
+test('version maintenance opens above the page chrome and restores focus after dismissal', async () => {
+  const source = readFileSync(new URL('../src/views/management/ChecklistDataManagementView.vue', import.meta.url), 'utf8')
+  assert.match(source, /<Teleport to="body">\s*<dialog v-if="editDialog\.visible" ref="editDialogRef"/)
+  const start = source.indexOf('const openEditDialog = ')
+  const handlers = source.slice(start, source.indexOf('const resetStandardNotice = ', start))
+  const editDialog = {}
+  const version = { id: 7, version_number: 2, version_name: '现行版', revision: 4, standard_count: 12,
+    is_active: true, fields: [{ field_key: 'topic', field_label: '检查主题' }] }
+  const calls = []
+  let finishRender
+  const { openEditDialog, cancelEditDialog } = vm.runInNewContext(`${handlers}\n({ openEditDialog, cancelEditDialog })`, {
+    selectedVersion: { value: version }, editDialog, createField: field => ({ ...field }),
+    normalizeChecklistMode: mode => mode, setMessage: () => {},
+    nextTick: () => new Promise(resolve => { finishRender = resolve }),
+    editDialogRef: { value: { showModal: () => calls.push('open'), close: () => calls.push('close') } },
+    editVersionTriggerRef: { value: { focus: () => calls.push('focus') } },
+  })
+  const opening = openEditDialog({ id: 13, table_name: '检查表', table_code: 'qa', checklist_mode: 'offline' })
+  assert.deepEqual(calls, [])
+  assert.equal(editDialog.version_id, 7)
+  assert.equal(editDialog.revision, 4)
+  assert.equal(editDialog.structure_locked, true)
+  assert.notEqual(editDialog.fields[0], version.fields[0])
+  finishRender()
+  await opening
+  await openEditDialog({ id: 13 })
+  editDialog.saving = true
+  cancelEditDialog()
+  assert.deepEqual(calls, ['open'])
+  editDialog.saving = false
+  cancelEditDialog()
+  assert.equal(editDialog.visible, false)
+  assert.deepEqual(calls, ['open', 'close', 'focus'])
 })
 
 for (const path of ['components/ChecklistVersionSelect.vue', 'components/ChecklistStandardList.vue', 'views/management/ChecklistDataManagementView.vue',

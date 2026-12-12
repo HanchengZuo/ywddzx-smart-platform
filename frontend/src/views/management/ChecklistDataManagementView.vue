@@ -78,7 +78,19 @@
               <div><label for="edition-picker">检查表版本</label><select id="edition-picker" v-model="selectedVersionId" @change="changeVersion">
                 <option v-for="v in selectedChecklist.versions" :key="v.id" :value="v.id">v{{ v.version_number }} · {{ v.version_name }}（{{ v.is_active ? '当前启用' : '未启用' }}）</option>
               </select></div>
-              <div class="version-actions"><button class="btn btn-secondary" @click="newVersion.visible = true">新增版本</button><button class="btn btn-secondary" @click="openEditDialog(selectedChecklist)">版本与字段</button><button v-if="selectedVersion && !selectedVersion.is_active" class="btn btn-primary" :disabled="saving" @click="activateVersion">启用此版本</button></div>
+              <div class="version-actions">
+                <button ref="editVersionTriggerRef" class="btn btn-version-maintenance" type="button"
+                  aria-haspopup="dialog" :disabled="!selectedVersion || loading || saving" @click="openEditDialog(selectedChecklist)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M14 5H5v14h14v-9M10 14l4-.8L21 6l-3-3-7 7.2-1 3.8Z" />
+                  </svg>
+                  维护版本与字段
+                </button>
+                <button class="btn btn-secondary" type="button" @click="newVersion.visible = true">新增版本</button>
+                <button v-if="selectedVersion && !selectedVersion.is_active" class="btn btn-primary" type="button"
+                  :disabled="saving" @click="activateVersion">启用此版本</button>
+              </div>
               <p>{{ selectedVersion?.is_active ? '当前可用于登记；其他版本仅供历史查看。' : '此版本未启用，规范不会出现在巡检登记或 AI 引用中。' }} 字段结构大改请新增版本，不会覆盖旧版。</p>
               <small v-if="selectedVersion">最近维护：{{ selectedVersion.updated_by_name }} · {{ formatVersionDate(selectedVersion.updated_at) }}</small>
             </div>
@@ -291,128 +303,104 @@
       </section>
     </div>
 
-    <div v-if="editDialog.visible" class="dialog-backdrop">
-      <section class="edit-dialog card-surface">
-        <div class="dialog-head">
-          <div>
-            <div class="section-kicker">编辑检查表</div>
-            <h3>{{ editDialog.table_name || '未命名检查表' }}</h3>
-            <p>这里只维护外部检查表基础信息和字段结构；外部规范数据请在右侧清单进入维护。</p>
-          </div>
-          <button class="dialog-close" type="button" @click="closeEditDialog">×</button>
-        </div>
-
-        <div class="dialog-body">
-          <div class="edit-section">
-            <div class="edit-section-head">
-              <strong>基础信息</strong>
-              <span :class="['status-pill', editDialog.is_active ? 'success' : 'neutral']">
-                {{ editDialog.is_active ? '启用' : '停用' }}
-              </span>
-            </div>
-
-            <div class="form-grid">
-              <label class="form-field">
-                <span>版本名称</span>
-                <input v-model.trim="editDialog.table_name" type="text" placeholder="请输入版本名称" maxlength="80" />
-              </label>
-
-              <label class="form-field">
-                <span>检查表编码</span>
-                <div class="auto-code-field">
-                  <input v-model.trim="editDialog.table_code" type="text" disabled />
-                  <strong>不可修改</strong>
-                </div>
-              </label>
-
-              <label class="form-field">
-                <span>检查表模式</span>
-                <select v-model="editDialog.checklist_mode" disabled>
-                  <option v-for="option in checklistModeOptions" :key="option.value" :value="option.value">
-                    {{ option.label }}
-                  </option>
-                </select>
-              </label>
-
-              <label class="form-field span-2">
-                <span>检查表说明</span>
-                <textarea v-model.trim="editDialog.description" rows="3" placeholder="说明这张检查表的使用场景"></textarea>
-              </label>
-
-              <p>启用操作请在版本面板进行。已有规范或业务记录的版本不能改变字段名称或顺序；请先配置新版本字段，再维护规范。</p>
-            </div>
-          </div>
-
-          <div class="edit-section">
-            <div class="edit-section-head">
-              <strong>字段结构</strong>
-              <button class="btn btn-secondary btn-sm" type="button" @click="addEditField">末尾添加字段</button>
-            </div>
-
-            <div class="field-table">
-              <div class="field-row field-row-head">
-                <span>顺序</span>
-                <span>字段名称</span>
-                <span>字段属性</span>
-                <span>操作</span>
-              </div>
-              <div v-for="(field, index) in editDialog.fields" :key="field.local_id" class="field-row">
-                <div class="field-order-control">
-                  <strong>#{{ index + 1 }}</strong>
-                  <div>
-                    <button class="mini-icon-btn" type="button" :disabled="index === 0" @click="moveEditFieldUp(index)">
-                      上移
-                    </button>
-                    <button class="mini-icon-btn" type="button" :disabled="index === editDialog.fields.length - 1"
-                      @click="moveEditFieldDown(index)">
-                      下移
-                    </button>
-                  </div>
-                </div>
-                <label>
-                  <input v-model.trim="field.field_label" type="text" placeholder="检查内容" />
-                </label>
-                <div class="field-flag-group">
-                  <label class="mini-check">
-                    <input v-model="field.is_filterable" type="checkbox" />
-                    <span>可筛选</span>
-                  </label>
-                  <label class="mini-check">
-                    <input v-model="field.is_register_visible" type="checkbox" />
-                    <span>可显示</span>
-                  </label>
-                  <label class="mini-check">
-                    <input v-model="field.is_scorable" type="checkbox" />
-                    <span>可评分</span>
-                  </label>
-                </div>
-                <div class="field-action-group">
-                  <button class="mini-icon-btn" type="button" @click="insertEditFieldBefore(index)">前插</button>
-                  <button class="mini-icon-btn" type="button" @click="insertEditFieldAfter(index)">后插</button>
-                  <button class="btn btn-danger btn-sm" type="button" :disabled="editDialog.fields.length <= 1"
-                    @click="removeEditField(index)">
-                    删除
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="schema-note">
-              可显示用于巡检登记规范搜索下拉和外部规范清单摘要，长文本在清单中仍需展开；可评分决定这张检查表是否进入站点评分。
-            </div>
-          </div>
-        </div>
-
-        <div class="dialog-actions">
-          <button class="btn btn-secondary" type="button" @click="closeEditDialog">关闭</button>
-          <button class="btn btn-primary" type="button" :disabled="editDialog.saving" @click="saveEditDialog">
-            {{ editDialog.saving ? '保存中...' : '保存编辑' }}
-          </button>
-        </div>
-      </section>
-    </div>
-
     <Teleport to="body">
+      <dialog v-if="editDialog.visible" ref="editDialogRef" class="version-editor card-surface"
+        aria-labelledby="version-editor-title" @cancel.prevent="cancelEditDialog">
+        <header class="version-editor-head">
+          <span class="version-mark">v{{ editDialog.version_number }}</span>
+          <div class="version-editor-heading">
+            <h3 id="version-editor-title" tabindex="-1" autofocus>维护版本与字段</h3>
+            <p>{{ editDialog.checklist_name }}</p>
+          </div>
+          <span :class="['status-pill', editDialog.is_active ? 'success' : 'neutral']">
+            {{ editDialog.is_active ? '当前启用' : '未启用' }}
+          </span>
+          <button class="dialog-close version-close" type="button" aria-label="关闭版本维护"
+            :disabled="editDialog.saving" @click="cancelEditDialog">×</button>
+        </header>
+
+        <form class="version-form" @submit.prevent="saveEditDialog">
+          <div class="version-editor-scroll">
+            <section class="version-editor-section" aria-labelledby="edition-details-heading">
+              <div class="version-section-heading">
+                <span class="version-section-number" aria-hidden="true">01</span>
+                <h4 id="edition-details-heading">版本信息</h4>
+              </div>
+              <div class="version-info-grid">
+                <label class="form-field">
+                  <span>版本名称</span>
+                  <input v-model.trim="editDialog.version_name" type="text" maxlength="80" placeholder="输入版本名称"
+                    :disabled="editDialog.saving" />
+                </label>
+                <label class="form-field">
+                  <span>版本说明 <small>选填</small></span>
+                  <textarea v-model.trim="editDialog.description" rows="2" maxlength="1000" placeholder="记录修订内容或适用范围"
+                    :disabled="editDialog.saving"></textarea>
+                </label>
+              </div>
+              <dl class="version-identity">
+                <div><dt>检查表编码</dt><dd><code>{{ editDialog.table_code }}</code></dd></div>
+                <div><dt>检查表模式</dt><dd>{{ checklistModeLabel(editDialog.checklist_mode) }}</dd></div>
+              </dl>
+            </section>
+
+            <section class="version-editor-section" aria-labelledby="edition-fields-heading">
+              <div class="version-section-heading">
+                <span class="version-section-number" aria-hidden="true">02</span>
+                <h4 id="edition-fields-heading">字段设置</h4>
+                <span class="version-field-count">{{ editDialog.fields.length }} 个字段</span>
+                <button v-if="!editDialog.structure_locked" class="btn btn-secondary btn-sm version-add-field" type="button"
+                  :disabled="editDialog.saving" @click="addEditField">添加字段</button>
+              </div>
+              <p class="version-field-note" :class="{ locked: editDialog.structure_locked }">
+                {{ editDialog.structure_locked
+                  ? '此版本已有规范，字段名称、顺序和数量已锁定，仍可调整字段属性。修改结构请新增版本。'
+                  : '有规范或业务记录的版本不得修改字段结构，以保留历史记录。' }}
+              </p>
+              <ol class="version-field-list">
+                <li v-for="(field, index) in editDialog.fields" :key="field.local_id" class="version-field-row">
+                  <div class="version-field-name">
+                    <span class="version-field-index">{{ String(index + 1).padStart(2, '0') }}</span>
+                    <strong v-if="editDialog.structure_locked">{{ field.field_label }}</strong>
+                    <input v-else v-model.trim="field.field_label" type="text" placeholder="输入字段名称"
+                      :aria-label="`字段 ${index + 1} 名称`" :disabled="editDialog.saving" />
+                  </div>
+                  <div class="version-field-flags" role="group" :aria-label="`${field.field_label || `字段 ${index + 1}`}属性`">
+                    <label v-for="flag in versionFieldFlags" :key="flag.key" class="mini-check">
+                      <input v-model="field[flag.key]" type="checkbox" :disabled="editDialog.saving" />
+                      <span>{{ flag.label }}</span>
+                    </label>
+                  </div>
+                  <div v-if="!editDialog.structure_locked" class="version-field-actions">
+                    <button class="mini-icon-btn" type="button" :disabled="editDialog.saving || index === 0"
+                      @click="moveEditFieldUp(index)">上移</button>
+                    <button class="mini-icon-btn" type="button" :disabled="editDialog.saving || index === editDialog.fields.length - 1"
+                      @click="moveEditFieldDown(index)">下移</button>
+                    <button class="mini-icon-btn" type="button" :disabled="editDialog.saving" @click="insertEditFieldBefore(index)">前插</button>
+                    <button class="mini-icon-btn" type="button" :disabled="editDialog.saving" @click="insertEditFieldAfter(index)">后插</button>
+                    <button class="btn btn-danger btn-sm" type="button" :disabled="editDialog.saving || editDialog.fields.length <= 1"
+                      @click="removeEditField(index)">删除</button>
+                  </div>
+                </li>
+              </ol>
+              <p class="version-flag-guide">可筛选：规范库筛选。可显示：巡检登记下拉和规范清单摘要（长文本需展开）。可评分：站点评分统计。</p>
+            </section>
+          </div>
+          <footer class="version-editor-footer">
+            <p v-if="editDialog.error" class="version-edit-error" role="alert">{{ editDialog.error }}</p>
+            <div class="version-footer-row">
+              <span>仅保存本版本的设置，不会切换启用版本。</span>
+              <div>
+                <button class="btn btn-secondary" type="button" :disabled="editDialog.saving" @click="cancelEditDialog">取消</button>
+                <button class="btn btn-version-maintenance" type="submit" :disabled="editDialog.saving">
+                  {{ editDialog.saving ? '保存中...' : '保存设置' }}
+                </button>
+              </div>
+            </div>
+          </footer>
+        </form>
+      </dialog>
+
       <dialog v-if="standardDialog.visible && selectedChecklist" ref="standardDialogRef" class="standard-dialog card-surface"
         aria-labelledby="standard-dialog-title" @cancel.prevent="handleStandardCancel">
         <header class="standard-dialog-head">
@@ -696,16 +684,27 @@ const standardDialog = reactive({ visible: false, mode: 'list', error: '', notic
 const editDialog = reactive({
   visible: false,
   id: null,
+  version_id: null,
+  version_number: null,
+  revision: null,
+  checklist_name: '',
   table_code: '',
-  table_name: '',
+  version_name: '',
   checklist_mode: 'online',
   description: '',
-  is_active: true,
+  is_active: false,
   fields: [],
-  standard_count: 0,
-  physical_table_name: '',
+  structure_locked: false,
+  error: '',
   saving: false
 })
+const editDialogRef = ref(null)
+const editVersionTriggerRef = ref(null)
+const versionFieldFlags = [
+  { key: 'is_filterable', label: '可筛选' },
+  { key: 'is_register_visible', label: '可显示' },
+  { key: 'is_scorable', label: '可评分' }
+]
 
 const standardState = reactive(createStandardState())
 const standardDialogRef = ref(null)
@@ -789,6 +788,15 @@ const buildStandardPayload = (draft, fields) => {
   }
 }
 
+const checklistFieldsPayload = (fields) => fields.map((field) => ({
+  field_key: normalizeKey(field.field_key),
+  field_label: field.field_label,
+  is_filterable: Boolean(field.is_filterable),
+  is_register_visible: Boolean(field.is_register_visible),
+  is_long_text: Boolean(field.is_long_text),
+  is_scorable: Boolean(field.is_scorable)
+}))
+
 const buildChecklistPayload = (source) => ({
   user_id: currentUserId,
   table_code: normalizeKey(source.table_code),
@@ -796,14 +804,7 @@ const buildChecklistPayload = (source) => ({
   checklist_mode: normalizeChecklistMode(source.checklist_mode),
   description: source.description,
   is_active: source.is_active,
-  fields: source.fields.map((field) => ({
-    field_key: normalizeKey(field.field_key),
-    field_label: field.field_label,
-    is_filterable: Boolean(field.is_filterable),
-    is_register_visible: Boolean(field.is_register_visible),
-    is_long_text: Boolean(field.is_long_text),
-    is_scorable: Boolean(field.is_scorable)
-  }))
+  fields: checklistFieldsPayload(source.fields)
 })
 
 const validateFieldRows = (fields, tableCode) => {
@@ -918,31 +919,41 @@ const closeCreateDialog = () => {
   createDialog.visible = false
 }
 
-const hydrateEditDialog = (item) => {
-  const localFields = selectedVersion.value?.fields || item.local_fields || item.fields || []
+const openEditDialog = async (item) => {
+  const version = selectedVersion.value
+  if (!item || !version || editDialog.visible) return
+  const fields = version.fields || []
   Object.assign(editDialog, {
     visible: true,
     id: item.id,
+    version_id: version.id,
+    version_number: version.version_number,
+    revision: version.revision,
+    checklist_name: item.table_name || '未命名检查表',
     table_code: item.table_code || '',
-    table_name: selectedVersion.value?.version_name || '',
+    version_name: version.version_name || '',
     checklist_mode: normalizeChecklistMode(item.checklist_mode),
-    description: selectedVersion.value?.description || '',
-    is_active: Boolean(selectedVersion.value?.is_active),
-    fields: localFields.map((field, index) => createField(field, index + 1, item.table_code)),
-    standard_count: Number(item.standard_count || 0),
-    physical_table_name: item.physical_table_name || '',
+    description: version.description || '',
+    is_active: Boolean(version.is_active),
+    fields: fields.length ? fields.map((field, index) => createField(field, index + 1, item.table_code)) : defaultFields(item.table_code),
+    structure_locked: Number(version.standard_count) > 0,
+    error: '',
     saving: false
   })
-  if (!editDialog.fields.length) editDialog.fields = defaultFields(item.table_code)
-}
-
-const openEditDialog = (item) => {
-  hydrateEditDialog(item)
   setMessage('')
+  await nextTick()
+  editDialogRef.value?.showModal()
 }
 
 const closeEditDialog = () => {
+  if (!editDialog.visible) return
+  editDialogRef.value?.close()
   editDialog.visible = false
+  editVersionTriggerRef.value?.focus({ preventScroll: true })
+}
+
+const cancelEditDialog = () => {
+  if (!editDialog.saving) closeEditDialog()
 }
 
 const resetStandardNotice = () => {
@@ -1105,30 +1116,23 @@ const saveChecklist = async () => {
 }
 
 const saveEditDialog = async () => {
-  if (!editDialog.id) return
-  const fieldError = validateFieldRows(editDialog.fields, editDialog.table_code)
-  if (fieldError) {
-    setMessage(fieldError, 'error')
-    return
-  }
+  if (!editDialog.id || !editDialog.version_id || editDialog.saving) return
+  editDialog.error = editDialog.version_name ? validateFieldRows(editDialog.fields, editDialog.table_code) : '请填写版本名称。'
+  if (editDialog.error) return
 
   try {
     editDialog.saving = true
-    const response = await axios.put(`/api/management/checklists/${editDialog.id}/versions/${selectedVersionId.value}`, {
-      ...buildChecklistPayload(editDialog), version_name: editDialog.table_name, revision: selectedVersion.value.revision })
-    const editedId = editDialog.id
+    const response = await axios.put(`/api/management/checklists/${editDialog.id}/versions/${editDialog.version_id}`, {
+      version_name: editDialog.version_name,
+      revision: editDialog.revision,
+      description: editDialog.description,
+      fields: checklistFieldsPayload(editDialog.fields)
+    })
+    await fetchChecklists()
     closeEditDialog()
-    await fetchChecklists({ reloadStandards: false })
-    const latest = checklists.value.find((item) => String(item.id) === String(editedId))
-    if (latest) {
-      if (selectedChecklist.value && String(selectedChecklist.value.id) === String(latest.id)) {
-        selectedChecklist.value = latest
-        await fetchStandards(standardState, latest.id, selectedFields.value, 1)
-      }
-    }
-    setMessage(response.data?.message || '检查表编辑已保存。', 'success')
+    setMessage(response.data?.message || '版本设置已保存。', 'success')
   } catch (error) {
-    setMessage(error?.response?.data?.error || '检查表编辑保存失败。', 'error')
+    editDialog.error = error?.response?.data?.error || '版本设置保存失败，请重试。'
   } finally {
     editDialog.saving = false
   }
@@ -1221,7 +1225,7 @@ const importBackup = async (event) => {
     formData.append('file', file)
     const response = await axios.post('/api/management/checklists/import', formData)
     createDialog.visible = false
-    editDialog.visible = false
+    closeEditDialog()
     closeStandardDialog()
     selectedChecklist.value = null
     setMessage(response.data?.message || '巡检表备份已导入。', 'success')
@@ -1946,6 +1950,16 @@ onMounted(fetchChecklists)
   color: #fff;
 }
 
+.btn-version-maintenance {
+  gap: 8px;
+  border-color: #93551e;
+  background: #93551e;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.btn-version-maintenance:hover:not(:disabled) { border-color: #773f12; background: #773f12; }
+
 .btn-danger {
   border-color: #fecaca;
   background: #fef2f2;
@@ -1984,6 +1998,117 @@ onMounted(fetchChecklists)
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.version-editor {
+  --edition-gutter: 14px;
+  --edition-padding: clamp(12px, 2.2vw, 24px);
+  --edition-border: #dde5ed;
+  --edition-ink: #183449;
+  --edition-muted: #52677a;
+  width: min(980px, calc(100% - 2 * var(--edition-gutter)));
+  max-width: none;
+  max-height: calc(100dvh - 2 * var(--edition-gutter));
+  box-sizing: border-box;
+  padding: 0;
+  overflow: hidden;
+  background: #f5f8fa;
+  color: var(--edition-ink);
+}
+
+.version-editor[open] { display: flex; flex-direction: column; }
+.version-editor::backdrop { background: #13263c70; backdrop-filter: blur(4px); }
+.version-editor :is(button, input, textarea):focus-visible { outline: 2px solid #93551e; outline-offset: 2px; }
+.version-editor-head {
+  display: grid; flex: none; align-items: center; gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  padding: 16px var(--edition-padding);
+  border-bottom: 1px solid var(--edition-border);
+  background: linear-gradient(108deg, #fff2df, #fff 64%);
+}
+.version-mark {
+  display: grid; place-items: center; min-width: 46px; min-height: 46px; padding: 2px 6px;
+  border: 1px solid #ecd5b4; border-radius: 13px; background: #fff8ed; color: #814615;
+  font-size: 16px; font-weight: 900; font-variant-numeric: tabular-nums;
+}
+.version-editor-heading h3 { margin: 0; font-size: clamp(18px, 2vw, 23px); line-height: 1.3; }
+.version-editor-heading p { margin: 4px 0 0; color: var(--edition-muted); font-size: 13px; overflow-wrap: anywhere; }
+.version-editor-head .status-pill { white-space: nowrap; }
+.version-editor .version-close { border: 1px solid var(--edition-border); background: #fff; }
+.version-close:hover:not(:disabled) { background: #f1f5f8; }
+.version-close:disabled { opacity: 0.6; cursor: wait; }
+.version-form { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.version-editor-scroll {
+  display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0;
+  padding: 14px var(--edition-padding); overflow: auto; overscroll-behavior: contain;
+}
+.version-editor-section {
+  flex: none; min-width: 0; padding: 14px; border: 1px solid var(--edition-border); border-radius: 14px; background: #fff;
+}
+.version-section-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.version-section-heading h4 { margin: 0; font-size: 16px; }
+.version-section-number {
+  padding: 3px 7px; border-radius: 6px; background: #fff0db; color: #854919;
+  font-size: 11px; font-weight: 900; font-variant-numeric: tabular-nums;
+}
+.version-field-count { color: var(--edition-muted); font-size: 12px; }
+.version-add-field { margin-inline-start: auto; white-space: nowrap; }
+.version-info-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 12px; }
+.version-info-grid > label { min-width: 0; }
+.version-info-grid textarea { min-height: 60px; resize: vertical; }
+.version-identity {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 12px 0 0; padding: 9px 10px;
+  border-radius: 8px; background: #f4f7fa; color: var(--edition-muted); font-size: 12px;
+}
+.version-identity > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; min-width: 0; }
+.version-identity dt { font-weight: 750; }
+.version-identity dd { min-width: 0; margin: 0; color: var(--edition-ink); overflow-wrap: anywhere; }
+.version-field-note, .version-flag-guide { margin: 0 0 10px; color: var(--edition-muted); font-size: 12px; line-height: 1.6; }
+.version-field-note.locked { padding: 8px 10px; border-radius: 8px; background: #fff6e8; color: #774418; }
+.version-flag-guide { margin: 10px 0 0; }
+.version-field-list { padding: 0; margin: 0; list-style: none; border: 1px solid var(--edition-border); border-radius: 10px; overflow: hidden; }
+.version-field-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 8px 10px; }
+.version-field-row:has(.version-field-actions) { grid-template-columns: minmax(0, 1fr) auto auto; }
+.version-field-row + .version-field-row { border-top: 1px solid #e8eef3; }
+.version-field-row:nth-child(even) { background: #f7f9fb; }
+.version-field-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.version-field-name strong { font-size: 14px; overflow-wrap: anywhere; }
+.version-field-index {
+  flex: none; min-width: 25px; padding: 3px 4px; border-radius: 6px;
+  background: #edf2f6; color: #4a6376; font-size: 11px; font-weight: 900; text-align: center;
+}
+.version-field-name input {
+  width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid var(--edition-border);
+  border-radius: 8px; background: #fff; color: var(--edition-ink); font-size: 13px;
+}
+.version-field-flags, .version-field-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.version-field-flags .mini-check { padding-inline: 7px; font-size: 12px; white-space: nowrap; }
+.version-field-actions { justify-content: flex-end; }
+.version-field-actions .btn-sm { min-height: 30px; padding-inline: 9px; }
+.version-editor-footer { flex: none; padding: 10px var(--edition-padding); border-top: 1px solid var(--edition-border); background: #fff; }
+.version-footer-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.version-footer-row > span { color: var(--edition-muted); font-size: 12px; }
+.version-footer-row > div { display: flex; gap: 8px; margin-inline-start: auto; }
+.version-edit-error {
+  max-height: min(100px, 22dvh); overflow-y: auto; margin: 0 0 8px; padding: 8px 10px;
+  border: 1px solid #f1c9cf; border-radius: 8px; background: #fff3f3; color: #9f293e; font-size: 13px; overflow-wrap: anywhere;
+}
+
+@media (max-width: 820px) {
+  .version-field-row:has(.version-field-actions) { grid-template-columns: minmax(0, 1fr) auto; }
+  .version-field-actions { grid-column: 1 / -1; }
+}
+
+@media (max-width: 570px) {
+  .version-editor { --edition-gutter: 8px; }
+  .version-editor-head { grid-template-columns: auto minmax(0, 1fr) auto; gap: 5px 9px; padding-block: 10px; }
+  .version-mark { min-width: 36px; min-height: 38px; }
+  .version-editor-head .status-pill { grid-area: 2 / 2; justify-self: start; min-height: 0; }
+  .version-editor-head .version-close { grid-area: 1 / 3; }
+  .version-editor-section { padding: 10px; }
+  .version-info-grid, .version-field-row, .version-field-row:has(.version-field-actions) { grid-template-columns: minmax(0, 1fr); }
+  .version-field-row { gap: 6px; padding: 7px 8px; }
+  .version-field-flags .mini-check { padding-inline: 6px; }
 }
 
 .standard-dialog {
