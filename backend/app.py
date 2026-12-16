@@ -10,6 +10,8 @@ from standard_history import fetch_standard_history, recommend_from_history
 from equipment_report_library import exclusions as equipment_issue_exclusions, save_exclusions as save_equipment_issue_exclusions
 import equipment_report_analysis as equipment_analysis
 import issue_export_cache
+import sys
+import highlights as highlight_data
 import issue_export_download
 from external_standard_status import disabled_standard_ids, require_active_standards
 import checklist_versions as checklist_editions
@@ -12956,8 +12958,13 @@ def write_issue_export_xlsx(
         raise RuntimeError("服务器缺少 XlsxWriter 组件，暂时无法导出单元格照片。") from exc
 
     table_field_map = table_field_map or {}
-    selected_field_keys = selected_issue_export_field_keys(export_options)
-    if not selected_field_keys:
+    is_highlight = (export_options or {}).get('source') == 'highlights'
+    selected_field_keys = set() if is_highlight else selected_issue_export_field_keys(export_options)
+    if is_highlight:
+        extra_columns = [(label, key) for label, key in highlight_data.EXPORT_COLUMNS
+                         if export_options['include_fields'].get(key)]
+        workbook_title = '亮点列表导出'
+    if not selected_field_keys and not (is_highlight and extra_columns):
         raise ValueError("请至少选择一个导出字段。")
     selected_photo_keys = selected_issue_export_photo_keys(export_options)
     photo_mode = str((export_options or {}).get("photo_mode") or "compatible").strip().lower()
@@ -13092,7 +13099,7 @@ def write_issue_export_xlsx(
                                 column_index,
                                 image_path,
                                 cell_format,
-                                f"{header}（问题ID {row.get('id') or '-'}）",
+                                f"{header}（{row['display_id']}）" if is_highlight else f"{header}（问题ID {row.get('id') or '-'}）",
                                 photo_mode,
                             )
                             if result != 0:
@@ -13148,7 +13155,9 @@ def run_issue_export_task(task_id, issue_ids, user_id, export_options=None):
     conn = None
     cur = None
     try:
-        export_options = normalize_issue_export_options(export_options)
+        is_highlight = (export_options or {}).get('source') == 'highlights'
+        if not is_highlight:
+            export_options = normalize_issue_export_options(export_options)
         conn = get_db_connection()
         cur = conn.cursor()
         ensure_issue_export_schema(cur)
@@ -13165,18 +13174,22 @@ def run_issue_export_task(task_id, issue_ids, user_id, export_options=None):
         user = get_user_by_id(cur, user_id)
         if not user:
             raise ValueError("导出用户不存在。")
-        restrict_role_review_export(export_options, user)
-        rows = fetch_issue_export_rows(cur, user, issue_ids)
-        if len({row['id'] for row in rows}) != len(set(issue_ids)):
-            raise PermissionError("导出数据权限或问题记录已变化，请重新筛选后导出。")
-        table_field_map = build_issue_export_table_field_map(cur, rows)
+        if is_highlight:
+            rows = highlight_data.export_rows(sys.modules[__name__], cur, user, export_options, ids=issue_ids)
+            table_field_map = {}
+        else:
+            restrict_role_review_export(export_options, user)
+            rows = fetch_issue_export_rows(cur, user, issue_ids)
+            if len({row['id'] for row in rows}) != len(set(issue_ids)):
+                raise PermissionError("导出数据权限或问题记录已变化，请重新筛选后导出。")
+            table_field_map = build_issue_export_table_field_map(cur, rows)
         cache_key = issue_export_cache.fingerprint(rows, export_options, table_field_map, resolve_storage_abs_path)
         issue_export_cache.lock_artifact(cur, cache_key)
         artifact = issue_export_cache.find_artifact(cur, cache_key, resolve_storage_abs_path)
         reused = artifact is not None
 
         now = beijing_now()
-        filename = f"巡检问题列表_{now.strftime('%Y%m%d_%H%M%S')}_{task_id[:8]}.xlsx"
+        filename = f"{'亮点列表' if is_highlight else '巡检问题列表'}_{now.strftime('%Y%m%d_%H%M%S')}_{task_id[:8]}.xlsx"
         safe_filename = f"{cache_key}.xlsx"
         abs_path = os.path.join(ISSUE_EXPORTS_STORAGE_DIR, safe_filename)
         relative_path = f"issue_exports/{safe_filename}"
@@ -30715,7 +30728,9 @@ def create_issue_export_task():
         filter_query = data.get("filter_query") if isinstance(data.get("filter_query"), dict) else None
         issue_ids = [] if filter_query is not None else normalize_issue_export_ids(data.get("issue_ids"))
         filter_summary = normalize_issue_export_filter_summary(data.get("filter_summary"))
-        export_options = normalize_issue_export_options(data.get("export_options"))
+        is_highlight = data.get('source') == 'highlights'
+        normalize_options = highlight_data.export_options if is_highlight else normalize_issue_export_options
+        export_options = normalize_options(data.get("export_options"))
         conn = get_db_connection()
         cur = conn.cursor()
         ensure_issue_export_schema(cur)
@@ -30724,28 +30739,38 @@ def create_issue_export_task():
         user = get_user_by_id(cur, user_id)
         if not user:
             return jsonify({"success": False, "error": "用户不存在。"}), 404
-        if filter_query is not None:
-            issue_ids = fetch_issue_list_ids(cur, user, filter_query)
+        if is_highlight:
+            if filter_query is None:
+                raise ValueError('请指定亮点筛选范围。')
+            visible_issue_rows = highlight_data.export_rows(
+                sys.modules[__name__], cur, user, export_options, query=filter_query)
+            issue_ids = [row['id'] for row in visible_issue_rows]
             if not issue_ids:
-                raise ValueError("当前筛选结果为空，不能导出。")
-        restrict_role_review_export(export_options, user)
-        if not selected_issue_export_field_keys(export_options):
-            raise ValueError("请至少选择一个导出字段。")
-        visible_issue_rows = fetch_issue_export_rows(cur, user, issue_ids)
-        if len({row["id"] for row in visible_issue_rows}) != len(set(issue_ids)):
-            raise PermissionError("导出数据中包含当前账号无权查看的问题，请刷新列表后重新选择。")
-        if should_hide_inspector_contact_info(cur, user):
-            export_options['include_fields']['inspector'] = False
-            export_options['include_fields']['inspector_phone'] = False
-        if not selected_issue_export_field_keys(export_options):
-            raise ValueError("请至少选择一个当前账号可导出的字段。")
-        table_fields = build_issue_export_table_field_map(cur, visible_issue_rows)
+                raise ValueError('当前筛选结果为空，不能导出。')
+            table_fields = {}
+        else:
+            if filter_query is not None:
+                issue_ids = fetch_issue_list_ids(cur, user, filter_query)
+                if not issue_ids:
+                    raise ValueError("当前筛选结果为空，不能导出。")
+            restrict_role_review_export(export_options, user)
+            if not selected_issue_export_field_keys(export_options):
+                raise ValueError("请至少选择一个导出字段。")
+            visible_issue_rows = fetch_issue_export_rows(cur, user, issue_ids)
+            if len({row["id"] for row in visible_issue_rows}) != len(set(issue_ids)):
+                raise PermissionError("导出数据中包含当前账号无权查看的问题，请刷新列表后重新选择。")
+            if should_hide_inspector_contact_info(cur, user):
+                export_options['include_fields']['inspector'] = False
+                export_options['include_fields']['inspector_phone'] = False
+            if not selected_issue_export_field_keys(export_options):
+                raise ValueError("请至少选择一个当前账号可导出的字段。")
+            table_fields = build_issue_export_table_field_map(cur, visible_issue_rows)
         cache_key = issue_export_cache.fingerprint(visible_issue_rows, export_options, table_fields, resolve_storage_abs_path)
         artifact = issue_export_cache.find_artifact(cur, cache_key, resolve_storage_abs_path)
 
         task_id = uuid.uuid4().hex
         now = beijing_now()
-        download_filename = f"巡检问题列表_{now.strftime('%Y%m%d_%H%M%S')}_{task_id[:8]}.xlsx"
+        download_filename = f"{'亮点列表' if is_highlight else '巡检问题列表'}_{now.strftime('%Y%m%d_%H%M%S')}_{task_id[:8]}.xlsx"
         cur.execute(
             """
             INSERT INTO issue_export_tasks (
@@ -30863,7 +30888,11 @@ def require_issue_export_download_access(cur, task, user):
     if task['status'] != 'completed':
         raise ValueError('导出文件尚未生成完成。')
     ids = task.get('issue_ids')
-    if ids:
+    if (task.get('export_options') or {}).get('source') == 'highlights':
+        if not ids:
+            raise PermissionError('缺少亮点导出范围，请重新导出。')
+        highlight_data.export_rows(sys.modules[__name__], cur, user, task['export_options'], ids=ids, check_only=True)
+    elif ids:
         where, params = build_issue_list_visibility_scope(cur, user)
         where.append('i.id = ANY(%s)')
         params.append(ids)

@@ -27,8 +27,8 @@ test('native download uses the exact same-origin task route, no blob or bearer i
   for (const url of ['https://evil.test/api/issues/export-tasks/one/download', 'javascript:alert(1)', '/api/issues/export-tasks/two/download', '/api/issues/export-tasks/one/download?auth_token=secret']) {
     assert.throws(()=>beginIssueExportDownload('one',url,'file',document,'https://example.test'))
   }
-  const source=readFileSync(new URL('../src/views/inspection/IssuesView.vue',import.meta.url),'utf8')
-  const handler=source.slice(source.indexOf('const downloadIssueExport ='),source.indexOf('const showActionMessage ='))
+  const source=readFileSync(new URL('../src/components/InspectionExportDialog.vue',import.meta.url),'utf8')
+  const handler=source.slice(source.indexOf('const downloadIssueExport ='),source.indexOf('onBeforeUnmount(stopExportPolling)'))
   assert.ok(!handler.includes("responseType: 'blob'"))
   assert.ok(!handler.includes('createObjectURL'))
   assert.match(handler,/download-link/)

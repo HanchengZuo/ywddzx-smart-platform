@@ -6,7 +6,7 @@ import { parse, compileScript, compileTemplate, compileStyle } from '@vue/compil
 
 const read = (name) => readFileSync(new URL(`../src/views/inspection/${name}.vue`, import.meta.url), 'utf8')
 
-for (const name of ['IssuesView', 'StationMapView']) {
+for (const name of ['IssuesView', 'HighlightsView', '../../components/InspectionExportDialog', 'StationMapView']) {
   test(`${name} layout compiles with actual script bindings and scoped styles`, () => {
     const filename = `${name}.vue`
     const { descriptor, errors } = parse(read(name), { filename })
@@ -26,7 +26,7 @@ for (const name of ['IssuesView', 'StationMapView']) {
 }
 
 test('export modal opens after rendering, avoids duplicate showModal, and closes for native focus restoration', async () => {
-  const source = read('IssuesView')
+  const source = read('../../components/InspectionExportDialog')
   const start = source.indexOf('watch(() => exportDialog.value.visible,')
   const watcher = source.slice(start, source.indexOf('\nlet exportPollTimer', start))
   const dialog = {

@@ -98,6 +98,73 @@ def filters(core, cur, user, source):
     return ' AND '.join(where) or 'TRUE', params
 
 
+EXPORT_COLUMNS = [
+    ('亮点ID', 'display_id'), ('检查月度', 'month'), ('检查时间', 'time'), ('站点所属地', 'region'),
+    ('站点名称', 'station'), ('站点负责人', 'station_manager'), ('站点负责人手机号', 'station_manager_phone'),
+    ('检查人员', 'inspector'), ('检查人员手机号', 'inspector_phone'), ('检查表', 'inspection_table_name'),
+    ('亮点描述', 'description'), ('亮点照片', 'issue_photo'), ('亮点状态', 'status_label'),
+    ('审核人员', 'audited_by_name'), ('审核时间', 'audited_at'), ('审核说明', 'audit_note'),
+]
+
+
+def fetch_rows(cur, where, params, page=None, size=None):
+    limit = ''
+    if page is not None:
+        limit = ' LIMIT %s OFFSET %s'
+        params = [*params, size, (page-1)*size]
+    cur.execute(f'''SELECT i.*,i.xmin::text AS revision, 'HL' || i.id::text AS display_id,
+        to_char(i.created_at, 'YYYY-MM') AS month, to_char(i.created_at, 'YYYY-MM-DD HH24:MI') AS time,
+        s.region, s.station_name AS station, s.station_manager_name AS station_manager,
+        s.station_manager_phone, COALESCE(NULLIF(u.real_name,''),u.username) AS inspector, u.phone AS inspector_phone,
+        t.table_name AS inspection_table_name, auditor.real_name AS audited_by_name,
+        to_char(i.audited_at, 'YYYY-MM-DD HH24:MI:SS') AS audited_at
+        {JOINS} WHERE {where} ORDER BY i.id DESC{limit}''', params)
+    rows = [dict(row) for row in cur.fetchall()]
+    editions.attach_rows(cur, rows, 'inspection_highlights')
+    return rows
+
+
+def export_options(raw):
+    fields = raw.get('include_fields') if isinstance(raw, dict) else None
+    if not isinstance(fields, dict):
+        raise ValueError('请选择亮点导出字段。')
+    selected = {k: fields.get(k) is True for _, k in EXPORT_COLUMNS}
+    return {'source': 'highlights', 'include_fields': selected,
+            'include_photos': {'issue_photo': selected['issue_photo']},
+            'photo_mode': 'embedded' if raw.get('photo_mode') == 'embedded' else 'compatible'}
+
+
+def export_rows(core, cur, user, options, *, query=None, ids=None, check_only=False):
+    if not can_list(core, cur, user):
+        raise PermissionError('当前账号无权导出亮点。')
+    fields = options['include_fields']
+    if not any(fields.values()):
+        raise ValueError('请至少选择一个导出字段。')
+    if (fields.get('inspector') or fields.get('inspector_phone')) and core.should_hide_inspector_contact_info(cur, user):
+        raise PermissionError('当前账号不能导出检查人员信息，请刷新后重试。')
+    where, params = filters(core, cur, user, query or {})
+    if ids is not None:
+        where = f'({where}) AND i.id = ANY(%s)'
+        params = [*params, ids]
+    if check_only:
+        cur.execute(f'SELECT i.id {JOINS} WHERE {where}', params)
+        rows = cur.fetchall()
+    else:
+        rows = fetch_rows(cur, where, params)
+    if ids is not None and {r['id'] for r in rows} != set(ids):
+        raise PermissionError('亮点记录或可见范围已变化，请重新筛选后导出。')
+    if check_only:
+        return
+    for row in rows:
+        row['status_label'] = LABELS[row['audit_status']]
+        row['issue_photo'] = row['photo_path']
+        if not fields['inspector']:
+            row.pop('inspector', None)
+        if not fields['inspector_phone']:
+            row.pop('inspector_phone', None)
+    return rows
+
+
 def register_highlights(app, namespace):
     core = SimpleNamespace(**namespace)
 
@@ -134,15 +201,7 @@ def register_highlights(app, namespace):
             page, size = core.normalize_page_args(request.args.get('page'), request.args.get('page_size') or 20)
             cur.execute(f'SELECT COUNT(*) AS total {JOINS} WHERE {where}', params)
             total = cur.fetchone()['total']; page = min(page, max(1, (total + size - 1) // size))
-            cur.execute(f'''SELECT i.*,i.xmin::text AS revision, 'HL' || i.id::text AS display_id,
-                to_char(i.created_at, 'YYYY-MM') AS month, to_char(i.created_at, 'YYYY-MM-DD HH24:MI') AS time,
-                s.region, s.station_name AS station, s.station_manager_name AS station_manager,
-                s.station_manager_phone, COALESCE(NULLIF(u.real_name,''),u.username) AS inspector, u.phone AS inspector_phone,
-                t.table_name AS inspection_table_name, auditor.real_name AS audited_by_name,
-                to_char(i.audited_at, 'YYYY-MM-DD HH24:MI:SS') AS audited_at
-                {JOINS} WHERE {where} ORDER BY i.id DESC LIMIT %s OFFSET %s''', [*params, size, (page-1)*size])
-            rows = [dict(row) for row in cur.fetchall()]
-            editions.attach_rows(cur, rows, 'inspection_highlights')
+            rows = fetch_rows(cur, where, params, page, size)
             hide = core.should_hide_inspector_contact_info(cur, user)
             audit_allowed = core.can_audit_inspection_issues(cur, user)
             audit_all = core.can_view_all_inspection_issues(cur, user) or core.can_view_region_inspection_issues(cur, user)

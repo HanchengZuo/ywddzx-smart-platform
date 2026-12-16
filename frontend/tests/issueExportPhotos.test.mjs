@@ -18,7 +18,7 @@ test('photo exports have no separate permission or management switch', () => {
 })
 
 test('new exports select all three photo fields but preserve hidden contacts and completed task choices', () => {
-  const source = readSource('views/inspection/IssuesView.vue')
+  const source = readSource('views/inspection/IssuesView.vue') + readSource('components/InspectionExportDialog.vue')
   assert.match(
     source,
     /const exportPhotoFieldKeys = \['issue_photo', 'rectification_photo', 'review_photo', \.\.\.nonOilReviewColumns/,

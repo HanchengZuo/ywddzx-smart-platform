@@ -19,10 +19,12 @@ const values = {
 values.audit_status = values.auditStatus
 values.audit_state = values.auditState
 
-export function issueExportFilterChips(summary = {}) {
+const highlightLabels = { issueId: '亮点ID', issueDescription: '亮点描述', status: '亮点状态' }
+
+export function issueExportFilterChips(summary = {}, highlight = false) {
   return Object.entries(summary).flatMap(([key, raw]) => {
     const text = (Array.isArray(raw) ? raw.join('、') : String(raw ?? '')).trim()
-    return text ? [{ key, label: labels[key] || '其他筛选条件', value: values[key]?.[text] || text }] : []
+    return text ? [{ key, label: (highlight && highlightLabels[key]) || labels[key] || '其他筛选条件', value: values[key]?.[text] || text }] : []
   })
 }
 

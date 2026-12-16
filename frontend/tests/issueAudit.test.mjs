@@ -72,5 +72,7 @@ test('both dropdowns use the same multi-select and serialize all choices for lis
   }
   assert.doesNotMatch(source, /auditState|audit_state|<label>审核状态<\/label>/)
   assert.match(source, /<label>审核结论<\/label>/)
-  assert.match(source, /filter_query: buildIssueQueryParams\(\)/)
+  assert.match(source, /:query="buildIssueQueryParams"/)
+  const dialog = readFileSync(new URL('../src/components/InspectionExportDialog.vue', import.meta.url), 'utf8')
+  assert.match(dialog, /filter_query: props.query\(\)/)
 })

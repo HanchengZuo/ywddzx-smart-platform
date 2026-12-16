@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v14.9', date: '2026-12-16', title: '亮点列表支持导出 Excel',
+    summary: '按已应用的筛选条件导出全部可见亮点，可选择字段和照片写入方式，支持后台生成和下载。' },
   { version: 'v14.8', date: '2026-12-12', title: '外部规范 Excel 批量导入',
     summary: '先在「维护版本与字段」中保存字段，再从「维护规范数据」下载当前版本模板。上传后校验表头和重复数据，确认后自动编号并追加规范。' },
   { version: 'v14.7.6', date: '2026-12-12', title: '检查表维护入口统一',

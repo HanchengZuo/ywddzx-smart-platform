@@ -20,9 +20,16 @@
         <div class="filter-item" :data-filter-state="filterFieldState('description')"><label for="highlight-description">亮点描述</label><input id="highlight-description" v-model.trim="draft.description" placeholder="输入亮点描述" /></div>
         <div class="filter-item" :data-filter-state="filterFieldState('status')"><label for="highlight-status">亮点状态</label><select id="highlight-status" v-model="draft.status"><option value="">全部</option><option v-for="(label,key) in labels" :key="key" :value="key">{{ label }}</option></select></div>
       </div>
-      <div class="filter-actions"><div class="filter-main-actions"><span v-if="dirty" class="filter-pending-hint">筛选条件已调整，点击开始筛选后生效</span><button type="button" class="btn btn-secondary" @click="draft = emptyFilters()">重置筛选</button><button class="btn btn-primary" :disabled="loading">{{ loading ? '筛选中...' : '开始筛选' }}</button></div></div>
+      <div class="filter-actions"><div class="filter-main-actions"><span v-if="dirty" class="filter-pending-hint">筛选条件已调整，点击开始筛选后生效</span>
+        <button type="button" class="btn btn-export" :disabled="loading || !total" @click="exportPanel.open()">导出数据</button>
+        <button type="button" class="btn btn-secondary" @click="draft = emptyFilters()">重置筛选</button>
+        <button class="btn btn-primary" :disabled="loading">{{ loading ? '筛选中...' : '开始筛选' }}</button></div></div>
       <p v-if="optionsError" role="alert">{{ optionsError }} <button type="button" class="btn btn-secondary" @click="loadOptions">重试</button></p>
     </form>
+    <InspectionExportDialog ref="exportPanel" highlight :total-records="total"
+      :hide-inspector-contact-info="Boolean(options.hide_inspector_contact)"
+      :export-field-groups="exportGroups" :export-photo-field-keys="['issue_photo']"
+      :query="exportQuery" :summary="exportSummary" @notice="message = $event" />
     <p v-if="message && !tableFullscreen" class="notice card-surface" role="status">{{ message }}</p>
     <section ref="tableCard" class="card-surface results" :class="{ 'fullscreen-table-card': tableFullscreen }" :aria-busy="loading">
       <div class="table-card-head"><div><div class="filter-kicker">亮点清单</div><h3>{{ tableFullscreen ? '全屏查看亮点' : '亮点明细' }}</h3></div>
@@ -77,6 +84,7 @@
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
 import axios from 'axios'
+import InspectionExportDialog from '@/components/InspectionExportDialog.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
 import DateRangePicker from '@/components/DateRangePicker.vue'
 import InspectionFilterSelect from '@/components/InspectionFilterSelect.vue'
@@ -184,6 +192,35 @@ const filterSummaryFields = computed(() => buildFilterSummary(
 const activeFilterCount = computed(() => filterSummaryFields.value.filter(field => field.value).length)
 const filterFieldState = key => filterSummaryFields.value.find(field => field.key === key)?.state || 'empty'
 const baseColumns = [{key:'month',label:'检查月度'},{key:'time',label:'检查时间'},{key:'region',label:'站点所属地'},{key:'station',label:'站点名称'},{key:'station_manager',label:'站点负责人'},{key:'station_manager_phone',label:'站点负责人手机号'},{key:'inspector',label:'检查人员'},{key:'inspector_phone',label:'检查人员手机号'},{key:'inspection_table_name',label:'检查表'},{key:'description',label:'亮点描述'}]
+const exportPanel = ref(null)
+const exportGroups = [
+  { title: '基础信息', options: [
+    { key: 'display_id', label: '亮点ID', help: '保留 HL 前缀' },
+    ...baseColumns.filter(c => c.key !== 'description').map(c => ({
+      ...c, help: c.key === 'inspection_table_name' ? '检查表名称及版本' : ''
+    }))
+  ] },
+  { title: '亮点内容', options: [
+    { key: 'description', label: '亮点描述', help: '登记时填写的亮点内容' },
+    { key: 'issue_photo', label: '亮点照片', photo: true, help: '嵌入现场亮点照片' }
+  ] },
+  { title: '审核信息', options: [
+    { key: 'status_label', label: '亮点状态' }, { key: 'audited_by_name', label: '审核人员' },
+    { key: 'audited_at', label: '审核时间' }, { key: 'audit_note', label: '审核说明' }
+  ] }
+]
+function exportQuery() {
+  return { ...applied.value }
+}
+function exportSummary() {
+  const f = applied.value
+  return {
+    issueId: f.id, month: f.month, dateFrom: f.date_from, dateTo: f.date_to,
+    region: f.region.join('、'), station: f.station.join('、'), stationManager: f.manager,
+    inspector: options.value.hide_inspector_contact ? '' : f.inspectors.join('、'),
+    inspectionTableName: f.table.join('、'), issueDescription: f.description, status: labels[f.status] || ''
+  }
+}
 const columnDefinitions = computed(() => [{key:'id',label:'亮点ID'},...baseColumns.filter(column => !options.value.hide_inspector_contact || !['inspector','inspector_phone'].includes(column.key)),{key:'photo',label:'亮点照片'},{key:'status',label:'亮点状态'},{key:'audit',label:'审核'}])
 const columns = computed(() => baseColumns.filter(column => visibleDefinitions.value.some(entry => entry.key === column.key)))
 const image = path => {
@@ -262,6 +299,18 @@ onBeforeUnmount(() => { controller?.abort(); sequence++; if (tableFullscreen.val
 .btn-sm { height:34px; min-height:34px; padding:0 12px; border-radius:9px; font-size:13px; font-weight:700; }
 .btn-primary { border-color:#1d4ed8; background:linear-gradient(135deg,#2563eb,#1d4ed8); color:#fff; font-weight:800; box-shadow:0 10px 22px rgba(37,99,235,.2); }
 .btn-secondary { background:#f8fafc; color:#334155; border-color:#cbd5e1; font-weight:800; }
+.btn-export {
+  border-color: #99f6e4;
+  background: linear-gradient(135deg, #ecfeff 0%, #f0fdf4 100%);
+  color: #0f766e;
+  font-weight: 900;
+  box-shadow: 0 10px 20px rgba(15, 118, 110, 0.12);
+}
+
+.btn-export:hover:not(:disabled) {
+  border-color: #5eead4;
+  background: linear-gradient(135deg, #ccfbf1 0%, #dcfce7 100%);
+}
 .btn-success { border-color:#bbf7d0; background:#f0fdf4; color:#15803d; font-weight:800; }.btn-success:hover:not(:disabled) { background:#dcfce7; }
 .btn-danger { border-color:#fecaca; background:#fef2f2; color:#b91c1c; font-weight:800; }.btn-danger:hover:not(:disabled) { background:#fee2e2; }
 .btn:disabled { cursor:not-allowed; opacity:.58; }
