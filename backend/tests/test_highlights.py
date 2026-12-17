@@ -130,9 +130,23 @@ class HighlightDatabaseTests(unittest.TestCase):
         self.assertEqual(self.client.put('/api/highlights/1',json={'description':'不能越权','expected_revision':self.revision(),'user_id':1}).status_code,403)
         self.assertEqual(self.client.delete('/api/highlights/1',json={'expected_revision':self.revision(),'user_id':1}).status_code,403)
 
+    def test_member_cannot_manage_other_highlights_even_with_obsolete_grants(self):
+        self.create()
+        self.user = {'id': 2, 'role': 'supervisor', 'username': 'inspector'}
+        grants = dict.fromkeys(api.ISSUE_MANAGEMENT_KEYS, True)
+        with patch('app.get_effective_permissions', return_value=dict(grants, view_all_inspection_issues=True)):
+            row = self.client.get('/api/highlights').get_json()['items'][0]
+            for key in ('can_edit', 'can_delete', 'can_audit', 'can_change_inspector'):
+                self.assertFalse(row[key])
+            data = {'expected_revision': self.revision()}
+            self.assertEqual(self.client.put('/api/highlights/1', json=dict(data, description='修改')).status_code, 403)
+            self.assertEqual(self.client.delete('/api/highlights/1', json=data).status_code, 403)
+            self.assertEqual(self.client.post('/api/highlights/1/audit',
+                             json={'action': 'approve', 'expected_status': 'pending'}).status_code, 403)
+
     def test_only_change_inspector_cannot_change_description(self):
         self.create()
-        self.user={'id':2,'role':'supervisor','username':'inspector'}
+        self.user={'id':2,'role':'supervisor_manager','username':'inspector'}
         with patch('app.get_effective_permissions',return_value={'view_all_inspection_issues':True,'change_issue_inspector':True}):
             response=self.client.put('/api/highlights/1',json={'description':'越权修改','expected_revision':self.revision()})
             self.assertEqual(response.status_code,403)

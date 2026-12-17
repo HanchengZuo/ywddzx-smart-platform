@@ -40,6 +40,7 @@ export function userRegions(user) {
 }
 
 export function permissionSummary(user, catalog) {
+  catalog = catalog.filter(item => !item.allowed_roles || item.allowed_roles.includes(user.role))
   const enabled = user.role === 'root' ? catalog.length : catalog.filter(item => Boolean(user.permissions?.[item.key])).length
   return { enabled, total: catalog.length, disabled: catalog.length - enabled, kind: permissionConfiguration(user), label: permissionConfigurationLabel(user) }
 }
@@ -91,6 +92,7 @@ export function userPermissionGroups(user, catalog, tables, roleOverrides = {}) 
   if (!user) return []
   const groups = new Map()
   catalog.forEach(permission => {
+    if (permission.allowed_roles && !permission.allowed_roles.includes(user.role)) return
     const source = user.role === 'root' ? '内置权限'
       : isAreaSpecialist(user.role) && AREA_SHARED_MENU_PERMISSIONS.includes(permission.key) ? '继承片区经理'
       : Object.hasOwn(user.permission_overrides || {}, permission.key) ? '个人设置'

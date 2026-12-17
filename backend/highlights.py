@@ -209,6 +209,7 @@ def register_highlights(app, namespace):
             caps = {'edit': core.can_edit_inspection_issues(cur,user), 'delete': core.can_delete_inspection_issues(cur,user), 'change': core.can_change_issue_inspector(cur,user)}
             for row in rows:
                 row.update(operation_permissions(core,cur,user,row,scoped=True,caps=caps))
+                row.pop('submitted_by', None)
                 row['status_label'] = LABELS[row['audit_status']]
                 # Rows have already passed the shared table and region SQL scope.
                 row['can_audit'] = bool(audit_allowed and (audit_all or (audit_own and user.get('station_id') == row['station_id'])))

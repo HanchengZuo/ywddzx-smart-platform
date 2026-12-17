@@ -4,10 +4,61 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from app import get_db_connection, serialize_issue_flow_history_event
+from app import get_db_connection, normalize_issue_row_for_response, serialize_issue_flow_history_event
 
 
 class IssueLifecycleTests(unittest.TestCase):
+    def test_assignment_does_not_transfer_creator_rights_or_unlock_audit(self):
+        row = dict(inspector_id=2, submitted_by=1, audit_status='pending', status='待整改')
+        for uid, audit, allowed in [(1, 'pending', True), (2, 'pending', False), (1, 'approved', False)]:
+            data = normalize_issue_row_for_response(dict(row, audit_status=audit), {'id': uid, 'role': 'supervisor'})
+            self.assertEqual(data['can_edit_issue'], allowed)
+            self.assertEqual(data['can_delete_issue'], allowed)
+            self.assertFalse(data['can_edit_issue_workflow'])
+            self.assertNotIn('submitted_by', data)
+
+    def test_edit_presentation_never_invents_a_status_change_or_old_values(self):
+        data = dict(action_type='issue_updated', from_status='待整改', to_status='待整改',
+                    note='问题内容、规范、照片或检查人信息已修改。')
+        legacy = serialize_issue_flow_history_event(data)
+        self.assertFalse(legacy['from_label'])
+        self.assertFalse(legacy['note'])
+        self.assertIn('未保存', legacy['history_notice'])
+        event = serialize_issue_flow_history_event(dict(data, note=None, edit_changes={
+            'description': ['原文', '新文'], 'photo': '更换', 'inspector_id': None}))
+        self.assertEqual(event['changes'], [
+            {'label': '问题描述', 'before': '原文', 'after': '新文'},
+            {'label': '问题照片', 'action': '更换'}, {'label': '检查人 ID', 'action': '已修改'}])
+        self.assertNotIn('edit_changes', event)
+
+    @unittest.skipUnless(os.getenv('ISSUE_LIFECYCLE_DB_TEST') == '1', 'local PostgreSQL; rollback only')
+    def test_database_edit_delta_and_reassignment(self):
+        conn = get_db_connection()
+        self.addCleanup(conn.close)
+        self.addCleanup(conn.rollback)
+        with conn.cursor() as cur:
+            cur.execute("""SELECT id,description,inspector_id FROM issues WHERE inspector_id IS NOT NULL
+                           AND COALESCE(submitted_by, inspector_id) = inspector_id LIMIT 1""")
+            row = cur.fetchone()
+            if not row:
+                self.skipTest('Needs an issue fixture')
+            cur.execute('SELECT id FROM users WHERE id<>%s LIMIT 1', (row['inspector_id'],))
+            other = cur.fetchone()
+            if not other:
+                self.skipTest('Needs two inspectors')
+            cur.execute("SELECT set_config('app.issue_edit',%s,true)", (str(row['id']),))
+            cur.execute("SELECT COALESCE(MAX(id),0) AS id FROM inspection_issue_flow_history")
+            start = cur.fetchone()['id']
+            cur.execute('UPDATE issues SET description=description WHERE id=%s', (row['id'],))
+            cur.execute("""UPDATE issues SET description=description||'!',inspector_id=%s,photo_path=photo_path||'.new'
+                           WHERE id=%s RETURNING submitted_by""", (other['id'], row['id']))
+            self.assertEqual(cur.fetchone()['submitted_by'], row['inspector_id'])
+            cur.execute("""SELECT edit_changes FROM inspection_issue_flow_history
+                           WHERE id>%s AND issue_id=%s AND action_type='issue_updated'""", (start, row['id']))
+            self.assertEqual([x['edit_changes'] for x in cur.fetchall()], [{
+                'description': [row['description'], row['description'] + '!'],
+                'inspector_id': [row['inspector_id'], other['id']], 'photo': '更换'}])
+
     def test_audit_and_completion_are_not_mislabeled_as_review(self):
         for kind in ('audit_changed', 'inspection_signed', 'inspection_completed', 'issue_updated', 'status_changed'):
             event = serialize_issue_flow_history_event({'action_type': kind, 'round_no': 1})

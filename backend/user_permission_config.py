@@ -2,6 +2,12 @@
 from security_service import record_security_event
 from area_roles import AREA_ROLES, AREA_SHARED_MENU_PERMISSIONS, is_area_specialist
 
+ISSUE_MANAGEMENT_KEYS = frozenset({
+    'edit_inspection_issues', 'delete_inspection_issues',
+    'audit_inspection_issues', 'change_issue_inspector',
+})
+ISSUE_MANAGEMENT_ROLES = ('root', 'supervisor_manager')
+
 
 def merge_personal_permissions(base, overrides, exclusive_groups, normalize, role):
     if is_area_specialist(role):
@@ -25,6 +31,8 @@ def replace_personal_permissions(cur, target, overrides, actor, valid_keys, excl
         raise ValueError('个人权限包含无效开关。')
     if target.get('role') == 'root' and overrides:
         raise ValueError('root 固定拥有全部权限，不需要个人配置。')
+    if target.get('role') not in ISSUE_MANAGEMENT_ROLES and any(overrides.get(k) for k in ISSUE_MANAGEMENT_KEYS):
+        raise ValueError('仅督导组管理人员可配置问题和亮点的范围内管理权限。')
     if any(sum(overrides.get(key) is True for key in group) > 1 for group in exclusive_groups):
         raise ValueError('同一页面的数据范围只能单独开启一种。')
     cur.execute('DELETE FROM user_permissions WHERE user_id = %s', (target['id'],))

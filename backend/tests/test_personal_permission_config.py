@@ -9,6 +9,20 @@ from user_permission_config import merge_personal_permissions, replace_personal_
 
 
 class PersonalPermissionTests(unittest.TestCase):
+    def test_issue_management_requires_manager_role_even_with_personal_grants(self):
+        base = dict.fromkeys(api.ISSUE_MANAGEMENT_KEYS, True)
+        base['view_all_inspection_issues'] = True
+        for role in ('supervisor', 'supervisor_manager', 'quality_safety'):
+            result = merge_personal_permissions(base, base, api.PERMISSION_EXCLUSIVE_GROUPS,
+                                                api.enforce_exclusive_permissions, role)
+            self.assertTrue(result['view_all_inspection_issues'])
+            for key in api.ISSUE_MANAGEMENT_KEYS:
+                self.assertEqual(result[key], role == 'supervisor_manager')
+        with self.assertRaises(ValueError):
+            replace_personal_permissions(MagicMock(), {'id': 2, 'role': 'supervisor'},
+                                         {'edit_inspection_issues': True}, {'id': 1, 'role': 'root'},
+                                         api.PERMISSION_KEYS, api.PERMISSION_EXCLUSIVE_GROUPS)
+
     def test_role_changes_propagate_except_explicit_personal_choices(self):
         for base, expected in (({'a': False, 'b': False}, {'a': True, 'b': False}),
                                ({'a': False, 'b': True}, {'a': True, 'b': True})):
@@ -57,7 +71,7 @@ class AccountWorkflowHttpTests(unittest.TestCase):
     def setUp(self):
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.actor = {'id': 1, 'username': 'root', 'role': 'root'}
-        self.target = {'id': 2, 'username': 'sample', 'role': 'supervisor'}
+        self.target = {'id': 2, 'username': 'sample', 'role': 'supervisor', 'has_driving_permit': False}
         self.conn, self.cur = MagicMock(), MagicMock(); self.conn.cursor.return_value = self.cur
         self.cur.fetchone.return_value = self.target
         self.db = self.stack.enter_context(patch.object(api, 'get_db_connection', return_value=self.conn))

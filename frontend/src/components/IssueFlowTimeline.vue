@@ -11,6 +11,15 @@
         <p v-if="event.result && event.result !== event.action_label" class="event-result">处理结果：{{ rectificationResultLabel(event.result) }}</p>
         <div class="flow-event-meta"><span v-if="event.actor_department" class="actor-department">{{ event.actor_department }}</span>{{ event.action_type === 'review_submitted' ? '问题复核人员' : '操作人' }}：{{ event.actor_display_name }}<span v-if="event.round_no"> · 第 {{ event.round_no }} 轮整改复核</span></div>
         <div v-if="event.from_label || event.from_status" class="status-path"><span>{{ event.from_label || event.from_status }}</span><b>→</b><strong>{{ event.to_label || event.to_status }}</strong></div>
+        <dl v-if="event.changes?.length" class="edit-list">
+          <div v-for="change in event.changes" :key="change.label">
+            <dt>{{ change.label }}<span v-if="change.action">{{ change.action }}</span></dt>
+            <template v-if="!change.action">
+              <dd><span>修改前</span><div>{{ change.before ?? '未填写' }}</div></dd>
+              <dd><span>修改后</span><div>{{ change.after ?? '未填写' }}</div></dd>
+            </template>
+          </div>
+        </dl>
         <p v-if="event.note" class="event-note"><span>{{ event.action_type === 'review_transferred_to_quality' ? '转交原因' : '处理说明' }}</span>{{ event.note }}</p>
         <p v-if="event.history_notice" class="history-notice">{{ event.history_notice }}</p>
         <button v-if="event.photo_path" class="flow-photo-thumb" type="button" :aria-label="`放大查看${event.action_label}照片`" @click="$emit('photo', event)">
@@ -41,6 +50,14 @@ li.returned { --event-color: #c7463f; border-color: #f1ceca; } li.success { --ev
 .event-note { padding: 10px 12px; background: #f7f9fc; border-radius: 8px; font-size: 14px; }.event-note > span { display: block; color: #718096; font-size: 11px; margin-bottom: 4px; }.history-notice { color: #9a642c; font-size: 12px; }
 .flow-event-heading { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .flow-event-meta { margin-top: 8px; }
+.edit-list { margin: 12px 0 0; font-size: 13px; line-height: 1.6; }
+.edit-list > div { padding: 10px 0; border-top: 1px solid #e2e8f0; }
+.edit-list > div:last-child { padding-bottom: 0; }
+.edit-list dt { font-weight: 700; }
+.edit-list dt span { margin-left: 10px; color: #147367; }
+.edit-list dd { display: grid; grid-template-columns: 3.6em minmax(0, 1fr); margin: 5px 0 0; color: #64748b; }
+.edit-list dd div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.edit-list dd:last-child { color: #155e57; }
 .actor-department { display: inline-block; margin-right: 8px; padding: 2px 7px; border-radius: 5px; color: #245973; background: #edf5f8; font-weight: 600; }
 p { line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; margin: 8px 0; }
 .flow-photo-thumb { display: block; width: 180px; max-width: 100%; height: 128px; padding: 4px; margin-top: 12px; background: #f6f9fd; border: 1px solid #dce6f1; border-radius: 10px; cursor: zoom-in; }

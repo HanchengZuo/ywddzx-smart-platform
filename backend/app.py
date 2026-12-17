@@ -3,7 +3,8 @@ from flask_cors import CORS
 from frontend_version import development_frontend_version
 from roles import PRIVILEGED_ROLES, is_supervisor_role
 from issue_review_identity import actor_department, attach_reviewers, attach_role_reviews, ROLE_REVIEW_KEYS, ROLE_REVIEW_COLUMNS
-from user_permission_config import merge_personal_permissions, replace_personal_permissions
+from user_permission_config import (ISSUE_MANAGEMENT_KEYS, ISSUE_MANAGEMENT_ROLES,
+                                    merge_personal_permissions, replace_personal_permissions)
 from driving_permits import permit_value, save_user_permit
 from upload_request import PlatformRequest
 from standard_history import fetch_standard_history, recommend_from_history
@@ -876,14 +877,14 @@ PERMISSION_CATALOG = [
     },
     {
         "key": "edit_inspection_issues",
-        "name": "编辑所选范围内问题",
+        "name": "编辑所选范围内的问题和亮点",
         "category": "巡检问题列表",
         "description": "在已选择的本站/全部站点范围内，编辑巡检问题；已闭环问题仍只有 root 可改。",
         "defaults": {"root": True, "supervisor": False, "station_manager": False, "quality_safety": False},
     },
     {
         "key": "delete_inspection_issues",
-        "name": "删除所选范围内问题",
+        "name": "删除所选范围内的问题和亮点",
         "category": "巡检问题列表",
         "description": "在已选择的本站/全部站点范围内删除巡检问题，并自动回算关联记录与计划状态。",
         "defaults": {"root": True, "supervisor": False, "station_manager": False, "quality_safety": False},
@@ -897,7 +898,7 @@ PERMISSION_CATALOG = [
     },
     {
         "key": "change_issue_inspector",
-        "name": "调整问题检查人归属",
+        "name": "调整问题和亮点的检查人归属",
         "category": "巡检问题列表",
         "description": "把单条巡检问题改挂到其他具备巡检登记能力的检查人名下。",
         "defaults": {"root": True, "supervisor": False, "station_manager": False, "quality_safety": False},
@@ -1163,6 +1164,8 @@ PERMISSION_CATALOG = [
     },
 ]
 for permission_item in PERMISSION_CATALOG:
+    if permission_item["key"] in ISSUE_MANAGEMENT_KEYS:
+        permission_item["allowed_roles"] = ISSUE_MANAGEMENT_ROLES
     defaults = permission_item.setdefault("defaults", {})
     defaults.setdefault("supervisor_manager", bool(defaults.get("supervisor", False)))
     defaults.setdefault("development_plan", bool(defaults.get("quality_safety", False)))
@@ -5832,6 +5835,9 @@ def role_default_permission(role, permission_key):
 
 def enforce_exclusive_permissions(permission_map, role=None):
     normalized = dict(permission_map or {})
+    if role not in ISSUE_MANAGEMENT_ROLES:
+        for key in ISSUE_MANAGEMENT_KEYS.intersection(normalized):
+            normalized[key] = False
     if is_area_specialist(role):
         return restrict_specialist_permissions(normalized, role)
     for exclusive_keys in PERMISSION_EXCLUSIVE_GROUPS:
@@ -6381,6 +6387,8 @@ def has_permission(cur, user, permission_key):
         return True
     if not user:
         return False
+    if permission_key in ISSUE_MANAGEMENT_KEYS and user.get("role") not in ISSUE_MANAGEMENT_ROLES:
+        return False
     return bool(get_effective_permissions(cur, user).get(permission_key))
 
 
@@ -6690,7 +6698,8 @@ def notify_non_oil_stage(cur, issue_id, event_id, stage):
 def issue_created_by_user(user, issue):
     if not user or not issue:
         return False
-    return str(issue.get("inspector_id") or "") == str(user.get("id") or "")
+    submitter = issue.get("submitted_by") or issue.get("inspector_id")
+    return bool(submitter and str(submitter) == str(user.get("id")))
 
 
 def issue_station_rectification_started(issue):
@@ -6842,6 +6851,7 @@ def normalize_issue_row_for_response(
             if key in data:
                 data[key] = ""
     data.pop("inspector_id", None)
+    data.pop("submitted_by", None)
     return data
 
 
@@ -6860,6 +6870,7 @@ def fetch_issue_row_for_response(
         SELECT
             i.id,
             i.station_id,
+            i.submitted_by,
             COALESCE(i.inspector_id, ins.inspector_id) AS inspector_id,
             TO_CHAR(i.created_at, 'YYYY-MM') AS month,
             TO_CHAR(i.created_at, 'YYYY-MM-DD HH24:MI') AS time,
@@ -26382,6 +26393,7 @@ def get_my_issues():
                     CASE WHEN appeal.quality_at IS NOT NULL THEN '质安部' ELSE '片区' END AS appeal_rejected_by_stage,
                     TO_CHAR(appeal.updated_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD HH24:MI') AS appeal_rejected_at,
                     i.station_id,
+                    i.submitted_by,
                     COALESCE(i.inspector_id, ins.inspector_id) AS inspector_id,
                     TO_CHAR(i.created_at, 'YYYY-MM') AS month,
                     TO_CHAR(i.created_at, 'YYYY-MM-DD HH24:MI') AS time,
@@ -26484,6 +26496,7 @@ def get_my_issues():
                 SELECT
                     i.id,
                     i.station_id,
+                    i.submitted_by,
                     COALESCE(i.inspector_id, ins.inspector_id) AS inspector_id,
                     TO_CHAR(i.created_at, 'YYYY-MM') AS month,
                     TO_CHAR(i.created_at, 'YYYY-MM-DD HH24:MI') AS time,
@@ -27102,7 +27115,7 @@ def get_issues():
         except (TypeError, ValueError):
             return default
 
-    user_id = str(request.args.get("user_id", "")).strip()
+    user_id = get_authenticated_request_user_id(request.args.get("user_id"))
     paginated = (
         "page" in request.args
         or str(request.args.get("paginated", "")).strip().lower() in ("1", "true", "yes")
@@ -27178,6 +27191,7 @@ def get_issues():
                 SELECT
                     i.id,
                     i.station_id,
+                    i.submitted_by,
                     COALESCE(i.inspector_id, ins.inspector_id) AS inspector_id,
                     TO_CHAR(i.created_at, 'YYYY-MM') AS month,
                     TO_CHAR(i.created_at, 'YYYY-MM-DD HH24:MI') AS time,
@@ -31057,6 +31071,7 @@ def update_issue(issue_id):
                 i.review_result,
                 i.review_note,
                 i.review_at,
+                i.submitted_by,
                 COALESCE(i.inspector_id, ins.inspector_id) AS inspector_id,
                 ins.inspection_date,
                 ins.batch_id,
@@ -31069,7 +31084,7 @@ def update_issue(issue_id):
             JOIN inspections ins ON i.inspection_id = ins.id
             JOIN stations s ON s.id = i.station_id
             WHERE i.id = %s
-            LIMIT 1;
+            FOR UPDATE OF i, ins;
             """,
             (issue_id,),
         )
@@ -31251,6 +31266,7 @@ def update_issue(issue_id):
         should_start_rectification_at = has_rectification_record and not previous_has_rectification_record
         should_start_review_at = has_review_record and not previous_has_review_record
 
+        cur.execute("SELECT set_config('app.issue_edit', %s, true)", (str(issue_id),))
         cur.execute(
             """
             UPDATE issues
@@ -31338,7 +31354,7 @@ def update_issue(issue_id):
 @app.route("/api/issues/<int:issue_id>", methods=["DELETE"])
 def delete_issue(issue_id):
     data = request.get_json(silent=True) or {}
-    user_id = str(data.get("user_id") or request.args.get("user_id", "")).strip()
+    user_id = get_authenticated_request_user_id(data.get("user_id") or request.args.get("user_id"))
 
     if not user_id:
         return jsonify({"success": False, "error": "缺少用户信息。"}), 400
@@ -31369,6 +31385,7 @@ def delete_issue(issue_id):
                 i.status,
                 COALESCE(i.audit_status, 'pending') AS audit_status,
                 i.rectification_result,
+                i.submitted_by,
                 COALESCE(i.inspector_id, ins.inspector_id) AS inspector_id,
                 ins.sign_status AS inspection_sign_status,
                 ins.station_manager_signed_name,
@@ -31379,7 +31396,7 @@ def delete_issue(issue_id):
             JOIN inspections ins ON i.inspection_id = ins.id
             JOIN stations s ON s.id = i.station_id
             WHERE i.id = %s
-            LIMIT 1;
+            FOR UPDATE OF i, ins;
             """,
             (issue_id,),
         )
@@ -33735,6 +33752,7 @@ def get_inspection_issues(inspection_id):
             """
             SELECT
                 i.id,
+                i.submitted_by,
                 COALESCE(i.inspector_id, ins.inspector_id) AS inspector_id,
                 issue_inspector.username AS inspector_username,
                 issue_inspector.real_name AS inspector_name,
@@ -33925,7 +33943,7 @@ def get_issue_flow_history(issue_id):
             JOIN inspections ins ON ins.id = i.inspection_id
             JOIN stations s ON s.id = i.station_id
             JOIN inspection_tables t ON t.id = i.inspection_table_id
-            LEFT JOIN users creator ON creator.id = COALESCE(i.inspector_id, ins.inspector_id)
+            LEFT JOIN users creator ON creator.id = COALESCE(i.submitted_by, i.inspector_id, ins.inspector_id)
             WHERE i.id = %s
             LIMIT 1;
             """,
@@ -33937,6 +33955,13 @@ def get_issue_flow_history(issue_id):
         if not can_user_view_issue_flow_history(cur, user, issue):
             return jsonify({"success": False, "error": "当前账号无权查看该问题的流转记录。"}), 403
 
+        show_edit_values = is_supervisor_like(user) and (
+            is_root_user(user) or (
+                is_inspection_table_allowed_for_user(cur, user, issue["inspection_table_id"], "limit_issue_inspection_table_scope")
+                and is_station_region_allowed_for_user(cur, user, issue["station_region"], "limit_issue_station_region_scope")
+                and not should_hide_inspector_contact_info(cur, user)
+            )
+        )
         cur.execute(
             """
             SELECT
@@ -33947,13 +33972,14 @@ def get_issue_flow_history(issue_id):
                 to_status,
                 result,
                 note,
+                edit_changes,
                 photo_path,
                 actor_user_id,
                 actor_username,
                 actor_name,
                 actor_role,
                 created_at AS occurred_at,
-                TO_CHAR(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS created_at
+                TO_CHAR(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
             FROM inspection_issue_flow_history
             WHERE issue_id = %s
             ORDER BY created_at ASC, id ASC;
@@ -33982,6 +34008,9 @@ def get_issue_flow_history(issue_id):
             )
         ]
         history_rows = present_flow_rows(cur.fetchall())
+        for row in history_rows:
+            if row.get("edit_changes") and not show_edit_values:
+                row["edit_changes"] = dict.fromkeys(row["edit_changes"])
         if any(row["action_type"] == "issue_created" for row in history_rows):
             events = []
         events.extend(serialize_issue_flow_history_event(row) for row in history_rows)

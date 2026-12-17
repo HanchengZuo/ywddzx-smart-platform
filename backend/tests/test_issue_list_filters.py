@@ -203,7 +203,7 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
                 sign_status text, station_manager_signed_name text, station_manager_signed_at timestamp,
                 station_manager_signature_path text);
             CREATE TEMP TABLE issues (id int PRIMARY KEY, inspection_id int, station_id int DEFAULT 1,
-                inspection_table_id int DEFAULT 1, inspector_id int, created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+                inspection_table_id int DEFAULT 1, inspector_id int, submitted_by int, created_at timestamp DEFAULT CURRENT_TIMESTAMP,
                 status text DEFAULT '待整改', audit_status text, audited_by int, audited_at timestamp, audit_source text,
                 auto_audit_rule_id int, auto_audit_rule_name text, auto_audit_match_summary text, is_excellent boolean,
                 standard_id int, standard_detail_text text, internal_standard_id text, internal_standard_detail_text text,

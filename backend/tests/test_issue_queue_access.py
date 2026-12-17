@@ -153,6 +153,7 @@ class QueueScopeDatabaseTests(unittest.TestCase):
           ALTER TABLE issues ADD COLUMN station_id int DEFAULT 1;
           ALTER TABLE issues ADD COLUMN inspection_id int DEFAULT 1;
           ALTER TABLE issues ADD COLUMN inspector_id int DEFAULT 17;
+          ALTER TABLE issues ADD COLUMN submitted_by int;
           ALTER TABLE issues ADD COLUMN created_at timestamp DEFAULT CURRENT_TIMESTAMP;
           ALTER TABLE issues ADD COLUMN standard_id text;
           ALTER TABLE issues ADD COLUMN standard_detail_text text;

@@ -2,6 +2,38 @@
 
 from non_oil_review import FLOW_LABELS
 
+EDIT_FIELDS = {
+    'description': '问题描述', 'standard_id': '外部规范 ID', 'internal_standard_id': '内部规范 ID',
+    'photo': '问题照片', 'inspector_id': '检查人 ID', 'rectification_result': '站点整改结果',
+    'rectification_note': '站点整改说明', 'review_result': '问题复核结果', 'review_note': '问题复核说明',
+}
+
+
+def present_issue_edit(event):
+    changes = event.pop('edit_changes', None) or {}
+    event.update(stage_label='信息修改', tone='info', changes=[])
+    if event.get('from_status') == event.get('to_status') or not event.get('from_status'):
+        event['from_status'] = event['to_status'] = None
+    if not changes:
+        if event.get('note') == '问题内容、规范、照片或检查人信息已修改。':
+            event['note'] = ''
+        event['history_notice'] = '历史记录未保存字段差异，无法还原修改前后的内容。'
+        return
+    for field, label in EDIT_FIELDS.items():
+        if field not in changes:
+            continue
+        value = changes[field]
+        item = {'label': label}
+        if field == 'photo' and value:
+            item['action'] = value
+        elif isinstance(value, list) and len(value) == 2:
+            item.update(before=value[0], after=value[1])
+        else:
+            item['action'] = '已修改'
+        event['changes'].append(item)
+    if 'status' in changes and len(changes) == 1:
+        event['action_label'] = '问题状态调整'
+
 
 def present_flow_rows(rows):
     appeals = [r for r in rows if r.get('action_type', '').startswith('appeal_')]
@@ -40,7 +72,9 @@ def present_flow_rows(rows):
 def flow_event_presentation(event):
     kind = event.get('action_type', '')
     result = event.get('result') or ''
-    if kind.startswith('appeal_'):
+    if kind == 'issue_updated':
+        present_issue_edit(event)
+    elif kind.startswith('appeal_'):
         event['stage_label'] = '申诉流程'
         if event.get('appeal_attempt', 1) > 1:
             event['stage_label'] = f'历史第{event["appeal_attempt"]}次申诉'

@@ -442,6 +442,7 @@
               <em v-if="group.hasScopedLayout">角色默认</em>
             </div>
 
+            <p v-if="group.category === '巡检问题列表' && group.readonlyItems.length" class="account-inheritance-note">{{ group.readonlyItems[0].description }}</p>
             <div v-if="group.scopeItems.length" class="permission-section">
               <div class="permission-section-label">1 数据范围</div>
               <label v-for="permission in group.scopeItems" :key="permission.key" class="permission-item permission-item-scope"
@@ -780,8 +781,8 @@ const scopedPermissionLayouts = {
     readonlyItems: [
       {
         key: 'creator_issue_controls',
-        name: '编辑/删除自己提交的问题',
-        description: '通用规则：督导组成员提交的问题，在站点尚未整改反馈前，可自动维护自己的问题描述和照片。'
+        name: '本人提交的问题和亮点',
+        description: '组员只能编辑、删除自己提交且尚未审核的问题和亮点，已签名或已开始整改的问题不可操作。调整检查人不改变提交人。范围内管理权限仅可分配给督导组管理人员。'
       }
     ]
   },
@@ -829,6 +830,7 @@ const rolePermissionDialog = reactive({
 const buildPermissionGroupsFor = (role, includeReadonlyItems = true) => {
   const groups = []
   permissions.value.forEach((permission) => {
+    if (permission.allowed_roles && !permission.allowed_roles.includes(role)) return
     if (isAreaSpecialist(role) && !permission.defaults?.[role] && !AREA_SHARED_MENU_PERMISSIONS.includes(permission.key)) return
     let group = groups.find((item) => item.category === permission.category)
     if (!group) {
@@ -856,7 +858,7 @@ const buildPermissionGroupsFor = (role, includeReadonlyItems = true) => {
 
     const scopeKeys = new Set(layout.scopeKeys || [])
     const actionKeys = new Set(layout.actionKeys || [])
-    const readonlyItems = (['证照管理', '我的待整改问题', '我的待复核问题'].includes(group.category) || (includeReadonlyItems && isSupervisorRole(role))) ? (layout.readonlyItems || []) : []
+    const readonlyItems = (['证照管理', '我的待整改问题', '我的待复核问题'].includes(group.category) || ((includeReadonlyItems || group.category === '巡检问题列表') && isSupervisorRole(role))) ? (layout.readonlyItems || []) : []
     return {
       ...group,
       hasScopedLayout: true,

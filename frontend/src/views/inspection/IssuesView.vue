@@ -1002,7 +1002,7 @@
             当前账号仅可调整该问题的检查人归属，不会修改问题描述、照片、规范或流转状态。
           </div>
           <div v-else-if="!editDialog.issue?.can_edit_issue_workflow" class="issue-edit-hint">
-            你是该问题的上传人，可在站点提交整改前修改问题描述和问题照片；流转状态、整改和复核信息仍由业务流程控制。
+            这是你提交的问题，审核前可修改问题信息。流转状态、整改和复核信息由业务流程控制。
           </div>
 
           <div v-if="editDialog.error" class="form-error">{{ editDialog.error }}</div>
@@ -1629,15 +1629,12 @@ const visiblePageItems = computed(() => {
   return result
 })
 
-const canEditIssues = computed(() => currentRole === 'root' || Boolean(localPermissions.value.edit_inspection_issues))
-const canDeleteIssues = computed(() => currentRole === 'root' || Boolean(localPermissions.value.delete_inspection_issues))
-const canAuditIssues = computed(() => currentRole === 'root' || Boolean(localPermissions.value.audit_inspection_issues) || list.value.some((item) => item?.can_audit_issue))
-const canChangeIssueInspectors = computed(() => currentRole === 'root' || Boolean(localPermissions.value.change_issue_inspector) || list.value.some((item) => item?.can_change_issue_inspector))
+const hasIssueManagementGrant = key => currentRole === 'root' ||
+  (currentRole === 'supervisor_manager' && Boolean(localPermissions.value[key]))
+const canAuditIssues = computed(() => hasIssueManagementGrant('audit_inspection_issues') || list.value.some(item => item?.can_audit_issue))
 const hideInspectorContactInfo = computed(() => currentRole !== 'root' && Boolean(localPermissions.value.hide_inspector_contact_info))
 const canManageIssues = computed(() => (
-  canEditIssues.value ||
-  canDeleteIssues.value ||
-  canChangeIssueInspectors.value ||
+  ['edit_inspection_issues', 'delete_inspection_issues', 'change_issue_inspector'].some(hasIssueManagementGrant) ||
   list.value.some((item) => (
     item?.can_edit_issue ||
     item?.can_delete_issue ||
