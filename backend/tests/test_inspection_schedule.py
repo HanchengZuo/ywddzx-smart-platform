@@ -20,6 +20,12 @@ from scheduling_map import period
 
 
 class ScheduleTest(unittest.TestCase):
+    def test_caobao_road_uses_current_station_region(self):
+        for mode in ('offline', 'annual'):
+            station = {'region': '闵普徐片区', 'station_name': '漕宝路'}
+            self.assertIsNotNone(roster_position(station, mode))
+            self.assertNotIn(('中油上海', '漕宝路'), roster(mode))
+
     def test_exact_rosters_and_fixed_columns(self):
         offline, online = roster('offline'), roster('online')
         self.assertEqual((len(offline), len(online)), (155, 155))
