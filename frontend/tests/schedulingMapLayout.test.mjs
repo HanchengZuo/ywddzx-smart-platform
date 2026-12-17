@@ -65,14 +65,14 @@ test('displayed totals keep the returned-period attribution and never imply comp
   assert.match(byClass('stats-heading').loc.source, /result.period.label/)
   assert.match(byClass('stats-heading').loc.source, /loading && pendingChange/)
   assert.match(byClass('coverage-stats').loc.source, /summary.remaining/)
-  assert.match(byClass('filter-context').loc.source, /关键词仅筛选地图和清单，不改变上方覆盖统计/)
+  assert.match(byClass('filter-context').loc.source, /关键词仅筛选地图和清单，不改变上方锁站统计/)
   const empty = byClass('list-empty')
   const complete = expression(empty, 'bind', 'class')
   for (const [tables, total, keyword, expected] of [[false, 100, '', false], [true, 0, '', false], [true, 100, '不存在', false], [true, 100, '', true]]) {
     assert.equal(vm.runInNewContext(`(${complete}).complete`, { result: { has_tables: tables }, summary: { total }, mapKeyword: keyword }), expected)
   }
   assert.match(source, /unlocated:!stationCoordinates\(station\)/)
-  assert.match(source, /缺少坐标 · 保留在待检查清单/)
+  assert.match(source, /缺少坐标 · 保留在未锁定清单/)
 })
 
 test('independent authorization, cache and polling teardown remain in place', () => {

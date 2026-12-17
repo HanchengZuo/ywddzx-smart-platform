@@ -1,7 +1,7 @@
 <template>
-  <section ref="frame" class="coverage-map" :class="{ fullscreen }" aria-label="未检查站点分布">
+  <section ref="frame" class="coverage-map" :class="{ fullscreen }" aria-label="未锁定站点分布">
     <header class="coverage-map-toolbar">
-      <div><span class="pin-key" aria-hidden="true"></span><strong>未检查站点</strong><small><b>{{ located.length }}</b> 座可定位</small></div>
+      <div><span class="pin-key" aria-hidden="true"></span><strong>未锁定站点</strong><small><b>{{ located.length }}</b> 座可定位</small></div>
       <div>
         <button class="map-tool" type="button" :disabled="!mapReady" title="仅调整地图视野，不重新查询数据" @click="fit">显示全部图钉</button>
         <button class="map-tool primary" type="button" :disabled="!canFullscreen" :aria-pressed="fullscreen" @click="toggleFullscreen"><span aria-hidden="true">{{ fullscreen ? '↙' : '↗' }}</span>{{ fullscreen ? '退出全屏' : '全屏地图' }}</button>
@@ -13,13 +13,13 @@
       <div v-if="loading || error" class="coverage-map-state" role="status">
         <span v-if="loading" class="loading-ring" aria-hidden="true"></span>
         <strong>{{ error ? '暂时无法加载地图' : '正在加载地图' }}</strong>
-        <p>{{ error || '检查覆盖数据与地图资源独立加载，请稍候。' }}</p>
+        <p>{{ error || '站点锁定数据与地图资源独立加载，请稍候。' }}</p>
         <button v-if="error" class="map-tool" type="button" @click="initialize">重新加载地图</button>
       </div>
       <div v-else-if="mapReady && !located.length" class="coverage-map-empty" role="status">
-        当前视图没有可定位的待检查站点
+        当前视图没有可定位的未锁定站点
       </div>
-      <p class="coverage-map-caption">图钉仅显示未检查站点 · 点击图钉查看站点</p>
+      <p class="coverage-map-caption">图钉仅显示未锁定站点 · 点击图钉查看站点</p>
     </div>
   </section>
 </template>
@@ -78,7 +78,7 @@ function focus(station) {
   title.textContent = station.station_name
   const text = document.createElement('p')
   text.style.margin = '5px 0 0'
-  text.textContent = `${station.region} · 本周期未检查${station.address ? ' · ' + station.address : ''}`
+  text.textContent = `${station.region} · 本周期未锁定${station.address ? ' · ' + station.address : ''}`
   content.append(title, text)
   info ||= new sdk.InfoWindow({ offset: new sdk.Pixel(0, -24), autoMove: false, closeWhenClickMap: true })
   info.setContent(content)

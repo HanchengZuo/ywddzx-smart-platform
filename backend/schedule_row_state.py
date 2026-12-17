@@ -13,15 +13,25 @@ def cell_available_for_planning(cell):
 def linked_started_stations(cur, chosen, station_ids, exempt):
     if chosen['mode']=='online' or not station_ids:
         return set()
+    query, params = linked_started_query(chosen, ('station_id=ANY(%s)', [station_ids]),
+                                        ('NOT (t.id=ANY(%s))', [sorted(exempt)]))
+    cur.execute(query, params)
+    return {r['station_id'] for r in cur.fetchall()}
+
+
+def linked_started_query(chosen, station_filter, table_filter):
+    """Share the linked-board rule with the map's single query. Predicates are server SQL."""
+    station_sql, station_params = station_filter
+    table_sql, table_params = table_filter
     # Only the same saved team/day links the two field boards. Independent plans
     # must not inherit one another's locks, nor may linked plans evade a start.
     linked_mode = 'offline' if chosen['mode'] == 'annual' else 'annual'
     table_names = [c[2] for c in COLUMNS[linked_mode]]
     # Check each linked station/period once, not once per pair of checklist cells.
-    cur.execute('''WITH sources AS MATERIALIZED (
+    query = f'''WITH sources AS MATERIALIZED (
         SELECT DISTINCT station_id,scheduled_date,inspector_ids
         FROM inspection_schedule_cells
-        WHERE mode=%s AND year=%s AND period_number=%s AND station_id=ANY(%s)
+        WHERE mode=%s AND year=%s AND period_number=%s AND ({station_sql})
           AND scheduled_date IS NOT NULL AND jsonb_array_length(inspector_ids)>0
       ), linked_periods AS MATERIALIZED (
         SELECT DISTINCT linked.station_id,
@@ -41,13 +51,13 @@ def linked_started_stations(cur, chosen, station_ids, exempt):
       WHERE EXISTS (
         SELECT 1 FROM inspections ins JOIN definitions t ON t.id=ins.inspection_table_id
         WHERE ins.station_id=lp.station_id
-          AND NOT (t.id=ANY(%s))
+          AND ({table_sql})
           AND ins.inspection_date>=lp.start_day AND ins.inspection_date<lp.start_day+%s::interval
           AND (t.checklist_mode='offline' OR s.monitoring_status='未运行')
-      )''', (chosen['mode'], chosen['year'], 1 if chosen['mode']=='annual' else chosen['quarter'], station_ids,
-              linked_mode, table_names, COLUMNS['annual'][1][2], sorted(exempt),
-              '1 year' if linked_mode=='annual' else '3 months'))
-    return {r['station_id'] for r in cur.fetchall()}
+      )'''
+    return query, [chosen['mode'], chosen['year'], 1 if chosen['mode']=='annual' else chosen['quarter'],
+                   *station_params, linked_mode, table_names, COLUMNS['annual'][1][2], *table_params,
+                   '1 year' if linked_mode=='annual' else '3 months']
 
 
 def today_assignments(boards, day):

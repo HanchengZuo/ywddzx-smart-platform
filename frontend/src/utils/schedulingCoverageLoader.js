@@ -56,7 +56,7 @@ export function createCoverageLoader({ fetchCoverage, onChange, delay = 180, ttl
       const blocked = [401, 403].includes(error.response?.status)
       if (blocked) cache.clear()
       publish({ ...(blocked ? { result:null } : {}), loading:false, blocked,
-        error:error.response?.data?.error || '覆盖数据暂时无法读取，将自动重试。' })
+        error:error.response?.data?.error || '锁站数据暂时无法读取，将自动重试。' })
       return false
     } finally {
       if (controller === request) controller = null

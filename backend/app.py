@@ -802,7 +802,7 @@ PERMISSION_CATALOG = [
         "key": "view_scheduling_map",
         "name": "查看页面",
         "category": "排班地图",
-        "description": "按现场季度或视频月度查看未覆盖站点，沿用巡检记录的数据范围，不受问题审核状态影响。",
+        "description": "现场按季度、视频按月查看未锁定站点，沿用巡检记录的数据范围和巡检排班的锁站例外规则。",
         "defaults": {"root": True},
     },
     {"key": "view_staff_availability", "name": "查看页面", "category": "人员档期",

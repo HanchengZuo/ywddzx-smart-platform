@@ -1,11 +1,12 @@
-"""Read-only station coverage by inspection record, independent of issue workflow."""
+"""Read-only map of unlocked scheduling rows, independent of task completion."""
 import logging
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from flask import g, jsonify, request
 from station_plan_eligibility import plan_field
-from schedule_completion import completed_record_sql
+from inspection_schedule_catalog import COLUMNS, REGION_SUFFIX, roster
+from schedule_row_state import linked_started_query
 
 
 PERMISSION = 'view_scheduling_map'
@@ -44,26 +45,52 @@ def period(source, today=None):
 
 
 def coverage(cur, chosen, start, end, station_scope, table_scope):
+    mode = chosen['mode']
     station_where, station_params = station_scope
-    station_where = [*station_where, f's.{plan_field(chosen["mode"])} = TRUE']
+    station_where = [*station_where, f's.{plan_field(mode)} = TRUE']
     table_where, table_params = table_scope
-    cur.execute(f'''WITH eligible_tables AS MATERIALIZED (
-        SELECT t.id,t.checklist_mode FROM inspection_tables t WHERE t.checklist_mode=%s AND {' AND '.join(table_where or ['TRUE'])}
+    entries = roster(mode)
+    if mode == 'offline':
+        other_locks, other_params = linked_started_query(
+            chosen, ('station_id IN (SELECT station_id FROM station_scope)', []),
+            ('t.id IN (SELECT id FROM locking_tables)', []))
+    else:
+        other_locks = '''SELECT station_id FROM inspection_schedule_video_exceptions
+                         WHERE year=%s AND month=%s'''
+        other_params = [chosen['year'], chosen['month']]
+
+    # Resolve unique active columns before applying user scope, just like the board.
+    # Keep exempt columns eligible: even an all-exempt selection still has a roster.
+    cur.execute(f'''WITH visible_tables AS MATERIALIZED (
+        SELECT t.id FROM inspection_tables t WHERE {' AND '.join(table_where or ['TRUE'])}
+      ), eligible_tables AS MATERIALIZED (
+        SELECT MIN(id) AS id FROM inspection_tables
+        WHERE is_active AND checklist_mode=%s AND table_name=ANY(%s)
+        GROUP BY table_name HAVING COUNT(*)=1 AND MIN(id) IN (SELECT id FROM visible_tables)
+      ), locking_tables AS MATERIALIZED (
+        SELECT t.id FROM visible_tables t CROSS JOIN inspection_schedule_lock_policy p
+        WHERE p.id=1 AND NOT (t.id=ANY(p.exempt_table_ids))
       ), station_scope AS MATERIALIZED (
         SELECT s.id AS station_id,s.station_name,COALESCE(NULLIF(TRIM(s.region),''),'未填写片区') AS region,
           s.address,s.longitude,s.latitude,s.status
-        FROM stations s WHERE {' AND '.join(station_where)}
-      ), covered AS MATERIALIZED (
-        SELECT DISTINCT ins.station_id FROM inspections ins
+        FROM stations s JOIN unnest(%s::text[], %s::text[]) AS r(region,name)
+          ON r.name=TRIM(s.station_name) AND r.region=regexp_replace(TRIM(COALESCE(s.region,'')),%s,'')
+        WHERE {' AND '.join(station_where)}
+      ), other_locks AS MATERIALIZED (
+        {other_locks}
+      ), locked AS MATERIALIZED (
+        SELECT station_id FROM other_locks
+        UNION
+        SELECT ins.station_id FROM inspections ins
         JOIN eligible_tables t ON t.id=ins.inspection_table_id
+        JOIN locking_tables lt ON lt.id=t.id
         JOIN station_scope s ON s.station_id=ins.station_id
         WHERE ins.inspection_date >= %s AND ins.inspection_date < %s
-          AND {completed_record_sql('t.checklist_mode')}
       ), evaluated AS MATERIALIZED (
         SELECT s.*,c.station_id IS NOT NULL AS checked,
           COALESCE(s.longitude BETWEEN -180 AND 180 AND s.latitude BETWEEN -90 AND 90
             AND NOT (s.longitude=0 AND s.latitude=0),FALSE) AS has_coordinates
-        FROM station_scope s LEFT JOIN covered c ON c.station_id=s.station_id
+        FROM station_scope s LEFT JOIN locked c ON c.station_id=s.station_id
         WHERE EXISTS(SELECT 1 FROM eligible_tables)
       ) SELECT json_build_object(
         'has_tables',EXISTS(SELECT 1 FROM eligible_tables),
@@ -78,7 +105,9 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
         'stations',(SELECT COALESCE(json_agg(r ORDER BY region,station_name,station_id),'[]') FROM (
           SELECT station_id,station_name,region,address,longitude,latitude,status,has_coordinates
           FROM evaluated WHERE NOT checked) r)
-      ) AS data''', [chosen['mode']] + table_params + station_params + [start, end])
+      ) AS data''', [*table_params, mode, [col[2] for col in COLUMNS[mode]],
+                     [region for region, _ in entries], [name for _, name in entries], REGION_SUFFIX,
+                     *station_params, *other_params, start, end])
     return dict(cur.fetchone()['data'], period=chosen,
                 generated_at=datetime.now(ZoneInfo('Asia/Shanghai')).isoformat(timespec='seconds'))
 
@@ -106,7 +135,7 @@ def register_scheduling_map(app, *, connect, has_permission, scope):
             return jsonify(success=False, error=str(exc)), 400
         except Exception:
             logging.exception('Scheduling map coverage query failed')
-            return jsonify(success=False, error='排班覆盖数据暂时无法读取，请稍后重试。'), 500
+            return jsonify(success=False, error='站点锁定状态暂时无法读取，请稍后重试。'), 500
         finally:
             if cur:
                 cur.close()

@@ -42,8 +42,11 @@ OFFLINE_GROUPS = (
 )
 
 
+REGION_SUFFIX = r'(管理片区|片区|公司)$'
+
+
 def normalized_region(value):
-    return re.sub(r'(管理片区|片区|公司)$', '', str(value or '').strip())
+    return re.sub(REGION_SUFFIX, '', str(value or '').strip())
 
 
 def roster(mode):

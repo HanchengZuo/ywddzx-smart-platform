@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v15.0', date: '2026-12-17', title: '排班地图按整站锁定规则显示',
+    summary: '现场、视频地图和站点清单同步采用巡检排班的锁站规则。例外表的记录不再单独触发锁站，未锁定站点仍可安排其他未开始的检查表。' },
   { version: 'v14.9', date: '2026-12-16', title: '亮点列表支持导出 Excel',
     summary: '按已应用的筛选条件导出全部可见亮点，可选择字段和照片写入方式，支持后台生成和下载。' },
   { version: 'v14.8', date: '2026-12-12', title: '外部规范 Excel 批量导入',

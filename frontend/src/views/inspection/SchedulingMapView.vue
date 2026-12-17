@@ -3,9 +3,9 @@
     <section class="coverage-console surface" aria-label="检查类型与统计周期">
       <header class="scheduling-header">
         <div class="heading-copy">
-          <span class="page-kicker">排班系统 / 巡检覆盖</span>
+          <span class="page-kicker">排班系统 / 站点锁定状态</span>
           <h2>排班地图</h2>
-          <p>按巡检周期找出未检查站点，让下一步安排一目了然。</p>
+          <p>查看本周期尚未锁定的站点，安排未开始的检查表。</p>
         </div>
         <div class="sync-status" :class="{ busy:loading, warning:error || !online }" role="status" aria-live="polite">
           <i aria-hidden="true"></i><strong>{{ syncText }}</strong>
@@ -17,23 +17,23 @@
       <div class="period-section-heading"><strong><span aria-hidden="true">01</span>选择检查周期</strong><span>选好即更新，无需手动刷新</span></div>
       <div class="period-controls">
         <div class="mode-picker" role="group" aria-label="检查类型">
-          <button type="button" :aria-pressed="draft.mode === 'offline'" :class="{ active:draft.mode === 'offline' }" @click="draft.mode = 'offline'"><strong>现场检查</strong><span>季度覆盖</span></button>
-          <button type="button" :aria-pressed="draft.mode === 'online'" :class="{ active:draft.mode === 'online' }" @click="draft.mode = 'online'"><strong>视频检查</strong><span>月度覆盖</span></button>
+          <button type="button" :aria-pressed="draft.mode === 'offline'" :class="{ active:draft.mode === 'offline' }" @click="draft.mode = 'offline'"><strong>现场检查</strong><span>按季度</span></button>
+          <button type="button" :aria-pressed="draft.mode === 'online'" :class="{ active:draft.mode === 'online' }" @click="draft.mode = 'online'"><strong>视频检查</strong><span>按月</span></button>
         </div>
         <div class="period-fields">
           <label>年份<select v-model.number="draft.year" aria-label="年份"><option v-for="year in yearOptions" :key="year" :value="year">{{ year }} 年</option></select></label>
           <label v-if="draft.mode === 'offline'">季度<select v-model.number="draft.quarter" aria-label="季度"><option v-for="q in 4" :key="q" :value="q">第 {{ q }} 季度</option></select></label>
           <label v-else>月份<select v-model.number="draft.month" aria-label="月份"><option v-for="m in 12" :key="m" :value="m">{{ m }} 月</option></select></label>
         </div>
-        <div class="period-note"><strong>{{ requestedLabel }}</strong><p><span class="automatic-tag">统计口径</span>现场任一表有记录即销项，视频须有任一表经检查人确认完成。</p></div>
+        <div class="period-note"><strong>{{ requestedLabel }}</strong><p><span class="automatic-tag">统计口径</span>只有例外表产生记录时，站点仍可排班。其他排班表一旦有记录即锁站。</p></div>
       </div>
 
-      <div class="stats-heading"><strong>本周期覆盖概览</strong><span v-if="result">{{ result.period.label }} · {{ result.period.mode === 'offline' ? '现场' : '视频' }} · {{ region || '全部可见片区' }}<b v-if="loading && pendingChange">暂为上一周期数据</b></span><span v-else>等待周期数据</span></div>
-      <section class="coverage-stats" aria-label="巡检覆盖统计" :aria-busy="loading">
-        <article><span>纳入覆盖站点</span><strong>{{ result ? summary.total : '—' }}<small>座</small></strong><p>已启用对应类型的巡检计划</p></article>
-        <article class="checked"><span>已检查站点</span><strong>{{ result ? summary.checked : '—' }}<small>座</small></strong><p>已满足覆盖条件，从地图销项</p></article>
-        <article class="remaining"><span>待安排检查</span><strong>{{ result ? summary.remaining : '—' }}<small>座</small></strong><p>仍需安排本周期检查</p></article>
-        <article class="progress-card"><div><span>本周期覆盖率</span><strong>{{ result ? rate : '—' }}<small>%</small></strong><p>{{ result ? summary.checked + ' / ' + summary.total + ' 座' : '正在核对巡检记录' }}</p></div><i class="coverage-ring" :style="{ '--coverage':rate + '%' }" aria-hidden="true"></i></article>
+      <div class="stats-heading"><strong>本周期锁站概览</strong><span v-if="result">{{ result.period.label }} · {{ result.period.mode === 'offline' ? '现场' : '视频' }} · {{ region || '全部可见片区' }}<b v-if="loading && pendingChange">暂为上一周期数据</b></span><span v-else>等待周期数据</span></div>
+      <section class="coverage-stats" aria-label="站点锁定统计" :aria-busy="loading">
+        <article><span>纳入排班站点</span><strong>{{ result ? summary.total : '—' }}<small>座</small></strong><p>已启用对应类型的巡检计划</p></article>
+        <article class="checked"><span>已锁定站点</span><strong>{{ result ? summary.checked : '—' }}<small>座</small></strong><p>不再显示在地图和清单中</p></article>
+        <article class="remaining"><span>未锁定站点</span><strong>{{ result ? summary.remaining : '—' }}<small>座</small></strong><p>可安排尚未开始的检查表</p></article>
+        <article class="progress-card"><div><span>本周期锁定率</span><strong>{{ result ? rate : '—' }}<small>%</small></strong><p>{{ result ? summary.checked + ' / ' + summary.total + ' 座' : '正在核对锁站规则' }}</p></div><i class="coverage-ring" :style="{ '--coverage':rate + '%' }" aria-hidden="true"></i></article>
       </section>
       <div v-if="loading" class="sync-line" aria-hidden="true"></div>
     </section>
@@ -43,50 +43,50 @@
 
     <section v-if="result" class="coverage-workspace surface" :aria-busy="loading">
       <header class="workspace-header">
-        <div><span class="result-label">02 / 待检查站点分布</span><h3>{{ result.period.mode === 'offline' ? '现场' : '视频' }} · {{ result.period.label }}</h3><p>{{ result.period.date_from }} — {{ result.period.date_to }}</p></div>
+        <div><span class="result-label">02 / 未锁定站点分布</span><h3>{{ result.period.mode === 'offline' ? '现场' : '视频' }} · {{ result.period.label }}</h3><p>{{ result.period.date_from }} — {{ result.period.date_to }}</p></div>
         <span class="scope-badge">按账号数据范围统计</span>
       </header>
       <p v-if="loading && pendingChange" class="sync-notice" role="status"><i aria-hidden="true"></i>正在切换至 {{ requestedLabel }}，下方暂时保留上一周期结果。</p>
-      <p v-if="!result.has_tables" class="coverage-callout">当前账号可见范围内没有此类型的检查表，暂不判断站点覆盖情况。请联系管理员核对巡检记录的检查表范围。</p>
+      <p v-if="!result.has_tables" class="coverage-callout">当前账号可见范围内没有此类型的检查表，暂不判断站点锁定状态。请联系管理员核对巡检记录的检查表范围。</p>
       <p v-else-if="!summary.total" class="coverage-callout">当前范围没有启用对应巡检计划的可见站点，请核对站点计划纳入设置及账号数据范围。</p>
-      <p v-else-if="summary.remaining === 0" class="coverage-callout complete">本周期当前范围内的站点均已有对应类型巡检记录，已全部从地图销项。</p>
-      <p v-if="summary.missing_coordinates" class="coverage-callout">{{ summary.missing_coordinates }} 座待检查站点缺少有效坐标，未绘制图钉；仍计入待检查数量并保留在清单中。</p>
+      <p v-else-if="summary.remaining === 0" class="coverage-callout complete">当前范围内的站点均已锁定，本周期暂无未锁定站点。</p>
+      <p v-if="summary.missing_coordinates" class="coverage-callout">{{ summary.missing_coordinates }} 座未锁定站点缺少有效坐标，已计入统计并保留在清单中，但不显示图钉。</p>
 
       <div class="workspace-filters">
-        <label><span>站点所属地</span><select v-model="region" aria-label="站点所属地"><option value="">全部可见片区</option><option v-for="item in result.regions" :key="item.region" :value="item.region">{{ item.region }}（待查 {{ item.remaining }}）</option></select></label>
+        <label><span>站点所属地</span><select v-model="region" aria-label="站点所属地"><option value="">全部可见片区</option><option v-for="item in result.regions" :key="item.region" :value="item.region">{{ item.region }}（未锁定 {{ item.remaining }}）</option></select></label>
         <label class="station-search"><span>快速查找站点</span><input v-model.trim="keyword" type="search" maxlength="120" placeholder="输入站名、片区或地址" /></label>
-        <div class="filter-meta"><strong>{{ visibleStations.length }}<small>座待检查</small></strong><span>地图与清单同步筛选</span></div>
+        <div class="filter-meta"><strong>{{ visibleStations.length }}<small>座未锁定</small></strong><span>地图与清单同步筛选</span></div>
         <button v-if="region || keyword" type="button" class="clear-filters" @click="clearFilters">清空筛选</button>
       </div>
-      <div class="filter-context"><div v-if="region || mapKeyword" class="scope-chips" aria-label="当前地图筛选"><button v-if="region" type="button" aria-label="清除片区筛选" @click="region = ''">片区：{{ region }}<span aria-hidden="true">×</span></button><button v-if="mapKeyword" type="button" aria-label="清除关键词筛选" @click="keyword = ''">关键词：{{ mapKeyword }}<span aria-hidden="true">×</span></button></div><small>关键词仅筛选地图和清单，不改变上方覆盖统计。</small></div>
+      <div class="filter-context"><div v-if="region || mapKeyword" class="scope-chips" aria-label="当前地图筛选"><button v-if="region" type="button" aria-label="清除片区筛选" @click="region = ''">片区：{{ region }}<span aria-hidden="true">×</span></button><button v-if="mapKeyword" type="button" aria-label="清除关键词筛选" @click="keyword = ''">关键词：{{ mapKeyword }}<span aria-hidden="true">×</span></button></div><small>关键词仅筛选地图和清单，不改变上方锁站统计。</small></div>
 
       <div class="map-list-grid">
         <SchedulingMapCanvas ref="coverageMap" :stations="visibleStations" :viewport-key="viewportKey" :selected-id="selectedId" @select="selectedId = $event" />
-        <aside class="station-list-panel" aria-label="待检查站点清单">
-          <header><div><span class="list-kicker">点击清单，同步定位</span><h4>待检查站点</h4></div><span class="list-count">{{ visibleStations.length }}<small>座</small></span></header>
+        <aside class="station-list-panel" aria-label="未锁定站点清单">
+          <header><div><span class="list-kicker">点击清单，同步定位</span><h4>未锁定站点</h4></div><span class="list-count">{{ visibleStations.length }}<small>座</small></span></header>
           <div class="station-list">
             <button v-for="(station,index) in visibleStations" :key="station.station_id" type="button" class="station-row" :class="{ selected:String(selectedId) === String(station.station_id), unlocated:!stationCoordinates(station) }" :aria-pressed="String(selectedId) === String(station.station_id)" @click="selectStation(station)">
               <span class="station-number">{{ String(index + 1).padStart(2,'0') }}</span>
-              <span class="station-copy"><strong>{{ station.station_name }}<em v-if="station.status === '停业'">停业</em></strong><span>{{ station.region }}</span><small :title="station.address || '未填写地址'">{{ station.address || '未填写地址' }}</small><b>{{ stationCoordinates(station) ? '定位到地图 ↗' : '缺少坐标 · 保留在待检查清单' }}</b></span>
+              <span class="station-copy"><strong>{{ station.station_name }}<em v-if="station.status === '停业'">停业</em></strong><span>{{ station.region }}</span><small :title="station.address || '未填写地址'">{{ station.address || '未填写地址' }}</small><b>{{ stationCoordinates(station) ? '定位到地图 ↗' : '缺少坐标 · 保留在未锁定清单' }}</b></span>
             </button>
-            <div v-if="!visibleStations.length" class="list-empty" :class="{ complete:result.has_tables && summary.total > 0 && !mapKeyword }"><span aria-hidden="true">{{ mapKeyword ? '⌕' : result.has_tables && summary.total > 0 ? '✓' : '—' }}</span><strong>{{ !result.has_tables ? '暂无可核对的检查表' : !summary.total ? '当前范围暂无纳入计划的站点' : mapKeyword ? '未找到匹配站点' : '本周期当前范围已全部覆盖' }}</strong><p>{{ mapKeyword ? '可尝试其他关键词，或清空筛选。' : '已检查站点不会出现在清单和地图中。' }}</p></div>
+            <div v-if="!visibleStations.length" class="list-empty" :class="{ complete:result.has_tables && summary.total > 0 && !mapKeyword }"><span aria-hidden="true">{{ mapKeyword ? '⌕' : result.has_tables && summary.total > 0 ? '✓' : '—' }}</span><strong>{{ !result.has_tables ? '暂无可核对的检查表' : !summary.total ? '当前范围暂无纳入计划的站点' : mapKeyword ? '未找到匹配站点' : '本周期当前范围已全部锁定' }}</strong><p>{{ mapKeyword ? '可尝试其他关键词，或清空筛选。' : '已锁定站点不会出现在清单和地图中。' }}</p></div>
           </div>
         </aside>
       </div>
       <p v-if="selectionNote" class="selection-note" role="status">{{ selectionNote }}</p>
     </section>
     <section v-else class="initial-loading surface" role="status" :aria-busy="loading">
-      <div class="skeleton-title"></div><p>{{ loading ? '正在核对本周期的站点与巡检记录…' : '暂时无法显示覆盖数据，请检查网络或账号权限。' }}</p><div class="skeleton-map" aria-hidden="true"><div></div><aside><i></i><i></i><i></i></aside></div>
+      <div class="skeleton-title"></div><p>{{ loading ? '正在核对本周期的站点与巡检记录…' : '暂时无法显示锁站数据，请检查网络或账号权限。' }}</p><div class="skeleton-map" aria-hidden="true"><div></div><aside><i></i><i></i><i></i></aside></div>
     </section>
 
     <details class="methodology surface">
-      <summary><span>统计口径与数据说明</span><small>巡检记录为准 · 不受审核状态影响</small><b class="methodology-toggle" aria-hidden="true"></b></summary>
-      <p>数据以巡检记录的“巡检日期”为准，而非问题登记或审核日期。现场检查表按自然季度覆盖，视频检查表按自然月覆盖；类型取自检查表的现场/视频属性。</p>
-      <p>仅统计站点基础档案中已启用对应巡检计划的站点。关闭现场或视频计划纳入后，本站不再进入对应类型的覆盖总数、待检查清单和地图。</p>
-      <p>所选周期内，现场任一检查表有巡检记录即计覆盖；视频任一检查表须在「巡检记录」中由检查人确认完成才计覆盖。不要求完成全部检查表，不要求问题审核或站经理签名，空表按相同口径处理。</p>
-      <p>沿用当前账号巡检记录的站点、片区及检查表数据范围，但不隐藏未审核记录。在已启用对应巡检计划的可见站点中，包含停业站点；缺少坐标不会被遗漏。覆盖率按站点去重，不能作为检查表逐表完成率、整改完成率或考核结论。</p>
+      <summary><span>统计口径与数据说明</span><small>锁站不等于完成巡检</small><b class="methodology-toggle" aria-hidden="true"></b></summary>
+      <p>按巡检日期判断所属周期，现场按自然季度、视频按自然月。仅统计排班名单中已启用对应计划的站点，沿用当前账号可见的站点、片区和检查表范围。</p>
+      <p>「巡检排班管理」中勾选的例外表不会触发整站锁定。例外表本身已有记录时不能重复安排，其他未开始的表仍可排班。</p>
+      <p>非例外排班表有巡检记录即锁站，空表和视频待确认记录也算已开始。视频任务是否完成，仍以检查人确认结果为准。</p>
+      <p>现场排班与计量年度任务在同站、同日、同组关联时，关联任务也按锁站规则判断。已登记整站视频异常的站点，本月不再进入视频排班候选。</p>
       <p>更改检查类型、年份或季度／月份后自动更新；快速切换会合并请求，已查看周期在当前页面内短时缓存30秒。页面可见且联网时每分钟自动核对，后台或断网时暂停；失败后会延长重试间隔，恢复连接或返回页面时自动检查。数据以标注的核对时间为准。</p>
-      <p>片区和关键词在本页即时筛选，不增加数据库查询；关键词不改变上方片区覆盖统计。更新内容不变时保持地图位置；本页面不绘制区域圈，只提供排班参考，不会自动派工、删除记录或修改巡检计划。</p>
+      <p>片区和关键词在本页即时筛选，不增加数据库查询；关键词不改变上方片区锁站统计。更新内容不变时保持地图位置；本页面不绘制区域圈，只提供排班参考，不会自动派工、删除记录或修改巡检计划。</p>
     </details>
   </div>
   <div v-else class="surface denied">当前账号无权查看排班地图，请联系管理员授权。</div>

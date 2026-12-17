@@ -95,7 +95,12 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
         # No issues table: coverage must never depend on issue audits or presence.
         self.cur.execute('''
           CREATE TABLE stations(id int,station_name text,region text,address text,longitude numeric,latitude numeric,status text);
-          CREATE TABLE inspection_tables(id int,checklist_mode text);
+          CREATE TABLE inspection_tables(id int,checklist_mode text,table_name text,is_active boolean DEFAULT true);
+          CREATE TABLE inspection_schedule_lock_policy(id int,exempt_table_ids int[]);
+          INSERT INTO inspection_schedule_lock_policy VALUES(1,'{}');
+          CREATE TABLE inspection_schedule_cells(mode text,year int,period_number int,station_id int,
+            scheduled_date date,inspector_ids jsonb);
+          CREATE TABLE inspection_schedule_video_exceptions(year int,month int,station_id int);
           CREATE TABLE inspections(id int,station_id int,inspection_table_id int,inspection_date date,
             sign_status text,inspector_completion_status text);
           INSERT INTO stations VALUES
@@ -104,12 +109,21 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
             (5,'零坐标站','浦东',NULL,0,0,'营业'),(6,'非法坐标站','宝静',NULL,200,30,'营业');
           ALTER TABLE stations ADD COLUMN include_offline_plan boolean NOT NULL DEFAULT true;
           ALTER TABLE stations ADD COLUMN include_online_plan boolean NOT NULL DEFAULT true;
-          INSERT INTO inspection_tables VALUES(1,'offline'),(2,'offline'),(3,'online');
+          ALTER TABLE stations ADD COLUMN monitoring_status text;
+          INSERT INTO inspection_tables(id,checklist_mode,table_name) VALUES
+            (1,'offline','现场检查明细表（现场）'),(2,'offline','财务检查表（现场）'),
+            (3,'online','现场检查明细表（视频）'),(4,'offline','计量稽查检查表（现场）');
           INSERT INTO inspections VALUES
             (1,1,1,'2026-10-01','待签名确认','未确认'),(2,1,2,'2026-10-02','待签名确认','未确认'),
             (3,2,3,'2026-10-31','待签名确认','已确认完成'),(4,3,1,'2026-09-30','已签名确认','已确认'),
             (5,3,2,'2027-01-01','已签名确认','已确认');
         ''')
+
+        roster = patch('scheduling_map.roster', return_value=[
+            ('浦东', '甲站'), ('浦东', '乙站'), ('宝静', '丙站'), ('', '无坐标站'),
+            ('浦东', '零坐标站'), ('宝静', '非法坐标站')])
+        roster.start()
+        self.addCleanup(roster.stop)
 
     def tearDown(self):
         self.conn.rollback()
@@ -136,14 +150,41 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
         self.assertIn(1, [s['station_id'] for s in result['stations']])
         self.assertEqual(self.result({'mode': 'online', 'year': '2026', 'month': '11'})['summary']['checked'], 0)
 
-    def test_video_pin_only_disappears_after_record_completion(self):
+    def test_video_lock_starts_before_confirmation_unless_exempt(self):
         query = {'mode': 'online', 'year': '2026', 'month': '10'}
         self.cur.execute("UPDATE inspections SET inspector_completion_status='待检查人确认' WHERE id=3")
-        self.assertEqual(self.result(query)['summary']['checked'], 0)
-        self.assertIn(2, {s['station_id'] for s in self.result(query)['stations']})
+        self.assertNotIn(2, {s['station_id'] for s in self.result(query)['stations']})
         self.cur.execute("UPDATE inspections SET inspector_completion_status='已确认完成' WHERE id=3")
         self.assertEqual(self.result(query)['summary']['checked'], 1)
+        self.cur.execute("UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{3}'")
+        self.assertIn(2, {s['station_id'] for s in self.result(query)['stations']})
+        self.cur.execute("INSERT INTO inspection_schedule_video_exceptions VALUES(2026,10,2)")
         self.assertNotIn(2, {s['station_id'] for s in self.result(query)['stations']})
+        self.assertEqual(self.result(dict(query, month='11'))['summary']['remaining'], 6)
+
+    def test_exempt_only_mixed_and_all_exempt(self):
+        self.cur.execute("""UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{1}';
+            INSERT INTO inspections VALUES (6,2,1,'2026-10-05',NULL,NULL);
+            INSERT INTO stations(id,station_name,region) VALUES (7,'名单外','浦东')""")
+        data = self.result()
+        self.assertEqual(data['summary']['total'], 6)
+        self.assertEqual({s['station_id'] for s in data['stations']}, {2,3,4,5,6})
+        self.assertEqual(next(r for r in data['regions'] if r['region']=='浦东')['remaining'], 2)
+        self.assertEqual(self.result(tables=(['t.id=%s'], [1]))['summary']['remaining'], 6)
+        self.cur.execute("UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{1,2}'")
+        self.assertEqual(self.result()['summary']['remaining'], 6)
+        self.cur.execute("UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{}'")
+        self.assertEqual(self.result()['summary']['remaining'], 4)
+
+    def test_annual_records_only_lock_linked_non_exempt_visible_tasks(self):
+        self.cur.execute("""INSERT INTO inspections VALUES (6,2,4,'2026-11-05',NULL,NULL)""")
+        self.assertEqual(self.result()['summary']['checked'], 1)
+        self.cur.execute("""INSERT INTO inspection_schedule_cells VALUES
+            ('offline',2026,4,2,'2026-11-05','[3]'),('annual',2026,1,2,'2026-11-05','[3]')""")
+        self.assertEqual(self.result()['summary']['checked'], 2)
+        self.assertEqual(self.result(tables=(['t.id=%s'], [1]))['summary']['checked'], 1)
+        self.cur.execute("UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{4}'")
+        self.assertEqual(self.result()['summary']['checked'], 1)
 
     def test_enrollment_switches_filter_denominator_regions_and_pins_independently(self):
         self.cur.execute('UPDATE stations SET include_offline_plan=false WHERE id IN (1,3)')
