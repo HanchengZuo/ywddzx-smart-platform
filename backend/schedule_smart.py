@@ -7,13 +7,17 @@ from schedule_period import period
 
 def planning_board(board,day, *, reserved=(), replace_days=()):
     replacing = {d.isoformat() for d in replace_days} | {day.isoformat()}
+    # Overdue video assignments stay in the original inspector's inbox even
+    # before they enter the first record. Only replace explicitly selected dates.
+    release_past = board['period']['mode'] != 'online'
+    today_key = today().isoformat()
     rows=[]
     for row in board['rows']:
         cells={}
         for key,cell in row['cells'].items():
             planned = cell.get('scheduled_date') or ''
             clear=(not row['locked'] and cell['status']=='assigned' and cell_available_for_planning(cell)
-                   and (planned in replacing or planned < today().isoformat()))
+                   and (planned in replacing or (release_past and planned < today_key)))
             cells[key]=dict(cell,status='unassigned',assignees=[],plan_team=None,scheduled_date=None,overdue=False) if clear else dict(cell)
         rows.append(dict(row,cells=cells))
     if reserved:

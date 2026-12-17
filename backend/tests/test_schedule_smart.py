@@ -148,6 +148,27 @@ class SmartDatabaseTests(unittest.TestCase):
         self.assertEqual(result.status_code,200,result.json)
         self.assertEqual(self.board()['rows'][0],before)
 
+    def test_video_overdue_assignment_survives_replanning_and_pending_entry_locks_row(self):
+        saved = self.confirm().json
+        video = next(g for g in saved['groups'] if g['mode'] == 'online')
+        self.assertEqual(self.assign(video).status_code, 200)
+        for table in ('inspection_schedule_cells', 'inspection_schedule_tasks'):
+            self.cur.execute(f"UPDATE {table} SET scheduled_date='2026-10-16' WHERE mode='online' AND station_id=1")
+        self.admin.commit()
+        before = self.board('online')['rows'][0]
+        self.assertFalse(before['locked'])
+        plan = self.smart().json
+        self.assertFalse(any(g['station_id']==1 and g['mode']=='online' for g in plan['groups']))
+        self.assertEqual(self.apply(plan).status_code, 200)
+        self.assertEqual(self.board('online')['rows'][0], before)
+        self.record(station=1, table=7, inspector=video['members'][0]['id'],
+                    day='2026-10-19', completion='待检查人确认')
+        self.assertTrue(self.board('online')['rows'][0]['locked'])
+        self.assertEqual(self.assign(video).status_code, 409)
+        self.cur.execute("""SELECT count(*) AS n FROM inspection_schedule_tasks WHERE mode='online'
+                         AND station_id=1 AND scheduled_date='2026-10-16' AND status='pending'""")
+        self.assertEqual(self.cur.fetchone()['n'], 3)
+
     def test_future_plans_and_history_are_not_removed(self):
         saved=self.confirm().json
         field=next(g for g in saved['groups'] if g['mode']=='offline')

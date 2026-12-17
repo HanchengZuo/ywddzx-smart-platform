@@ -1,4 +1,4 @@
-"""Read-only map of unlocked scheduling rows, independent of task completion."""
+"""Unlocked stations and separate, confirmation-based video progress."""
 import logging
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -7,6 +7,7 @@ from flask import g, jsonify, request
 from station_plan_eligibility import plan_field
 from inspection_schedule_catalog import COLUMNS, REGION_SUFFIX, roster
 from schedule_row_state import linked_started_query
+from schedule_completion import completed_record_sql
 
 
 PERMISSION = 'view_scheduling_map'
@@ -50,6 +51,17 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
     station_where = [*station_where, f's.{plan_field(mode)} = TRUE']
     table_where, table_params = table_scope
     entries = roster(mode)
+    # Do not report partial checklist visibility as full station completion.
+    completion_summary = completion_region = ''
+    completion_sql = 'FALSE'
+    if mode == 'online':
+        required = len(COLUMNS[mode])
+        completion_sql = f"""COUNT(DISTINCT t.id)={required}
+          AND BOOL_AND(({completed_record_sql("'online'")}) IS TRUE)"""
+        completed_count = f"""CASE WHEN (SELECT COUNT(*) FROM eligible_tables)={required}
+          THEN COUNT(*) FILTER(WHERE completed) END"""
+        completion_summary = f"'completed', {completed_count},"
+        completion_region = f"{completed_count} AS completed,"
     if mode == 'offline':
         other_locks, other_params = linked_started_query(
             chosen, ('station_id IN (SELECT station_id FROM station_scope)', []),
@@ -78,28 +90,30 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
         WHERE {' AND '.join(station_where)}
       ), other_locks AS MATERIALIZED (
         {other_locks}
-      ), locked AS MATERIALIZED (
-        SELECT station_id FROM other_locks
-        UNION
-        SELECT ins.station_id FROM inspections ins
+      ), progress AS MATERIALIZED (
+        SELECT ins.station_id, BOOL_OR(lt.id IS NOT NULL) AS started,
+          {completion_sql} AS completed
+        FROM inspections ins
         JOIN eligible_tables t ON t.id=ins.inspection_table_id
-        JOIN locking_tables lt ON lt.id=t.id
+        LEFT JOIN locking_tables lt ON lt.id=t.id
         JOIN station_scope s ON s.station_id=ins.station_id
         WHERE ins.inspection_date >= %s AND ins.inspection_date < %s
+        GROUP BY ins.station_id
       ), evaluated AS MATERIALIZED (
-        SELECT s.*,c.station_id IS NOT NULL AS checked,
+        SELECT s.*,COALESCE(c.started,FALSE) OR s.station_id IN (SELECT station_id FROM other_locks) AS checked,
+          c.completed,
           COALESCE(s.longitude BETWEEN -180 AND 180 AND s.latitude BETWEEN -90 AND 90
             AND NOT (s.longitude=0 AND s.latitude=0),FALSE) AS has_coordinates
-        FROM station_scope s LEFT JOIN locked c ON c.station_id=s.station_id
+        FROM station_scope s LEFT JOIN progress c ON c.station_id=s.station_id
         WHERE EXISTS(SELECT 1 FROM eligible_tables)
       ) SELECT json_build_object(
         'has_tables',EXISTS(SELECT 1 FROM eligible_tables),
         'summary',(SELECT json_build_object('total',COUNT(*),'checked',COUNT(*) FILTER(WHERE checked),
-          'remaining',COUNT(*) FILTER(WHERE NOT checked),
+          {completion_summary} 'remaining',COUNT(*) FILTER(WHERE NOT checked),
           'missing_coordinates',COUNT(*) FILTER(WHERE NOT checked AND NOT has_coordinates)) FROM evaluated),
         'regions',(SELECT COALESCE(json_agg(r ORDER BY region),'[]') FROM (
           SELECT region,COUNT(*) AS total,COUNT(*) FILTER(WHERE checked) AS checked,
-            COUNT(*) FILTER(WHERE NOT checked) AS remaining,
+            {completion_region} COUNT(*) FILTER(WHERE NOT checked) AS remaining,
             COUNT(*) FILTER(WHERE NOT checked AND NOT has_coordinates) AS missing_coordinates
           FROM evaluated GROUP BY region) r),
         'stations',(SELECT COALESCE(json_agg(r ORDER BY region,station_name,station_id),'[]') FROM (

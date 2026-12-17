@@ -31,9 +31,24 @@
       <div class="stats-heading"><strong>本周期锁站概览</strong><span v-if="result">{{ result.period.label }} · {{ result.period.mode === 'offline' ? '现场' : '视频' }} · {{ region || '全部可见片区' }}<b v-if="loading && pendingChange">暂为上一周期数据</b></span><span v-else>等待周期数据</span></div>
       <section class="coverage-stats" aria-label="站点锁定统计" :aria-busy="loading">
         <article><span>纳入排班站点</span><strong>{{ result ? summary.total : '—' }}<small>座</small></strong><p>已启用对应类型的巡检计划</p></article>
-        <article class="checked"><span>已锁定站点</span><strong>{{ result ? summary.checked : '—' }}<small>座</small></strong><p>不再显示在地图和清单中</p></article>
-        <article class="remaining"><span>未锁定站点</span><strong>{{ result ? summary.remaining : '—' }}<small>座</small></strong><p>可安排尚未开始的检查表</p></article>
+        <article v-if="videoStats" class="lock-split">
+          <div><span>已锁定</span><strong>{{ result ? summary.checked : '—' }}</strong></div>
+          <div><span>未锁定</span><strong>{{ result ? summary.remaining : '—' }}</strong></div>
+          <p>站点数（座）</p>
+        </article>
+        <template v-else>
+          <article class="checked"><span>已锁定站点</span><strong>{{ result ? summary.checked : '—' }}<small>座</small></strong><p>不再显示在地图和清单中</p></article>
+          <article class="remaining"><span>未锁定站点</span><strong>{{ result ? summary.remaining : '—' }}<small>座</small></strong><p>可安排尚未开始的检查表</p></article>
+        </template>
         <article class="progress-card"><div><span>本周期锁定率</span><strong>{{ result ? rate : '—' }}<small>%</small></strong><p>{{ result ? summary.checked + ' / ' + summary.total + ' 座' : '正在核对锁站规则' }}</p></div><i class="coverage-ring" :style="{ '--coverage':rate + '%' }" aria-hidden="true"></i></article>
+        <article v-if="videoStats" class="progress-card completion-card">
+          <div><span>本周期完成率</span>
+            <strong>{{ completionRate ?? '—' }}<small v-if="completionRate != null">%</small></strong>
+            <p v-if="completionRate != null">全表确认 {{ summary.completed }} / {{ summary.total }} 座</p>
+            <p v-else>{{ !result ? '正在核对确认记录' : !summary.total ? '暂无纳入站点' : '可核对的视频表不足三张' }}</p>
+          </div>
+          <i v-if="completionRate != null" class="coverage-ring" :style="{ '--coverage':completionRate + '%' }" aria-hidden="true"></i>
+        </article>
       </section>
       <div v-if="loading" class="sync-line" aria-hidden="true"></div>
     </section>
@@ -84,6 +99,7 @@
       <p>按巡检日期判断所属周期，现场按自然季度、视频按自然月。仅统计排班名单中已启用对应计划的站点，沿用当前账号可见的站点、片区和检查表范围。</p>
       <p>「巡检排班管理」中勾选的例外表不会触发整站锁定。例外表本身已有记录时不能重复安排，其他未开始的表仍可排班。</p>
       <p>非例外排班表有巡检记录即锁站，空表和视频待确认记录也算已开始。视频任务是否完成，仍以检查人确认结果为准。</p>
+      <p v-if="videoStats">视频完成率 = 本月三张视频表（质量安全环保、计量稽查、现场检查明细）均已确认完成的站点数 ÷ 纳入视频排班的站点数。仅锁站、异常免检或部分确认均不视为完成。</p>
       <p>现场排班与计量年度任务在同站、同日、同组关联时，关联任务也按锁站规则判断。已登记整站视频异常的站点，本月不再进入视频排班候选。</p>
       <p>更改检查类型、年份或季度／月份后自动更新；快速切换会合并请求，已查看周期在当前页面内短时缓存30秒。页面可见且联网时每分钟自动核对，后台或断网时暂停；失败后会延长重试间隔，恢复连接或返回页面时自动检查。数据以标注的核对时间为准。</p>
       <p>片区和关键词在本页即时筛选，不增加数据库查询；关键词不改变上方片区锁站统计。更新内容不变时保持地图位置；本页面不绘制区域圈，只提供排班参考，不会自动派工、删除记录或修改巡检计划。</p>
@@ -119,6 +135,11 @@ const selectionNote = ref('')
 let keywordTimer = null
 const summary = computed(() => result.value?.regions.find(item => item.region === region.value) || result.value?.summary || { total:0,checked:0,remaining:0,missing_coordinates:0 })
 const rate = computed(() => summary.value.total ? Math.round(summary.value.checked / summary.value.total * 1000) / 10 : 0)
+const videoStats = computed(() => (result.value?.period.mode ?? draft.value.mode) === 'online')
+const completionRate = computed(() => {
+  const { completed, total } = summary.value
+  return total && completed != null ? Math.round(completed / total * 1000) / 10 : null
+})
 const visibleStations = computed(previous => {
   const rows = filterUncoveredStations(result.value?.stations || [], region.value, mapKeyword.value)
   return previous?.length === rows.length && rows.every((row, index) => row === previous[index]) ? previous : rows

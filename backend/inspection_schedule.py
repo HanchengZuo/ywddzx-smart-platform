@@ -61,8 +61,11 @@ def eligible_stations(cur, chosen, station_id=None, lock=False):
     if station_id is not None:
         clauses.append('s.id=%s')
         params.append(station_id)
+    # A new inspection takes a foreign-key share lock on its station. Wait for
+    # that insert before the final record check without blocking unrelated sites.
+    lock_sql = ' FOR UPDATE OF s' if chosen['mode'] == 'online' else ' FOR SHARE OF s'
     cur.execute('SELECT s.id,s.station_name,s.region,s.address,s.longitude,s.latitude,s.monitoring_status FROM stations s WHERE ' +
-                ' AND '.join(clauses or ['TRUE']) + (' FOR SHARE OF s' if lock else ''), params)
+                ' AND '.join(clauses or ['TRUE']) + (lock_sql if lock else ''), params)
     rows = [dict(row, sequence=roster_position(row, chosen['mode'])) for row in cur.fetchall()]
     return sorted((row for row in rows if row['sequence']), key=lambda row: (row['sequence'], row['id']))
 
@@ -217,7 +220,7 @@ def save_cell(cur, actor, data, chosen, start, end, availability_cache=None, *, 
     if not column_available(column, stations[0], chosen['mode']):
         raise PermissionError('检查表未启用或定义不唯一，不能安排。')
     required_ids=[c['table_id'] for c in columns if column_available(c,stations[0],chosen['mode'])]
-    if not (refresh_team or withdraw_personnel):
+    if chosen['mode'] == 'online' or not (refresh_team or withdraw_personnel):
         exempt = lock_policy_rules(cur)[0]
         actual = record_cells(cur,[station_id],required_ids,start,end)
         if any(tid not in exempt for _, tid in actual) or station_id in linked_started_stations(cur,chosen,[station_id],exempt):
@@ -298,7 +301,7 @@ def validate_edits(cur, edits, chosen, start, end):
         if len(stations) != 1: raise PermissionError('本站不在排班名单内，或已关闭对应计划纳入。')
         if sid in linked_locks or any((sid,c['table_id']) in actual for c in columns
                                      if c['table_id'] not in exempt and column_available(c,stations[0],chosen['mode'])):
-            raise ScheduleConflict('该站已有检查项完成，整行已锁定，不能调整或移入调度待选区。')
+            raise ScheduleConflict('该站已有巡检记录，整行已锁定，不能调整或移入调度待选区。')
         expected = {c['key'] for c in columns if column_available(c, stations[0], chosen['mode']) and (sid, c['table_id']) not in actual}
         if keys != expected:
             raise ScheduleConflict('请按站点整行安排所有尚未开始的检查表，已有巡检记录的表保持不变。')

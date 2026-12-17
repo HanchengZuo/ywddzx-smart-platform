@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v15.2', date: '2026-12-17', title: '视频排班保留跨日任务，地图区分锁定与完成',
+    summary: '智能排班不再自动改派往日未完成的视频任务。视频地图并列展示已锁定和未锁定站数，三张视频表全部确认后才计入完成率。' },
   { version: 'v15.1', date: '2026-12-17', title: '问题和亮点按提交人控制操作权限',
     summary: '组员仅可维护本人提交且未锁定的问题和亮点。范围内管理权限仅向督导组管理人员开放。问题流转记录按字段展示实际修改内容。' },
   { version: 'v15.0', date: '2026-12-17', title: '排班地图按整站锁定规则显示',

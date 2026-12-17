@@ -150,6 +150,25 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
         self.assertIn(1, [s['station_id'] for s in result['stations']])
         self.assertEqual(self.result({'mode': 'online', 'year': '2026', 'month': '11'})['summary']['checked'], 0)
 
+    def test_video_completion_requires_all_three_confirmed_in_same_month(self):
+        query = dict(mode='online', year=2026, month=10)
+        self.assertIsNone(self.result(query)['summary']['completed'])
+        self.cur.execute("""INSERT INTO inspection_tables(id,checklist_mode,table_name) VALUES
+            (5,'online','质量安全环保检查表（视频）'),(6,'online','计量稽查检查表（视频）');
+            INSERT INTO inspections VALUES
+            (6,2,3,'2026-10-02',NULL,'已确认完成'),(7,2,5,'2026-10-01',NULL,'已确认完成'),
+            (8,2,6,'2026-11-01',NULL,'已确认完成'),(9,2,6,'2026-10-31',NULL,'待检查人确认');
+            INSERT INTO inspection_schedule_video_exceptions VALUES(2026,10,1);""")
+        summary = self.result(query)['summary']
+        self.assertEqual((summary['checked'], summary['remaining'], summary['completed']), (2,4,0))
+        self.cur.execute("UPDATE inspections SET inspector_completion_status='已确认完成' WHERE id=9")
+        result = self.result(query)
+        self.assertEqual(result['summary']['completed'], 1)
+        self.assertEqual(next(r for r in result['regions'] if r['region']=='浦东')['completed'], 1)
+        self.assertIsNone(self.result(query, tables=(['t.id=3'], []))['summary']['completed'])
+        self.cur.execute("UPDATE inspections SET inspector_completion_status=NULL WHERE id=6")
+        self.assertEqual(self.result(query)['summary']['completed'], 0)
+
     def test_video_lock_starts_before_confirmation_unless_exempt(self):
         query = {'mode': 'online', 'year': '2026', 'month': '10'}
         self.cur.execute("UPDATE inspections SET inspector_completion_status='待检查人确认' WHERE id=3")
