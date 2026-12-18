@@ -118,8 +118,9 @@
       /><select v-model="region" :aria-label="title + '片区'">
         <option value="">全部片区</option>
         <option v-for="value in regions" :key="value" :value="value">{{ value }}</option></select
-      ><select v-model="state" :aria-label="title + '排班状态'">
+      ><select v-model="state" :aria-label="title + '排班状态'" @change="unassignedOnly = false">
         <option value="">全部状态</option>
+        <option value="unlocked">未锁定站点</option>
         <option value="unassigned">待排班（含需补排）</option>
         <option value="assigned">已排班（剩余应检表全已安排）</option>
         <option value="completed">已检查（整站完成）</option>
@@ -141,7 +142,11 @@
         @click="clearFilters"
       >
         清除筛选</button
-      ><span>{{ rows.length }} 个站点</span>
+      ><span aria-live="polite">{{ rows.length }} 个站点</span>
+    </div>
+    <div v-if="state === 'unlocked'" class="cell-filter-summary unlocked-summary">
+      <label><input v-model="unassignedOnly" type="checkbox" />仅看尚未派单</label>
+      <span>未锁定不等于未派单。智能排班还会核对所选日期和已有安排。<template v-if="mode === 'online'">逾期视频任务保留原派工。</template></span>
     </div>
     <div v-if="cellColor || inspectorKeyword" class="cell-filter-summary" role="status">
       <i v-if="cellColor" :style="{ background: scheduleCellColorOptions.find(o => o.value === cellColor)?.color }" aria-hidden="true"></i>
@@ -770,6 +775,7 @@ import {
 } from '@/utils/staffScheduling'
 import {
   filterScheduleRows,
+  hasUnassignedWorkOnly,
   inspectorPreview,
   scheduleCellEditable,
   scheduleRowLocked,
@@ -804,6 +810,7 @@ const error = ref(''),
   keyword = ref(''),
   region = ref(''),
   state = ref('')
+const unassignedOnly = ref(false)
 const cellColor = ref(''), inspectorKeyword = ref('')
 const hasFilters = computed(() => Boolean(keyword.value || region.value || state.value || cellColor.value || inspectorKeyword.value))
 // Browser network hints can be false even while this server remains reachable.
@@ -840,9 +847,11 @@ let controller,
 const canEdit = computed(() =>
   Boolean(board.value?.can_edit && online.value && !error.value && !blocked.value),
 )
-const rows = computed(() =>
-  filterScheduleRows(board.value?.rows || [], region.value, keyword.value, state.value, cellColor.value, inspectorKeyword.value),
-)
+const rows = computed(() => {
+  const matches = filterScheduleRows(board.value?.rows || [], region.value, keyword.value,
+    state.value, cellColor.value, inspectorKeyword.value)
+  return state.value === 'unlocked' && unassignedOnly.value ? matches.filter(hasUnassignedWorkOnly) : matches
+})
 const regions = computed(() => [...new Set((board.value?.rows || []).map((row) => row.region))])
 const counts = computed(() => scheduleCounts(rows.value))
 const displayRows = computed(() => {
@@ -1184,6 +1193,7 @@ const clearFilters = () => {
   keyword.value = ''
   region.value = ''
   state.value = ''
+  unassignedOnly.value = false
   cellColor.value = ''
   inspectorKeyword.value = ''
 }
@@ -1833,6 +1843,9 @@ input[type='search'] {
 .cell-filter-summary { display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:0 24px 12px; color:#294e65; font-size:12px; }
 .cell-filter-summary i { width:12px; height:12px; border:1px solid #a6b8c7; border-radius:3px; }
 .cell-filter-summary small { flex-basis:100%; color:#526b7d; font-size:12px; }
+.unlocked-summary { gap:8px 14px; color:#526b7d; line-height:1.6; }
+.unlocked-summary label { display:inline-flex; align-items:center; gap:7px; padding:6px 10px; border-radius:8px; background:#eaf6f5; color:#146861; font-weight:650; cursor:pointer; }
+.unlocked-summary input { margin:0; accent-color:#146861; }
 .schedule-matrix .matrix-cell.filter-match { outline:2px solid #247c9c; outline-offset:-4px; }
 .bulk-toolbar {
   display: flex;

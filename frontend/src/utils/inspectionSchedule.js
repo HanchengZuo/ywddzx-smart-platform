@@ -89,12 +89,21 @@ export function filterScheduleRows(rows, region, keyword, state = '', color = ''
         !Object.values(row.cells || {}).some((cell) => scheduleCellMatches(cell, color, person)))
       return false
     if (!state) return true
+    if (state === 'unlocked') return !scheduleRowLocked(row)
     const progress = stationScheduleProgress(row)
     if (state === 'partial_completed') return progress.partialCompleted
     if (state === 'partial_assigned') return progress.partialAssigned
     if (state === 'blocked') return progress.blocked
     return progress.status === state
   })
+}
+
+export function hasUnassignedWorkOnly(row) {
+  // A started exemption protects its own cell but not the remaining work at the station.
+  const open = Object.values(row.cells).filter(cell =>
+    cell.applicable !== false && scheduleCellEditable(cell, true),
+  )
+  return open.length > 0 && open.every(cell => cell.status === 'unassigned')
 }
 
 export function displayedInspectors(cell) {

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import {
   filterScheduleRows,
+  hasUnassignedWorkOnly,
   inspectorPreview,
   scheduleCellEditable,
   scheduleCounts,
@@ -36,6 +37,25 @@ const rows = [
     cells: { a: { status: 'unassigned' }, b: { status: 'unavailable' } },
   },
 ]
+
+test('unlocked filter follows station locks, not completion or assignment status', () => {
+  const free = { status: 'unassigned' }
+  const exempt = { locked: false, region: '浦东', station_name: '甲站', cells: { a: completed, b: free } }
+  const planned = { locked: false, region: '松金', station_name: '乙站', cells: { a: assigned, b: free } }
+  const annual = { locked: false, cells: { site: free, video: { status: 'unavailable', applicable: false } } }
+  const stations = [exempt, planned, annual,
+    { locked: true, cells: { a: free } }, // linked field board
+    { locked: true, cells: { a: { ...free, unconfirmed_count: 1 } } },
+    { cells: { a: { status: 'exception' } } },
+  ]
+  const unlocked = filterScheduleRows(stations, '', '', 'unlocked')
+  assert.deepEqual(unlocked, [exempt, planned, annual])
+  assert.deepEqual(unlocked.filter(hasUnassignedWorkOnly), [exempt, annual])
+  assert.deepEqual(filterScheduleRows(stations, '松金', '乙', 'unlocked', 'red', '人员2'), [planned])
+  assert.deepEqual(filterScheduleRows(stations, '', ''), stations)
+  assert.equal(hasUnassignedWorkOnly({ cells: { a: completed, b: { ...free, unconfirmed_count: 1 } } }), false)
+  assert.equal(hasUnassignedWorkOnly({ cells: { a: { ...assigned, overdue: true } } }), false)
+})
 
 test('blue waiting confirmation takes priority over overdue yellow without crediting completion', () => {
   const cell={status:'assigned',overdue:true,unconfirmed_count:1,pending_confirmation_count:1,row_locked:true,
