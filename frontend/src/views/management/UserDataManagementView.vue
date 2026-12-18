@@ -781,8 +781,8 @@ const scopedPermissionLayouts = {
     readonlyItems: [
       {
         key: 'creator_issue_controls',
-        name: '本人提交的问题和亮点',
-        description: '组员只能编辑、删除自己提交且尚未审核的问题和亮点，已签名或已开始整改的问题不可操作。调整检查人不改变提交人。范围内管理权限仅可分配给督导组管理人员。'
+        name: '本人负责的问题和亮点',
+        description: '组员只能编辑、删除当前由本人负责且尚未审核的问题和亮点。调整检查人后权限随之转移，已签名或已开始整改的问题仍不可操作。范围内管理权限仅可分配给督导组管理人员。'
       }
     ]
   },
@@ -1197,6 +1197,9 @@ const setScopeInheritance = (key, inherited) => {
 }
 
 const handleRolePermissionChange = (permissionKey) => {
+  if (permissionKey === 'manage_inspection_schedule_lock_policy') {
+    rolePermissionDialog.permissions.manage_inspection_schedule_pending_policy = rolePermissionDialog.permissions[permissionKey]
+  }
   if (rolePermissionDialog.permissions[permissionKey]) {
     exclusivePermissionGroups.forEach((group) => {
       if (!group.includes(permissionKey)) return

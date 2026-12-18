@@ -265,6 +265,7 @@ def main():
                     ('inspection_schedule_quotas', {'offline_count', 'online_count', 'revision', 'updated_by'}),
                     ('inspection_schedule_quota_events', {'before_value', 'after_value', 'actor_id'}),
                     ('inspection_schedule_lock_policy', {'exempt_table_ids', 'revision', 'updated_by', 'updated_at'}),
+                    ('inspection_schedule_pending_policy', {'current_cycle_only', 'revision', 'updated_by', 'updated_at'}),
                     ('inspection_schedule_lock_events', {'before_ids', 'after_ids', 'actor_id'}),
                     ('staff_availability_events', {'before_value', 'after_value', 'actor_id'}),
                     ('inspection_schedule_tasks', {'user_id', 'scheduled_date', 'team_ids', 'status', 'completion_inspection_id', 'expired_at', 'plan_team', 'dispatch_event_id'}),

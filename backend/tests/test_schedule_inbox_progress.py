@@ -64,6 +64,20 @@ class InboxDatabaseTests(unittest.TestCase):
         self.assertEqual((history['count'],len(history['tasks'])),(1,6))
         self.assertEqual(history['buckets']['history_offline']['completed'],5)
 
+    def test_video_carryover_ends_next_month_and_is_reversible(self):
+        self.video()
+        self.record(table=7, day='2026-10-20')
+        self.clock('2026-10-31')
+        self.assertEqual(self.inbox()['count'], 2)
+        self.clock('2026-11-01')
+        data = self.inbox()
+        self.assertEqual((data['count'], data['total_groups'], data['tasks']), (0, 0, []))
+        self.assertEqual(data['agenda']['online'], dict(count=0, overdue=0))
+        self.cur.execute('UPDATE inspection_schedule_pending_policy SET current_cycle_only=FALSE')
+        self.admin.commit()
+        restored = self.inbox()
+        self.assertEqual((restored['count'], len(restored['tasks'])), (2, 3))
+
     def test_video_history_keeps_period_boundary_and_deleted_evidence_reopens(self):
         self.video();self.clock('2026-10-21')
         record=self.record(table=7,inspector=3,day='2026-10-01')

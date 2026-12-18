@@ -9,9 +9,13 @@ def coverage_end_sql(alias):
       WHEN {alias}.mode='offline' THEN INTERVAL '3 months' ELSE INTERVAL '1 month' END)"""
 
 
-def progress_sql(*, all_people=False):
+def progress_sql(*, all_people=False, inbox=False):
     owner_filter = 'TRUE' if all_people else 'task.user_id=%s'
     mode = task_checklist_mode_sql()
+    # Filter before grouping: annual and quarterly assignments can share one station/day.
+    # Reconciliation and exception handling still see the full task history.
+    cycle_filter = """WHERE task.coverage_end > clock.as_of
+      OR NOT (SELECT current_cycle_only FROM inspection_schedule_pending_policy WHERE id=1)""" if inbox else ''
     return f"""WITH candidates AS MATERIALIZED (
   SELECT task.*, {coverage_end_sql('task')}::date AS coverage_end
   FROM inspection_schedule_tasks task
@@ -34,10 +38,11 @@ def progress_sql(*, all_people=False):
     waiver.id AS exception_id,waiver.reason AS exception_reason,waiver.reporter_name AS exception_reporter,
     to_char(waiver.created_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD HH24:MI:SS') AS exception_reported_at,
     CASE WHEN waiver.id IS NOT NULL THEN 'exception' WHEN matches.record_count>0 THEN 'completed' ELSE 'pending' END AS effective_status,
-    CASE WHEN task.scheduled_date=%s THEN 'today_' ELSE 'history_' END || task.mode AS bucket,
+    CASE WHEN task.scheduled_date=clock.as_of THEN 'today_' ELSE 'history_' END || task.mode AS bucket,
     MAX(CASE WHEN matches.record_count=0 AND waiver.id IS NULL THEN 1 ELSE 0 END)
       OVER(PARTITION BY task.user_id,task.scheduled_date,task.mode,task.station_id) AS group_pending
   FROM candidates task
+  CROSS JOIN (SELECT %s::date AS as_of) clock
   LEFT JOIN inspection_schedule_video_exceptions waiver ON task.mode='online'
     AND waiver.year=task.year AND waiver.month=task.period_number AND waiver.station_id=task.station_id
   LEFT JOIN LATERAL (
@@ -54,12 +59,14 @@ def progress_sql(*, all_people=False):
         AND 1=(SELECT COUNT(*) FROM inspection_tables other WHERE other.table_name=definition.table_name
           AND other.checklist_mode=definition.checklist_mode AND other.is_active=TRUE))) evidence
   ) matches ON TRUE
+  {cycle_filter}
 ), visible AS MATERIALIZED (
   SELECT * FROM progress WHERE scheduled_date=%s OR group_pending=1
 ) """
 
 PROGRESS_SQL = progress_sql()
-ALL_PEOPLE_PROGRESS_SQL = progress_sql(all_people=True)
+INBOX_PROGRESS_SQL = progress_sql(inbox=True)
+ALL_PEOPLE_PROGRESS_SQL = progress_sql(all_people=True, inbox=True)
 BUCKETS=('today_offline','today_online','history_offline','history_online')
 
 SUMMARY_COLUMNS = """COUNT(*)::int AS total,
@@ -74,7 +81,7 @@ def params(user_id,day):
 
 
 def inbox_summary(cur,user_id,day):
-    cur.execute(PROGRESS_SQL+f'SELECT bucket,{SUMMARY_COLUMNS} FROM visible GROUP BY bucket',
+    cur.execute(INBOX_PROGRESS_SQL+f'SELECT bucket,{SUMMARY_COLUMNS} FROM visible GROUP BY bucket',
                 params(user_id,day))
     buckets={key:dict(total=0,pending=0,completed=0,stations=0) for key in BUCKETS}
     exception_counts={key:0 for key in BUCKETS}
@@ -88,7 +95,7 @@ def inbox_page(cur,user_id,day,bucket,page,page_size):
     summary=inbox_summary(cur,user_id,day)
     total_groups=sum(r['stations'] for key,r in summary['buckets'].items() if bucket=='all' or key==bucket)
     page=min(page,max(1,math.ceil(total_groups/page_size)))
-    cur.execute(PROGRESS_SQL+''' , selected_groups AS (
+    cur.execute(INBOX_PROGRESS_SQL+''' , selected_groups AS (
       SELECT scheduled_date,mode,station_id FROM visible WHERE (%s='all' OR bucket=%s)
       GROUP BY scheduled_date,mode,station_id
       ORDER BY (scheduled_date=%s) DESC,scheduled_date,mode,station_id LIMIT %s OFFSET %s

@@ -1002,7 +1002,7 @@
             当前账号仅可调整该问题的检查人归属，不会修改问题描述、照片、规范或流转状态。
           </div>
           <div v-else-if="!editDialog.issue?.can_edit_issue_workflow" class="issue-edit-hint">
-            这是你提交的问题，审核前可修改问题信息。流转状态、整改和复核信息由业务流程控制。
+            你是当前检查人，审核前可修改问题信息。流转状态、整改和复核信息由业务流程控制。
           </div>
 
           <div v-if="editDialog.error" class="form-error">{{ editDialog.error }}</div>

@@ -53,14 +53,16 @@ class HighlightTests(unittest.TestCase):
             self.assertEqual(client.put('/api/highlights/1').status_code,401)
             self.assertEqual(client.delete('/api/highlights/1').status_code,401)
 
-    def test_creator_lock_and_explicit_management_permissions(self):
+    def test_current_inspector_lock_and_explicit_management_permissions(self):
         core = SimpleNamespace(**vars(api))
         core.can_view_all_inspection_issues = lambda *a: True
         core.can_view_region_inspection_issues = lambda *a: False
         core.is_inspection_table_allowed_for_user = lambda *a: True
         core.is_station_region_allowed_for_user = lambda *a: True
-        row = dict(inspector_id=2,station_id=1,inspection_table_id=1,region='浦东',audit_status='pending')
+        row = dict(inspector_id=2,submitted_by=3,station_id=1,inspection_table_id=1,region='浦东',audit_status='pending')
         caps = dict(edit=False,delete=False,change=False)
+        self.assertFalse(hl.operation_permissions(core,None,{'id':3},row,caps=caps)['can_edit'])
+        self.assertTrue(hl.operation_permissions(core,None,{'id':2},row,caps=caps)['can_delete'])
         self.assertTrue(hl.operation_permissions(core,None,{'id':2},row,caps=caps)['can_edit'])
         self.assertFalse(hl.operation_permissions(core,None,{'id':3},row,caps=caps)['can_delete'])
         self.assertFalse(hl.operation_permissions(core,None,{'id':2},dict(row,audit_status='approved'),caps=caps)['can_edit'])

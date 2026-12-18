@@ -15,7 +15,7 @@ from psycopg2.extras import RealDictCursor
 from inspection_schedule import register_inspection_schedule, save_cell, VIEW_PERMISSION, EDIT_PERMISSION
 from inspection_schedule_dispatch import register_schedule_dispatch
 from inspection_schedule_catalog import COLUMNS, roster, roster_position
-from schedule_lock_policy import MANAGE_LOCK_POLICY
+from schedule_lock_policy import MANAGE_LOCK_POLICY, MANAGE_PENDING_POLICY
 from scheduling_map import period
 
 
@@ -76,6 +76,23 @@ class ScheduleTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv('INSPECTION_SCHEDULE_DB_TEST') == '1', 'isolated database opt-in')
 class ScheduleDatabaseTest(unittest.TestCase):
+    def test_pending_policy_is_independent_of_station_locks(self):
+        url = '/api/management/inspection-schedule'
+        changes = dict(current_cycle_only=False, revision=0)
+        self.permissions.add(MANAGE_LOCK_POLICY)
+        self.assertEqual(self.client.put(url, json=changes).status_code, 403)
+        self.permissions = {MANAGE_PENDING_POLICY}
+        config = self.client.get(url).json
+        self.assertTrue(config['pending_policy']['current_cycle_only'])
+        self.assertNotIn('checklists', config)
+        self.assertEqual(self.client.put(url, json=dict(revision=0, exempt_table_ids=[1])).status_code, 403)
+        self.assertEqual(self.client.put(url, json=dict(changes, current_cycle_only='false')).status_code, 400)
+        self.assertFalse(self.client.put(url, json=changes).json['pending_policy']['current_cycle_only'])
+        self.assertEqual(self.client.put(url, json=changes).status_code, 409)
+        self.permissions.add(MANAGE_LOCK_POLICY)
+        both = self.client.get(url).json
+        self.assertEqual((both['revision'], both['pending_policy']['revision']), (0, 1))
+
     def test_station_lock_exceptions_are_permissioned_and_do_not_replan_started_cells(self):
         url='/api/management/inspection-schedule'
         self.assertEqual(self.client.get(url).status_code,403)
@@ -196,6 +213,7 @@ class ScheduleDatabaseTest(unittest.TestCase):
         self.cur.execute((Path(__file__).resolve().parents[1] / 'db/init/570_video_task_exceptions.sql').read_text())
         self.cur.execute((Path(__file__).resolve().parents[1] / 'db/init/580_driving_matrix.sql').read_text())
         self.cur.execute((Path(__file__).resolve().parents[1] / 'db/init/590_schedule_lock_policy.sql').read_text())
+        self.cur.execute((Path(__file__).resolve().parents[1] / 'db/init/591_schedule_pending_policy.sql').read_text())
         self.cur.execute((Path(__file__).resolve().parents[1] / 'db/init/595_staff_student_leaders.sql').read_text())
         # Existing scheduling scenarios explicitly qualify their leaders, not the migration default.
         self.cur.execute("UPDATE users SET has_driving_permit=TRUE WHERE id IN (2,3)")

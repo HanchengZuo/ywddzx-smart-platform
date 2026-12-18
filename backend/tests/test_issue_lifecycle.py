@@ -8,10 +8,14 @@ from app import get_db_connection, normalize_issue_row_for_response, serialize_i
 
 
 class IssueLifecycleTests(unittest.TestCase):
-    def test_assignment_does_not_transfer_creator_rights_or_unlock_audit(self):
+    def test_assignment_transfers_only_unlocked_edit_and_delete_rights(self):
         row = dict(inspector_id=2, submitted_by=1, audit_status='pending', status='待整改')
-        for uid, audit, allowed in [(1, 'pending', True), (2, 'pending', False), (1, 'approved', False)]:
-            data = normalize_issue_row_for_response(dict(row, audit_status=audit), {'id': uid, 'role': 'supervisor'})
+        for uid, changes, allowed in [
+            (1, {}, False), (2, {}, True), (2, {'audit_status': 'approved'}, False),
+            (2, {'inspection_sign_status': '已签名确认'}, False),
+            (2, {'rectification_result': '已整改'}, False), (1, {'inspector_id': None}, False),
+        ]:
+            data = normalize_issue_row_for_response(dict(row, **changes), {'id': uid, 'role': 'supervisor'})
             self.assertEqual(data['can_edit_issue'], allowed)
             self.assertEqual(data['can_delete_issue'], allowed)
             self.assertFalse(data['can_edit_issue_workflow'])

@@ -20,6 +20,10 @@ export function changePermissionOverride(overrides, key, mode, exclusiveGroups) 
 
 export function previewPersonalPermissions(base, overrides, exclusiveGroups, normalize, role) {
   const merged = { ...base, ...overrides }
+  if (Object.hasOwn(overrides, 'manage_inspection_schedule_lock_policy') &&
+      !Object.hasOwn(overrides, 'manage_inspection_schedule_pending_policy')) {
+    merged.manage_inspection_schedule_pending_policy = overrides.manage_inspection_schedule_lock_policy
+  }
   exclusiveGroups.forEach(group => {
     const chosen = group.find(key => overrides[key] === true)
     if (chosen) group.forEach(key => { merged[key] = key === chosen })

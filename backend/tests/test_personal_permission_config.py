@@ -9,6 +9,18 @@ from user_permission_config import merge_personal_permissions, replace_personal_
 
 
 class PersonalPermissionTests(unittest.TestCase):
+    def test_pending_policy_follows_lock_grants_unless_overridden(self):
+        lock, pending = 'manage_inspection_schedule_lock_policy', 'manage_inspection_schedule_pending_policy'
+        for role, personal, expected in [
+            ({}, {}, False), ({lock: True}, {}, True), ({lock: True, pending: False}, {}, False),
+            ({}, {lock: True}, True), ({}, {lock: True, pending: False}, False),
+            ({}, {pending: True}, True), ({lock: True}, {lock: False}, False),
+        ]:
+            with patch('app.get_role_permission_overrides', return_value=role.copy()), \
+                 patch('app.get_permission_overrides', return_value=personal):
+                result = api.get_effective_permissions(None, {'role': 'supervisor', 'id': 2})
+                self.assertEqual(result[pending], expected)
+
     def test_issue_management_requires_manager_role_even_with_personal_grants(self):
         base = dict.fromkeys(api.ISSUE_MANAGEMENT_KEYS, True)
         base['view_all_inspection_issues'] = True

@@ -27,9 +27,13 @@ def sync_tasks(cur, user_id):
           AND other.station_id=task.station_id AND other.column_key=task.column_key AND other.status='pending'))''',params(user_id,today()))
 
 
-def task_count(cur, user_id):
+def task_summary(cur, user_id):
     sync_tasks(cur, user_id)
-    return inbox_summary(cur,user_id,today())['count']
+    return inbox_summary(cur, user_id, today())
+
+
+def task_count(cur, user_id):
+    return task_summary(cur, user_id)['count']
 
 
 def personal_agenda(cur, user_id, summary=None):

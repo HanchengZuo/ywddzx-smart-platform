@@ -39,14 +39,14 @@ def operation_permissions(core, cur, user, row, *, scoped=False, caps=None):
     }
     allowed = scoped or (
         (core.can_view_all_inspection_issues(cur, user) or core.can_view_region_inspection_issues(cur, user)
-         or core.issue_created_by_user(user, row)
+         or core.is_current_issue_inspector(user, row)
          or (core.can_view_own_inspection_issues(cur, user) and user.get('station_id') == row['station_id']))
         and core.is_inspection_table_allowed_for_user(cur, user, row['inspection_table_id'], 'limit_issue_inspection_table_scope')
         and core.is_station_region_allowed_for_user(cur, user, row['region'], 'limit_issue_station_region_scope'))
     # Highlights never enter inspection signing or rectification; only the audit lock applies.
-    creator = core.can_user_use_creator_issue_controls(user, dict(row, status='待整改'))
-    return dict(can_edit=bool(allowed and (caps['edit'] or creator)),
-                can_delete=bool(allowed and (caps['delete'] or creator)),
+    inspector = core.can_use_inspector_issue_controls(user, dict(row, status='待整改'))
+    return dict(can_edit=bool(allowed and (caps['edit'] or inspector)),
+                can_delete=bool(allowed and (caps['delete'] or inspector)),
                 can_change_inspector=bool(allowed and caps['change']))
 
 

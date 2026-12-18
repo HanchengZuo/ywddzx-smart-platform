@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v15.3', date: '2026-12-18', title: '操作权限随检查人转移，待办支持按周期显示',
+    summary: '问题与亮点的个人编辑、删除权限随当前检查人转移，原有锁定规则不变。巡检排班管理可设置今日安排和待办总览隐藏已结束周期的未完成任务。' },
   { version: 'v15.2', date: '2026-12-17', title: '视频排班保留跨日任务，地图区分锁定与完成',
     summary: '智能排班不再自动改派往日未完成的视频任务。视频地图并列展示已锁定和未锁定站数，三张视频表全部确认后才计入完成率。' },
   { version: 'v15.1', date: '2026-12-17', title: '问题和亮点按提交人控制操作权限',

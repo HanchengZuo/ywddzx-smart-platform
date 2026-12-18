@@ -13,6 +13,9 @@ def merge_personal_permissions(base, overrides, exclusive_groups, normalize, rol
     if is_area_specialist(role):
         overrides = {key: value for key, value in overrides.items() if key not in AREA_SHARED_MENU_PERMISSIONS}
     merged = {key: overrides.get(key, value) for key, value in base.items()}
+    lock, pending = 'manage_inspection_schedule_lock_policy', 'manage_inspection_schedule_pending_policy'
+    if pending in merged and lock in overrides and pending not in overrides:
+        merged[pending] = overrides[lock]
     # An explicit personal choice wins over an inherited, mutually exclusive one.
     for group in exclusive_groups:
         chosen = [key for key in group if overrides.get(key) is True and merged.get(key)]

@@ -163,3 +163,12 @@ test('editing unrelated permissions retains a dormant explicitly configured data
   assert.deepEqual(effective, { issue: [], record: [2] })
   assert.deepEqual(personalScopeDraft(undefined, undefined), {})
 })
+
+test('pending task display follows personal lock permission unless separately configured', () => {
+  const lock = 'manage_inspection_schedule_lock_policy'
+  const pending = 'manage_inspection_schedule_pending_policy'
+  const preview = overrides => previewPersonalPermissions({ [lock]: false, [pending]: false }, overrides, [], v => v, 'supervisor')
+  assert.equal(preview({ [lock]: true })[pending], true)
+  assert.equal(preview({ [lock]: true, [pending]: false })[pending], false)
+  assert.equal(preview({ [pending]: true })[lock], false)
+})

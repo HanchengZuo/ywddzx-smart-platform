@@ -1128,6 +1128,13 @@ PERMISSION_CATALOG = [
         "defaults": {"root": True},
     },
     {
+        "key": "manage_inspection_schedule_pending_policy",
+        "name": "管理跨周期待办显示",
+        "category": "巡检排班管理",
+        "description": "设置今日安排和待办总览是否隐藏以往周期的未完成任务。默认随整站锁定规则授权，可单独调整。",
+        "defaults": {"root": True},
+    },
+    {
         "key": "manage_web_push",
         "name": "管理浏览器消息通知",
         "category": "消息通知管理",
@@ -5916,6 +5923,8 @@ def build_role_effective_permissions(cur, role):
     if role == "root":
         return {item["key"]: True for item in PERMISSION_CATALOG}
     role_overrides = get_role_permission_overrides(cur, role)
+    role_overrides.setdefault("manage_inspection_schedule_pending_policy",
+                              role_overrides.get("manage_inspection_schedule_lock_policy", False))
     if is_area_specialist(role):
         manager = build_role_effective_permissions(cur, "area_account")
         role_overrides = {**role_overrides, **{key: manager[key] for key in AREA_SHARED_MENU_PERMISSIONS}}
@@ -6695,11 +6704,11 @@ def notify_non_oil_stage(cur, issue_id, event_id, stage):
     notify_stage(cur, issue_id, event_id, stage, globals())
 
 
-def issue_created_by_user(user, issue):
+def is_current_issue_inspector(user, issue):
     if not user or not issue:
         return False
-    submitter = issue.get("submitted_by") or issue.get("inspector_id")
-    return bool(submitter and str(submitter) == str(user.get("id")))
+    inspector = issue.get("inspector_id")
+    return bool(inspector and str(inspector) == str(user.get("id")))
 
 
 def issue_station_rectification_started(issue):
@@ -6714,9 +6723,9 @@ def issue_station_rectification_started(issue):
     )
 
 
-def can_user_use_creator_issue_controls(user, issue):
+def can_use_inspector_issue_controls(user, issue):
     return (
-        issue_created_by_user(user, issue)
+        is_current_issue_inspector(user, issue)
         and is_issue_audit_pending(issue)
         and not issue_station_rectification_started(issue)
     )
@@ -6787,13 +6796,13 @@ def normalize_issue_row_for_response(
             data[key] = normalize_issue_result_for_response(data.get(key))
     if data.get("review_result") == "已整改":
         data["review_result"] = "整改通过"
-    creator_can_modify = can_user_use_creator_issue_controls(user, data)
+    inspector_can_modify = can_use_inspector_issue_controls(user, data)
     closed = is_closed_issue_status(data.get("status"))
     inspection_signed = is_issue_inspection_signed(data)
     inspection_completion_done = is_issue_inspection_completion_done(data)
     issue_mutation_locked = inspection_signed
-    creator_audit_locked = (
-        issue_created_by_user(user, data)
+    inspector_audit_locked = (
+        is_current_issue_inspector(user, data)
         and not is_issue_audit_pending(data)
         and not is_root_user(user)
         and not can_explicit_edit
@@ -6805,7 +6814,7 @@ def normalize_issue_row_for_response(
     data["inspection_locked"] = bool(issue_mutation_locked)
     if inspection_signed:
         data["operation_lock_reason"] = "已签字不可操作"
-    elif creator_audit_locked:
+    elif inspector_audit_locked:
         data["operation_lock_reason"] = "已审核，需重新判定后才能编辑删除"
     else:
         data["operation_lock_reason"] = ""
@@ -6813,13 +6822,13 @@ def normalize_issue_row_for_response(
         not issue_mutation_locked and (is_root_user(user) or (can_explicit_edit and not closed))
     )
     data["can_edit_issue"] = bool(
-        not issue_mutation_locked and (is_root_user(user) or ((can_explicit_edit or creator_can_modify) and not closed))
+        not issue_mutation_locked and (is_root_user(user) or ((can_explicit_edit or inspector_can_modify) and not closed))
     )
     data["can_delete_issue"] = bool(
         not issue_mutation_locked
         and (
             is_root_user(user)
-            or ((can_explicit_delete or creator_can_modify) and not closed)
+            or ((can_explicit_delete or inspector_can_modify) and not closed)
         )
     )
     data["can_update_rectification_photo"] = can_user_update_rectification_photo(
@@ -15862,9 +15871,10 @@ def get_notification_summary():
         my_pending_rectification_count = get_my_pending_rectification_count_for_user(cur, current_user)
         my_pending_review_count = get_my_pending_review_count_for_user(cur, current_user)
         appeal_counts = appeal_notification_counts(cur, current_user, globals())
-        from inspection_schedule_tasks import task_count, personal_agenda
-        schedule_task_pending_count = task_count(cur, current_user['id'])
-        schedule_agenda = personal_agenda(cur, current_user['id'])
+        from inspection_schedule_tasks import task_summary, personal_agenda
+        schedule_summary = task_summary(cur, current_user['id'])
+        schedule_task_pending_count = schedule_summary['count']
+        schedule_agenda = personal_agenda(cur, current_user['id'], schedule_summary)
         from certificates import unread_count as certificate_unread_count
         certificate_count = certificate_unread_count(
             cur, current_user, get_effective_permissions(cur, current_user),
@@ -31115,14 +31125,14 @@ def update_issue(issue_id):
 
         can_explicit_edit = can_edit_inspection_issues(cur, user)
         can_explicit_change_inspector = can_change_issue_inspector(cur, user)
-        creator_can_modify = can_user_use_creator_issue_controls(user, issue)
-        creator_audit_locked = issue_created_by_user(user, issue) and not is_issue_audit_pending(issue)
-        if creator_audit_locked and not can_explicit_edit and not can_explicit_change_inspector:
+        inspector_can_modify = can_use_inspector_issue_controls(user, issue)
+        inspector_audit_locked = is_current_issue_inspector(user, issue) and not is_issue_audit_pending(issue)
+        if inspector_audit_locked and not can_explicit_edit and not can_explicit_change_inspector:
             return jsonify({"success": False, "error": "该问题已审核，需审核人员重新判定为待审核后才能编辑。"}), 403
-        if not can_explicit_edit and not creator_can_modify and not can_explicit_change_inspector:
+        if not can_explicit_edit and not inspector_can_modify and not can_explicit_change_inspector:
             return jsonify({"success": False, "error": "当前账号无权编辑巡检问题。"}), 403
 
-        if creator_can_modify and not can_explicit_edit and not is_root_user(user):
+        if inspector_can_modify and not can_explicit_edit and not is_root_user(user):
             if (
                 status != "待整改"
                 or rectification_result
@@ -31134,7 +31144,7 @@ def update_issue(issue_id):
                     jsonify(
                         {
                             "success": False,
-                            "error": "上传者只能在站点整改前修改问题描述和问题照片，不能调整流转状态或整改复核信息。",
+                            "error": "当前检查人只能在站点整改前修改问题描述和问题照片，不能调整流转状态或整改复核信息。",
                         }
                     ),
                     400,
@@ -31146,7 +31156,7 @@ def update_issue(issue_id):
             can_view_own
             and user.get("station_id")
             and issue["station_id"] == user["station_id"]
-        ) and not issue_created_by_user(user, issue):
+        ) and not is_current_issue_inspector(user, issue):
             return jsonify({"success": False, "error": "当前账号无权操作该巡检问题。"}), 403
         if not is_inspection_table_allowed_for_user(
             cur,
@@ -31183,10 +31193,10 @@ def update_issue(issue_id):
                     return jsonify({"success": False, "error": "目标检查人必须具备巡检登记权限。"}), 400
                 target_inspector_id = requested_inspector_id
                 inspector_changed = True
-        elif can_explicit_change_inspector and not (can_explicit_edit or creator_can_modify):
+        elif can_explicit_change_inspector and not (can_explicit_edit or inspector_can_modify):
             return jsonify({"success": False, "error": "请选择要调整到的检查人。"}), 400
 
-        can_edit_issue_content = bool(can_explicit_edit or creator_can_modify)
+        can_edit_issue_content = bool(can_explicit_edit or inspector_can_modify)
         if not can_edit_issue_content:
             if not inspector_changed:
                 return jsonify({"success": False, "error": "当前账号只能调整检查人归属，请选择新的检查人后保存。"}), 400
@@ -31420,11 +31430,11 @@ def delete_issue(issue_id):
             )
 
         can_explicit_delete = can_delete_inspection_issues(cur, user)
-        creator_can_modify = can_user_use_creator_issue_controls(user, issue)
-        creator_audit_locked = issue_created_by_user(user, issue) and not is_issue_audit_pending(issue)
-        if creator_audit_locked and not can_explicit_delete:
+        inspector_can_modify = can_use_inspector_issue_controls(user, issue)
+        inspector_audit_locked = is_current_issue_inspector(user, issue) and not is_issue_audit_pending(issue)
+        if inspector_audit_locked and not can_explicit_delete:
             return jsonify({"success": False, "error": "该问题已审核，需审核人员重新判定为待审核后才能删除。"}), 403
-        if not can_explicit_delete and not creator_can_modify:
+        if not can_explicit_delete and not inspector_can_modify:
             return jsonify({"success": False, "error": "当前账号无权删除巡检问题。"}), 403
 
         can_view_all = can_view_all_inspection_issues(cur, user) or can_view_region_inspection_issues(cur, user)
@@ -31433,7 +31443,7 @@ def delete_issue(issue_id):
             can_view_own
             and user.get("station_id")
             and issue["station_id"] == user["station_id"]
-        ) and not issue_created_by_user(user, issue):
+        ) and not is_current_issue_inspector(user, issue):
             return jsonify({"success": False, "error": "当前账号无权操作该巡检问题。"}), 403
         if not is_inspection_table_allowed_for_user(
             cur,

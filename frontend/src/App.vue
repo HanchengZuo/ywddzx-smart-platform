@@ -1062,7 +1062,8 @@ const canManageStations = computed(() => hasPermissionKey('manage_stations') && 
 const canManageChecklists = computed(() => hasPermissionKey('manage_checklists') && isPageVisible('/management/checklists'))
 const canManageInternalStandards = computed(() => hasPermissionKey('manage_internal_standards') && isPageVisible('/management/internal-standards'))
 const canManageInspectionCompletion = computed(() => isRoot.value && isPageVisible('/management/inspection-completion'))
-const canManageScheduleLockPolicy = computed(() => hasPermissionKey('manage_inspection_schedule_lock_policy') && isPageVisible('/management/inspection-schedule'))
+const canManageScheduleLockPolicy = computed(() => isPageVisible('/management/inspection-schedule') &&
+  (hasPermissionKey('manage_inspection_schedule_lock_policy') || hasPermissionKey('manage_inspection_schedule_pending_policy')))
 const canManageAutoAudit = computed(() => hasPermissionKey('manage_auto_audit_rules') && isPageVisible('/management/auto-audit'))
 const canManageBackups = computed(() => isRoot.value && isPageVisible('/management/backups'))
 const canManageAiUsage = computed(() => hasPermissionKey('manage_ai_usage') && isPageVisible('/management/ai-usage'))

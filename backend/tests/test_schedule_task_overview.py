@@ -94,6 +94,23 @@ class OverviewDatabaseTests(unittest.TestCase):
         for query in ("page=0", "page_size=51", "bucket=bad"):
             self.assertEqual(self.client.get(PATH + "/2?" + query).status_code, 400)
 
+    def test_quarter_end_keeps_only_annual_siblings_until_year_end(self):
+        self.initialize("2026-11-01")
+        self.assertEqual(self.save().status_code, 200)
+        self.cur.execute("""UPDATE inspection_schedule_tasks SET period_start='2026-07-01',
+            scheduled_date='2026-09-30',period_number=3;
+            UPDATE inspection_schedule_tasks SET column_key='metering_site',period_start='2026-01-01',
+            period_number=1 WHERE column_key='odor'""")
+        self.admin.commit()
+        self.permissions.add(VIEW)
+        before = self.task_state()
+        self.assertEqual(self.overview()[2]["buckets"]["history_offline"]["pending"], 1)
+        self.assertEqual(self.client.get(PATH + "/2").json["tasks"][0]["column_key"], "metering_site")
+        with patch("schedule_task_overview.today", return_value=date(2027, 1, 1)):
+            self.assertEqual(self.overview()[2]["buckets"], {})
+            self.assertEqual(self.client.get(PATH + "/2").json["tasks"], [])
+        self.assertEqual(self.task_state(), before)
+
     def test_historical_visibility_is_partitioned_by_owner(self):
         self.initialize("2026-10-21")
         self.assertEqual(self.save().status_code, 200)

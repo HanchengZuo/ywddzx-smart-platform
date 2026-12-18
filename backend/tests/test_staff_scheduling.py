@@ -275,6 +275,9 @@ class StaffDatabaseTests(unittest.TestCase):
             self.cur.execute('DELETE FROM inspections WHERE id=%s', (record,)); self.admin.commit()
             self.assertEqual(self.client.get('/api/my-schedule-tasks').json['count'], 1)
         with patch('inspection_schedule_tasks.today', return_value=date(2027, 1, 6)):
+            self.assertEqual(self.client.get('/api/my-schedule-tasks').json['count'], 0)
+            self.cur.execute('UPDATE inspection_schedule_pending_policy SET current_cycle_only=FALSE')
+            self.admin.commit()
             self.assertEqual(self.client.get('/api/my-schedule-tasks').json['count'], 1)
             self.record(day='2027-01-05', inspector=2,table=7)
             self.assertEqual(self.client.get('/api/my-schedule-tasks').json['count'], 1, 'another month cannot finish the October matrix cell')
