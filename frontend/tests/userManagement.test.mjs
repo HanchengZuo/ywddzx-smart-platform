@@ -2,8 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
-import { filterPermissionGroups, countEnabledPermissions, resolvePermissionCategory, sortPermissionGroups } from '../src/utils/permissionPanel.js'
+import { distinctPermissionItems, filterPermissionGroups, countEnabledPermissions, permissionMenuGroups, resolvePermissionCategory, sortPermissionGroups } from '../src/utils/permissionPanel.js'
 import { PAGE_VISIBILITY_GROUPS } from '../src/config/pageVisibilityCatalog.js'
+import { operationsMenuPages } from '../src/config/operationsCatalog.js'
+import { schedulingMenuPages } from '../src/config/schedulingCatalog.js'
+import { certificatePages } from '../src/config/certificateCatalog.js'
 import { isSupervisorRole, SUPERVISOR_ROLE_LABELS } from '../src/utils/roles.js'
 
 const groups = [
@@ -33,7 +36,7 @@ test('permission counts show stored switches and root full access without mutati
   assert.equal(switches.edit, false)
 })
 
-for (const path of ['views/management/UserDataManagementView.vue', 'components/AccountPasswordResetDialog.vue', 'components/PermissionCategoryNav.vue']) {
+for (const path of ['views/management/UserDataManagementView.vue', 'components/AccountPasswordResetDialog.vue', 'components/PermissionCategoryNav.vue', 'components/PermissionPageHeading.vue']) {
   test(`${path} template and script compile`, () => {
     const filename = new URL('../src/' + path, import.meta.url)
     const { descriptor, errors } = parse(readFileSync(filename, 'utf8'))
@@ -42,6 +45,54 @@ for (const path of ['views/management/UserDataManagementView.vue', 'components/A
     assert.doesNotThrow(() => compileScript(descriptor, { id: 'user-management' }))
   })
 }
+
+test('permission sections and page paths match the actual sidebar including the two always-visible entries', () => {
+  const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const sidebar = app.slice(app.indexOf('class="menu-section-title"'), app.indexOf('</aside>', app.indexOf('class="menu-section-title"')))
+  const lists = { visibleOperationsPages: operationsMenuPages, visibleSchedulingPages: schedulingMenuPages, visibleCertificatePages: certificatePages }
+  const expected = []
+  let section
+  for (const match of sidebar.matchAll(/class="menu-section-title">([^<]+)|v-for="page in (visible\w+Pages)"|@click="go\('([^']+)'\)"/g)) {
+    if (match[1]) section = match[1]
+    else if (match[2]) expected.push(...lists[match[2]].map(page => [section, page.path]))
+    else expected.push([section, match[3]])
+  }
+  const pages = permissionMenuGroups([])
+  assert.deepEqual(pages.map(page => [page.section, page.path]), expected)
+  assert.equal(new Set(pages.map(page => page.path)).size, pages.length)
+  assert.match(pages.find(page => page.title === '用户数据管理').note, /仅 root/)
+  assert.match(pages.find(page => page.title === '通知中心').note, /所有登录用户/)
+  assert.deepEqual(filterPermissionGroups(pages, '通知中心', 'enabled'), [])
+  assert.deepEqual(filterPermissionGroups(pages, '证照系统').map(page => page.title), ['证照登记','证照台账','证照提醒'])
+})
+
+test('shared menus expose the same keys without double counting or mixing registration and viewing', () => {
+  const catalog = [
+    ...groups.slice(0, 1),
+    { category: '巡检信息显示', items: [{ category: '巡检信息显示', key: 'hide_inspector_contact_info', enabled: true }] },
+    { category: '证照管理', items: [{ key: 'register_all_certificates' }, { key: 'view_all_certificates' }] },
+    { category: 'AI报告生成', items: [{ key: 'view_inspection_reports' }] },
+    { category: '新增分类', items: [{ key: 'future_key' }] },
+  ]
+  const before = structuredClone(catalog)
+  const pages = permissionMenuGroups(catalog)
+  const find = title => pages.find(page => page.title === title)
+  assert.deepEqual(find('亮点列表').items, groups[0].items)
+  assert.equal(find('亮点列表').category, '巡检问题列表')
+  assert.equal(find('报告生成').items[0].key, 'view_inspection_reports')
+  assert.equal(find('证照登记').items[0].key, 'register_all_certificates')
+  assert.equal(find('证照台账').items[0].key, 'view_all_certificates')
+  assert.equal(find('证照台账').items[0], find('证照提醒').items[0])
+  assert.equal(find('新增分类').section, '其他权限')
+  assert.equal(distinctPermissionItems(pages).length, 7)
+  assert.deepEqual(catalog, before)
+  assert.equal(resolvePermissionCategory(pages, '/inspection/issues', '亮点列表'), '/inspection/highlights')
+  assert.equal(resolvePermissionCategory(pages, '/certificates/reminders'), '/certificates/reminders')
+  const matches = filterPermissionGroups(pages, '巡检信息显示', 'enabled')
+  assert.deepEqual(matches.map(page => page.title), ['巡检问题列表', '巡检记录'])
+  assert.equal(distinctPermissionItems(matches).length, 1)
+  assert.deepEqual(filterPermissionGroups(pages, 'future_key').map(page => page.title), ['新增分类'])
+})
 
 test('permission groups follow the main menu and keep unknown groups without mutating input', () => {
   const input = ['站点数据管理', '站点评分', '巡检信息显示', '专家问答', '站点地图', '运营驾驶舱', '申诉空间', 'AI报告生成', '巡检问题列表', '系统安全管理']

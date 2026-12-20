@@ -12,7 +12,8 @@
         <div class="inspector-workspace">
           <PermissionCategoryNav v-model:keyword="keyword" :groups="filteredGroups" :permissions="user.permissions || {}" :role="user.role" :active="activeCategory" controls="user-permission-inspector-detail" @select="activeCategory = $event" />
           <section id="user-permission-inspector-detail" ref="detail" class="inspector-detail" aria-live="polite">
-            <template v-if="activeGroup"><div class="inspector-category-head"><h4>{{ activeGroup.category }}</h4><span>{{ activeGroup.items.filter(item => item.enabled).length }} 项已开启</span></div>
+            <template v-if="activeGroup">
+              <PermissionPageHeading :group="activeGroup" :permissions="user.permissions || {}" :role="user.role" />
               <article v-for="permission in activeGroup.items" :key="permission.key" class="inspector-permission" :class="{ enabled: permission.enabled }">
                 <div class="inspector-permission-head"><strong>{{ permission.name }}</strong><span class="inspector-state" :class="{ enabled: permission.enabled }">{{ permission.enabled ? '已开启' : '未开启' }}</span></div>
                 <p>{{ permission.description }}</p><div class="inspector-origin"><span>{{ permission.source }}</span><code>{{ permission.key }}</code></div>
@@ -31,7 +32,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PermissionCategoryNav from './PermissionCategoryNav.vue'
-import { resolvePermissionCategory } from '../utils/permissionPanel.js'
+import PermissionPageHeading from './PermissionPageHeading.vue'
+import { distinctPermissionItems, filterPermissionGroups, permissionMenuGroups, resolvePermissionCategory } from '../utils/permissionPanel.js'
 import { permissionSummary, roleLabelFor, userPermissionGroups } from '../utils/userDirectory.js'
 
 const props = defineProps({ user: { type: Object, default: null }, catalog: { type: Array, default: () => [] }, roles: { type: Array, default: () => [] }, tables: { type: Array, default: () => [] }, roleOverrides: { type: Object, default: () => ({}) } })
@@ -42,18 +44,11 @@ const keyword = ref('')
 const status = ref('all')
 const activeCategory = ref('')
 const summary = computed(() => permissionSummary(props.user || {}, props.catalog))
-const groups = computed(() => userPermissionGroups(props.user, props.catalog, props.tables, props.roleOverrides))
-const filteredGroups = computed(() => {
-  const query = keyword.value.trim().toLocaleLowerCase()
-  return groups.value.map(group => ({ ...group, items: group.items.filter(item => (
-    (status.value === 'all' || item.enabled === (status.value === 'enabled')) &&
-    (!query || [group.category, item.name, item.description, item.key, item.source, ...(item.scope?.values || [])]
-      .some(value => String(value || '').toLocaleLowerCase().includes(query)))
-  )) })).filter(group => group.items.length)
-})
-const matchedCount = computed(() => filteredGroups.value.reduce((total, group) => total + group.items.length, 0))
-const activeGroup = computed(() => filteredGroups.value.find(group => group.category === activeCategory.value))
-watch(filteredGroups, groups => { activeCategory.value = resolvePermissionCategory(groups, activeCategory.value) }, { immediate: true })
+const groups = computed(() => permissionMenuGroups(userPermissionGroups(props.user, props.catalog, props.tables, props.roleOverrides)))
+const filteredGroups = computed(() => filterPermissionGroups(groups.value, keyword.value, status.value))
+const matchedCount = computed(() => distinctPermissionItems(filteredGroups.value).length)
+const activeGroup = computed(() => filteredGroups.value.find(group => group.path === activeCategory.value))
+watch(filteredGroups, groups => { activeCategory.value = resolvePermissionCategory(groups, activeCategory.value, keyword.value) }, { immediate: true })
 watch(activeCategory, () => { if (detail.value) detail.value.scrollTop = 0 }, { flush: 'post' })
 watch(() => props.user?.id, async id => {
   keyword.value = ''
@@ -68,7 +63,7 @@ const closeOnBackdrop = event => {
   const bounds = dialog.value.getBoundingClientRect()
   if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) emit('close')
 }
-const editUser = () => { const user = props.user; emit('close'); if (user) emit('edit', user) }
+const editUser = () => { const user = props.user; emit('close'); if (user) emit('edit', user, activeCategory.value) }
 onBeforeUnmount(() => dialog.value?.close())
 </script>
 
@@ -97,11 +92,8 @@ button { cursor: pointer; }
 .inspector-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 0 12px; color: #64748b; font-size: 12px; }
 .inspector-toolbar label { display: flex; align-items: center; gap: 8px; }
 .inspector-toolbar select { height: 32px; border: 1px solid #d7e0ea; border-radius: 8px; padding: 0 8px; background: #fff; color: #334155; font-size: 12px; }
-.inspector-workspace { display: grid; grid-template-columns: 215px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; overflow: hidden; overflow-anchor: none; }
+.inspector-workspace { display: grid; grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; overflow: hidden; overflow-anchor: none; }
 .inspector-detail { min-width: 0; min-height: 0; padding: 2px 5px; overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; overflow-anchor: none; }
-.inspector-category-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 0 14px; }
-h4 { margin: 0; color: #1d4ed8; font-size: 15px; }
-.inspector-category-head > span { color: #94a3b8; font-size: 11px; }
 .inspector-permission { border: 1px solid #e2e8f0; border-radius: 12px; padding: 15px; margin-bottom: 10px; background: #fafbfc; }
 .inspector-permission.enabled { background: #fff; }
 .inspector-permission-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }

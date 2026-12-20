@@ -42,10 +42,10 @@
       <section class="editor-card">
         <div class="section-head">
           <div>
-            <div class="section-kicker">{{ editorMode === 'permissions' ? '个性化权限' : form.id ? '编辑用户' : '新增用户' }}</div>
+            <div v-if="editorMode !== 'permissions'" class="section-kicker">{{ form.id ? '编辑用户' : '新增用户' }}</div>
             <h3 v-if="form.id" id="user-editor-title" class="editing-heading">
-              <span>{{ editorMode === 'permissions' ? '配置权限' : '账号资料' }}</span>
-              <strong>{{ form.username }}</strong>
+              <span>{{ editorMode === 'permissions' ? '个人权限' : '账号资料' }}</span>
+              <strong>{{ editorMode === 'permissions' && form.real_name ? form.real_name + ' · ' : '' }}{{ form.username }}</strong>
             </h3>
             <h3 v-else id="user-editor-title">创建系统账号</h3>
           </div>
@@ -142,11 +142,11 @@
           <div v-if="editorMode === 'permissions'" class="permission-panel">
             <div class="permission-panel-head">
               <div>
-                <strong>页面权限开关</strong>
+                <strong>菜单与操作权限</strong>
                 <p v-if="isAreaSpecialist(form.role)">巡检清单范围：{{ areaAccountRegion || '未绑定片区' }} · {{ AREA_SPECIALIST_DEPARTMENT_LABELS[form.role] }}检查表。<template v-if="form.role === 'area_safety'">可初审本片区申诉，不含终审。 </template>驾驶舱、站点地图、专家问答、检查表原件库和证照系统沿用片区经理通用权限。</p>
-                <p v-else>{{ form.role === 'root' ? 'root 固定拥有全部权限，不需要单独配置。' : '未单独设置的权限随角色通用权限变化；单独开启或关闭优先于角色设置，仍受依赖规则约束。' }}</p>
+                <p v-else>{{ form.role === 'root' ? 'root 固定拥有全部权限，不需要单独配置。' : '默认继承角色权限。个人设置优先，仍需满足权限依赖。共用权限只统计一次。' }}</p>
               </div>
-              <span class="permission-overview">{{ roleLabel(form.role) }} · {{ enabledPermissionCount }} / {{ permissions.length }} 项已开启</span>
+              <span class="permission-overview">{{ roleLabel(form.role) }} · {{ enabledPermissionCount }} / {{ personalPermissionItems.length }} 项已开启</span>
             </div>
 
             <div class="permission-workspace">
@@ -154,23 +154,11 @@
                 :permissions="form.permissions" :role="form.role" :active="activePermissionCategory"
                 controls="user-permission-detail" @select="selectPermissionCategory" />
             <div id="user-permission-detail" ref="permissionDetailRef" class="permission-groups user-permission-groups">
-              <div v-for="group in visiblePermissionGroups" :key="group.category" class="permission-group">
-                <div class="permission-group-title">
-                  <span>{{ group.category }}</span>
-                  <em v-if="group.hasScopedLayout">先定范围</em>
-                </div>
+              <p v-if="!visiblePermissionGroups.length" class="account-inheritance-note">未找到匹配的菜单或权限，请更换关键词。</p>
+              <div v-for="group in visiblePermissionGroups" :key="group.path" class="permission-group">
+                <PermissionPageHeading :group="group" :permissions="form.permissions" :role="form.role" />
 
-                <div v-if="group.readonlyItems.length" class="permission-section readonly-section">
-                  <div class="permission-section-label">通用规则</div>
-                  <label v-for="permission in group.readonlyItems" :key="permission.key"
-                    class="permission-item permission-item-readonly disabled">
-                    <input type="checkbox" checked disabled />
-                    <span>
-                      <strong>{{ permission.name }}<em>只读展示</em></strong>
-                      <small>{{ permission.description }}</small>
-                    </span>
-                  </label>
-                </div>
+                <p v-for="item in group.readonlyItems" :key="item.key" class="account-inheritance-note">{{ item.description }}</p>
 
                 <div v-if="group.scopeItems.length" class="permission-section">
                   <div class="permission-section-label">1 数据范围</div>
@@ -435,14 +423,11 @@
             :permissions="rolePermissionDialog.permissions" :role="rolePermissionDialog.role" :active="activeRolePermissionCategory"
             controls="role-permission-detail" @select="selectRolePermissionCategory" />
         <div id="role-permission-detail" ref="rolePermissionDetailRef" class="permission-groups user-permission-groups role-template-groups">
-          <p v-if="activeRolePermissionCategory === '证照管理'" class="account-inheritance-note">默认规则不可调整：站点查看、登记本站证照；片区查看、登记管辖站点证照。下面的全部站点授权分别扩大查看或登记范围，不设置编辑、删除权限。</p>
-          <div v-for="group in visibleRolePermissionGroups" :key="`role-${group.category}`" class="permission-group">
-            <div class="permission-group-title">
-              <span>{{ group.category }}</span>
-              <em v-if="group.hasScopedLayout">角色默认</em>
-            </div>
+          <p v-if="!visibleRolePermissionGroups.length" class="account-inheritance-note">未找到匹配的菜单或权限，请更换关键词。</p>
+          <div v-for="group in visibleRolePermissionGroups" :key="group.path" class="permission-group">
+            <PermissionPageHeading :group="group" :permissions="rolePermissionDialog.permissions" :role="rolePermissionDialog.role" />
 
-            <p v-if="group.category === '巡检问题列表' && group.readonlyItems.length" class="account-inheritance-note">{{ group.readonlyItems[0].description }}</p>
+            <p v-for="item in group.readonlyItems" :key="item.key" class="account-inheritance-note">{{ item.description }}</p>
             <div v-if="group.scopeItems.length" class="permission-section">
               <div class="permission-section-label">1 数据范围</div>
               <label v-for="permission in group.scopeItems" :key="permission.key" class="permission-item permission-item-scope"
@@ -606,8 +591,9 @@ import AccountPasswordResetDialog from '@/components/AccountPasswordResetDialog.
 import UserDirectory from '@/components/UserDirectory.vue'
 import UserPermissionDetailsDialog from '@/components/UserPermissionDetailsDialog.vue'
 import PermissionCategoryNav from '@/components/PermissionCategoryNav.vue'
+import PermissionPageHeading from '@/components/PermissionPageHeading.vue'
 import UserPermissionToggle from '@/components/UserPermissionToggle.vue'
-import { filterPermissionGroups, resolvePermissionCategory, sortPermissionGroups } from '@/utils/permissionPanel'
+import { distinctPermissionItems, filterPermissionGroups, permissionMenuGroups, resolvePermissionCategory } from '@/utils/permissionPanel'
 import { AREA_SHARED_MENU_PERMISSIONS, AREA_SPECIALIST_DEPARTMENT_LABELS, isAreaRole, isAreaSpecialist, isSupervisorRole } from '@/utils/roles'
 import RegionalRoleSelect from '@/components/RegionalRoleSelect.vue'
 import { changePermissionOverride, personalScopeDraft, previewPersonalPermissions } from '@/utils/userDirectory'
@@ -827,7 +813,7 @@ const rolePermissionDialog = reactive({
   error: ''
 })
 
-const buildPermissionGroupsFor = (role, includeReadonlyItems = true) => {
+const buildPermissionGroupsFor = (role) => {
   const groups = []
   permissions.value.forEach((permission) => {
     if (permission.allowed_roles && !permission.allowed_roles.includes(role)) return
@@ -843,7 +829,7 @@ const buildPermissionGroupsFor = (role, includeReadonlyItems = true) => {
     group.items.push(permission)
   })
 
-  return sortPermissionGroups(groups).map((group) => {
+  return permissionMenuGroups(groups).map((group) => {
     const layout = scopedPermissionLayouts[group.category]
     if (!layout) {
       return {
@@ -858,7 +844,7 @@ const buildPermissionGroupsFor = (role, includeReadonlyItems = true) => {
 
     const scopeKeys = new Set(layout.scopeKeys || [])
     const actionKeys = new Set(layout.actionKeys || [])
-    const readonlyItems = (['证照管理', '我的待整改问题', '我的待复核问题'].includes(group.category) || ((includeReadonlyItems || group.category === '巡检问题列表') && isSupervisorRole(role))) ? (layout.readonlyItems || []) : []
+    const readonlyItems = group.category === '巡检问题列表' && !isSupervisorRole(role) ? [] : (layout.readonlyItems || [])
     return {
       ...group,
       hasScopedLayout: true,
@@ -870,18 +856,19 @@ const buildPermissionGroupsFor = (role, includeReadonlyItems = true) => {
   })
 }
 
-const groupedPermissions = computed(() => buildPermissionGroupsFor(form.role, true))
+const groupedPermissions = computed(() => buildPermissionGroupsFor(form.role))
 const filteredPermissionGroups = computed(() => filterPermissionGroups(groupedPermissions.value, permissionKeyword.value))
-const visiblePermissionGroups = computed(() => filteredPermissionGroups.value.filter((group) => group.category === activePermissionCategory.value))
-const enabledPermissionCount = computed(() => permissions.value.filter((item) => form.role === 'root' || form.permissions[item.key]).length)
+const visiblePermissionGroups = computed(() => filteredPermissionGroups.value.filter(group => group.path === activePermissionCategory.value))
+const personalPermissionItems = computed(() => distinctPermissionItems(groupedPermissions.value))
+const enabledPermissionCount = computed(() => personalPermissionItems.value.filter(item => form.role === 'root' || form.permissions[item.key]).length)
 watch(filteredPermissionGroups, (groups) => {
-  activePermissionCategory.value = resolvePermissionCategory(groups, activePermissionCategory.value)
+  activePermissionCategory.value = resolvePermissionCategory(groups, activePermissionCategory.value, permissionKeyword.value)
 }, { immediate: true })
-const roleTemplatePermissionGroups = computed(() => buildPermissionGroupsFor(rolePermissionDialog.role, false))
+const roleTemplatePermissionGroups = computed(() => buildPermissionGroupsFor(rolePermissionDialog.role))
 const filteredRolePermissionGroups = computed(() => filterPermissionGroups(roleTemplatePermissionGroups.value, rolePermissionKeyword.value))
-const visibleRolePermissionGroups = computed(() => filteredRolePermissionGroups.value.filter((group) => group.category === activeRolePermissionCategory.value))
+const visibleRolePermissionGroups = computed(() => filteredRolePermissionGroups.value.filter(group => group.path === activeRolePermissionCategory.value))
 watch(filteredRolePermissionGroups, (groups) => {
-  activeRolePermissionCategory.value = resolvePermissionCategory(groups, activeRolePermissionCategory.value)
+  activeRolePermissionCategory.value = resolvePermissionCategory(groups, activeRolePermissionCategory.value, rolePermissionKeyword.value)
 }, { immediate: true })
 const roleTemplateRoles = computed(() => roles.value.filter((item) => item.value !== 'root'))
 
@@ -1272,6 +1259,8 @@ const loadRoleTemplatePermissions = () => {
 }
 
 const openRolePermissionDialog = () => {
+  rolePermissionKeyword.value = ''
+  activeRolePermissionCategory.value = resolvePermissionCategory(roleTemplatePermissionGroups.value, '')
   const firstRole = roleTemplateRoles.value.find((item) => item.value === rolePermissionDialog.role) || roleTemplateRoles.value[0]
   rolePermissionDialog.role = firstRole?.value || 'supervisor'
   loadRoleTemplatePermissions()
@@ -1604,10 +1593,14 @@ const startEdit = (user, mode = 'account') => {
     : ''
   if (isAreaSpecialist(user.role)) form.inspection_table_scope_ids = normalizeInspectionScopeMap(user.inspection_table_scope_ids)
   formError.value = ''
-  setMessage(`已进入【${user.username}】编辑状态。`, 'info')
+  setMessage('')
 }
 
-const startPermissionEdit = user => startEdit(user, 'permissions')
+const startPermissionEdit = (user, path) => {
+  startEdit(user, 'permissions')
+  permissionKeyword.value = ''
+  activePermissionCategory.value = resolvePermissionCategory(groupedPermissions.value, path)
+}
 
 const fetchUsers = async () => {
   if (!hasPermission) return
@@ -1878,7 +1871,8 @@ onBeforeUnmount(() => {
 .permission-mode .section-head, .permission-mode .form-actions, .permission-mode .form-error { flex-shrink: 0; }
 .permission-mode .form-actions { margin-top: 16px; }
 .account-inheritance-note { grid-column: 1 / -1; margin: 0; padding: 12px; border-radius: 10px; background: #eff6ff; color: #3e6090; font-size: 12px; line-height: 1.8; }
-.permission-mode .permission-section { grid-template-columns: 1fr; }
+.permission-mode .editing-heading > strong { overflow-wrap: anywhere; max-width: 100%; }
+.permission-mode .section-head > div { min-width: 0; }
 @media (max-width: 600px) { .user-editor-dialog { padding: 16px; } .user-editor-dialog .basic-form { grid-template-columns: 1fr; padding: 14px; } }
 .scope-inheritance { display: flex; align-items: center; gap: 8px; padding: 12px 0; color: #2563eb; font-size: 12px; }
 
@@ -2111,10 +2105,9 @@ onBeforeUnmount(() => {
 
 .permission-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .permission-overview { flex-shrink: 0; padding: 7px 11px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; color: #1d4ed8; font-size: 12px; font-weight: 800; }
-.permission-workspace { display: grid; grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 18px; height: min(68vh, 720px); min-height: 360px; overflow: hidden; overflow-anchor: none; }
+.permission-workspace { display: grid; grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 16px; height: min(68vh, 720px); min-height: 360px; overflow: hidden; overflow-anchor: none; }
 .permission-groups.user-permission-groups { display: block; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-gutter: stable; }
 .user-permission-groups .permission-group { padding: 20px; }
-.user-permission-groups .permission-group-title { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; font-size: 16px; }
 .user-permission-groups .permission-section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; }
 .user-permission-groups .permission-section-label { grid-column: 1 / -1; margin-bottom: 2px; }
 .user-permission-groups .permission-item { min-width: 0; margin: 0; padding: 12px; border: 1px solid #e2e8f0; border-radius: 11px; background: #fff; cursor: pointer; }
@@ -2123,8 +2116,8 @@ onBeforeUnmount(() => {
 .user-permission-groups .permission-item > span { min-width: 0; overflow-wrap: anywhere; }
 .user-permission-groups .permission-item input { width: 16px; height: 16px; accent-color: #2563eb; }
 .user-permission-groups .permission-section .permission-item:first-of-type { border-top: 1px solid #e2e8f0; }
-.user-permission-groups .readonly-section { grid-template-columns: 1fr; }
-.user-permission-groups .permission-item strong em { white-space: nowrap; }
+.permission-mode .user-permission-groups .permission-section { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.user-permission-groups .account-inheritance-note { margin-bottom: 14px; }
 .user-permission-groups .inspection-scope-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
 .user-permission-groups .inspection-scope-item { min-width: 0; }
 
@@ -2145,27 +2138,6 @@ onBeforeUnmount(() => {
   border: 1px solid #e2e8f0;
   border-radius: 16px;
   background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
-}
-
-.permission-group-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-  color: #1d4ed8;
-  font-size: 13px;
-  font-weight: 900;
-}
-
-.permission-group-title em {
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: #eef6ff;
-  color: #2563eb;
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 900;
 }
 
 .permission-section + .permission-section {
@@ -2214,29 +2186,10 @@ onBeforeUnmount(() => {
   border-left: 3px solid #dbeafe;
 }
 
-.permission-item-readonly {
-  margin-top: 6px;
-  padding: 10px;
-  border: 1px dashed #cbd5e1;
-  border-radius: 14px;
-  background: #f8fafc;
-}
-
 .permission-item strong {
   display: block;
   color: #0f172a;
   font-size: 13px;
-}
-
-.permission-item strong em {
-  margin-left: 7px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #e2e8f0;
-  color: #475569;
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 900;
 }
 
 .permission-item small {
@@ -2799,13 +2752,6 @@ onBeforeUnmount(() => {
     linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
 }
 
-.role-template-groups .permission-group-title {
-  margin-bottom: 14px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #e2e8f0;
-  font-size: 15px;
-}
-
 .role-template-groups .permission-section {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
@@ -2880,7 +2826,9 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 980px) {
-  .permission-panel-head { flex-direction: column; gap: 0; margin-bottom: 14px; }
+  .permission-panel-head { flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .permission-panel-head p { margin: 4px 0; font-size: 12px; }
+  .permission-mode .permission-panel { padding: 10px; }
   .permission-workspace { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
   .user-permission-groups .permission-group { padding: 14px; }
 
