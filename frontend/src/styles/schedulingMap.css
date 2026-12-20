@@ -298,22 +298,6 @@ summary:focus-visible {
   color: var(--coverage-muted);
   line-height: 1.6;
 }
-.coverage-stats .checked {
-  border-color: #bfded1;
-  border-left-color: #2a8065;
-  background: #eff8f3;
-}
-.coverage-stats .checked strong {
-  color: #1d6a50;
-}
-.coverage-stats .remaining {
-  border-color: #e5cc9e;
-  border-left-color: #b77a1a;
-  background: #fff6e6;
-}
-.coverage-stats .remaining strong {
-  color: #895207;
-}
 .coverage-stats .lock-split {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

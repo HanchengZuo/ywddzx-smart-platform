@@ -63,6 +63,10 @@ test('clearing filters changes only the two local drafts, not the period, source
 })
 
 test('displayed totals keep the returned-period attribution and never imply completion without visible tables or stations', () => {
+  assert.equal(expression(byClass('completion-card'), 'if'), undefined)
+  assert.equal(expression(byClass('lock-split'), 'if'), undefined)
+  assert.match(byClass('completion-card').loc.source, /summary.completed.*summary.total/)
+  assert.match(source, /offline: '全表已检查'/)
   assert.match(byClass('stats-heading').loc.source, /result.period.label/)
   assert.match(byClass('stats-heading').loc.source, /loading && pendingChange/)
   assert.match(byClass('coverage-stats').loc.source, /summary.remaining/)

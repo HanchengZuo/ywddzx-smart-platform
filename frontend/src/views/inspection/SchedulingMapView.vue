@@ -35,21 +35,17 @@
       <div class="stats-heading"><strong>本周期进度概览</strong><span v-if="result">{{ result.period.label }} · {{ modeLabels[result.period.mode] }} · {{ region || '全部可见片区' }}<b v-if="loading && pendingChange">暂为上一周期数据</b></span><span v-else>等待周期数据</span></div>
       <section class="coverage-stats" aria-label="站点锁定统计" :aria-busy="loading">
         <article><span>纳入排班站点</span><strong>{{ result ? summary.total : '—' }}<small>座</small></strong><p>{{ displayMode === 'annual' ? '沿用现场巡检计划的站点范围' : '已启用对应类型的巡检计划' }}</p></article>
-        <article v-if="showCompletion" class="lock-split">
+        <article class="lock-split">
           <div><span>已锁定</span><strong>{{ result ? summary.checked : '—' }}</strong></div>
           <div><span>未锁定</span><strong>{{ result ? summary.remaining : '—' }}</strong></div>
           <p>站点数（座）</p>
         </article>
-        <template v-else>
-          <article class="checked"><span>已锁定站点</span><strong>{{ result ? summary.checked : '—' }}<small>座</small></strong><p>不再显示在地图和清单中</p></article>
-          <article class="remaining"><span>未锁定站点</span><strong>{{ result ? summary.remaining : '—' }}<small>座</small></strong><p>可安排尚未开始的检查表</p></article>
-        </template>
         <article class="progress-card"><div><span>本周期锁定率</span><strong>{{ result ? rate : '—' }}<small>%</small></strong><p>{{ result ? summary.checked + ' / ' + summary.total + ' 座' : '正在核对锁站规则' }}</p></div><i class="coverage-ring" :style="{ '--coverage':rate + '%' }" aria-hidden="true"></i></article>
-        <article v-if="showCompletion" class="progress-card completion-card">
+        <article class="progress-card completion-card">
           <div><span>本周期完成率</span>
             <strong>{{ completionRate ?? '—' }}<small v-if="completionRate != null">%</small></strong>
-            <p v-if="completionRate != null">{{ videoStats ? '全表确认' : '年度已覆盖' }} {{ summary.completed }} / {{ summary.total }} 座</p>
-            <p v-else>{{ !result ? '正在核对确认记录' : !summary.total ? '暂无纳入站点' : videoStats ? '可核对的视频表不足三张' : '可核对的计量表不完整' }}</p>
+            <p v-if="completionRate != null">{{ completionLabels[displayMode] }} {{ summary.completed }} / {{ summary.total }} 座</p>
+            <p v-else>{{ completionHint }}</p>
           </div>
           <i v-if="completionRate != null" class="coverage-ring" :style="{ '--coverage':completionRate + '%' }" aria-hidden="true"></i>
         </article>
@@ -103,7 +99,8 @@
       <p>按巡检日期判断所属周期，现场按自然季度、计量按自然年、视频按自然月。仅统计排班名单中已启用对应计划的站点，沿用当前账号可见的站点、片区和检查表范围。</p>
       <p>「巡检排班管理」中勾选的例外表不会触发整站锁定。例外表本身已有记录时不能重复安排，其他未开始的表仍可排班。</p>
       <p>非例外排班表有巡检记录即锁站，空表和视频待确认记录也算已开始。视频任务是否完成，仍以检查人确认结果为准。</p>
-      <p v-if="videoStats">视频完成率 = 本月三张视频表（质量安全环保、计量稽查、现场检查明细）均已确认完成的站点数 ÷ 纳入视频排班的站点数。仅锁站、异常免检或部分确认均不视为完成。</p>
+      <p v-if="displayMode === 'offline'">现场完成率 = 本季度所有应检现场表均有巡检记录的站点数 ÷ 纳入现场排班的站点数。空表也算记录，不要求审核或签名。锁站例外表仍需检查，年度计量表单独统计。</p>
+      <p v-if="displayMode === 'online'">视频完成率 = 本月三张视频表（质量安全环保、计量稽查、现场检查明细）均已确认完成的站点数 ÷ 纳入视频排班的站点数。仅锁站、异常免检或部分确认均不视为完成。</p>
       <p v-if="displayMode === 'annual'">计量完成率 = 年内完成任一适用计量检查的站点数 ÷ 纳入计量排班的站点数。计量现场有记录即完成；计量视频仅适用于监控未运行站点，须由检查人确认完成。联动锁站和仅派工均不计入完成。</p>
       <p>现场排班与计量年度任务在同站、同日、同组关联时，关联任务也按锁站规则判断。已登记整站视频异常的站点，本月不再进入视频排班候选。</p>
       <p>更改检查类型、年份或季度／月份后自动更新；快速切换会合并请求，已查看周期在当前页面内短时缓存30秒。页面可见且联网时每分钟自动核对，后台或断网时暂停；失败后会延长重试间隔，恢复连接或返回页面时自动检查。数据以标注的核对时间为准。</p>
@@ -141,12 +138,16 @@ let keywordTimer = null
 const summary = computed(() => result.value?.regions.find(item => item.region === region.value) || result.value?.summary || { total:0,checked:0,remaining:0,missing_coordinates:0 })
 const rate = computed(() => summary.value.total ? Math.round(summary.value.checked / summary.value.total * 1000) / 10 : 0)
 const modeLabels = { offline: '现场', annual: '计量', online: '视频' }
+const completionLabels = { offline: '全表已检查', annual: '年度已覆盖', online: '全表确认' }
 const displayMode = computed(() => result.value?.period.mode ?? draft.value.mode)
-const videoStats = computed(() => displayMode.value === 'online')
-const showCompletion = computed(() => videoStats.value || displayMode.value === 'annual')
 const completionRate = computed(() => {
   const { completed, total } = summary.value
   return total && completed != null ? Math.round(completed / total * 1000) / 10 : null
+})
+const completionHint = computed(() => {
+  if (!result.value) return '正在核对巡检记录'
+  if (result.value.has_tables && !summary.value.total) return '暂无纳入站点'
+  return '可核对的' + modeLabels[displayMode.value] + '表不完整'
 })
 const visibleStations = computed(previous => {
   const rows = filterUncoveredStations(result.value?.stations || [], region.value, mapKeyword.value)

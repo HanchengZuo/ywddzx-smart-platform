@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v15.4.1', date: '2026-12-20', title: '巡检进度地图新增现场检查完成率',
+    summary: '本季度所有应检现场表均有巡检记录的站点才计入完成。全站及片区概览分别展示锁定率和完成率。' },
   { version: 'v15.4', date: '2026-12-20', title: '巡检进度地图新增年度计量检查',
     summary: '排班地图更名为巡检进度地图。新增计量检查，可按年份、片区查看年度完成率、锁定率及未锁定站点分布。' },
   { version: 'v15.3.1', date: '2026-12-18', title: '巡检排班支持筛选未锁定站点',

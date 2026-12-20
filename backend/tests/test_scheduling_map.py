@@ -140,11 +140,31 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
 
     def test_any_one_table_counts_even_unsigned_incomplete_zero_issue_records(self):
         result = self.result()
-        self.assertEqual(result['summary'], dict(total=6, checked=1, remaining=5, missing_coordinates=3))
+        self.assertEqual(result['summary'], dict(total=6, checked=1, completed=None, remaining=5, missing_coordinates=3))
         self.assertEqual({s['station_id'] for s in result['stations']}, {2, 3, 4, 5, 6})
         self.assertEqual(len(result['regions']), 3)
         self.assertIn('未填写片区', [r['region'] for r in result['regions']])
         self.assertEqual(next(r for r in result['regions'] if r['region'] == '浦东')['checked'], 1)
+
+    def test_field_completion_requires_each_quarterly_table_even_if_lock_exempt(self):
+        self.cur.execute("""INSERT INTO inspection_tables(id,checklist_mode,table_name) VALUES
+            (5,'offline','环境无异味管理检查表（现场）'),(6,'offline','设备设施检查表（现场）'),
+            (7,'offline','质量安全环保检查表（现场）'),(8,'offline','非油检查表（现场）');
+            UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{8}';
+            INSERT INTO inspections VALUES
+            (6,1,5,'2026-10-01',NULL,NULL),(7,1,6,'2026-11-12',NULL,NULL),
+            (8,1,7,'2026-12-01',NULL,NULL),(9,1,7,'2026-12-02',NULL,NULL),
+            (10,1,8,'2026-09-30',NULL,NULL),(11,1,4,'2026-12-01',NULL,NULL)""")
+        summary = self.result()['summary']
+        self.assertEqual((summary['checked'], summary['completed']), (1, 0))
+        self.cur.execute("INSERT INTO inspections VALUES (12,1,8,'2026-12-31','待签名确认','未确认')")
+        result = self.result()
+        self.assertEqual(result['summary']['completed'], 1)
+        self.assertEqual({r['region']: r['completed'] for r in result['regions']},
+                         {'浦东': 1, '宝静': 0, '未填写片区': 0})
+        self.assertIsNone(self.result(tables=(['t.id<>8'], []))['summary']['completed'])
+        self.cur.execute('DELETE FROM inspections WHERE id=12')
+        self.assertEqual(self.result()['summary']['completed'], 0)
 
     def test_video_uses_selected_month_and_not_offline_records(self):
         result = self.result({'mode': 'online', 'year': '2026', 'month': '10'})
@@ -241,7 +261,7 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
         self.cur.execute('UPDATE stations SET include_offline_plan=false WHERE id IN (1,3)')
         self.cur.execute('UPDATE stations SET include_online_plan=false WHERE id IN (2,4)')
         offline = self.result()
-        self.assertEqual(offline['summary'], dict(total=4, checked=0, remaining=4, missing_coordinates=3))
+        self.assertEqual(offline['summary'], dict(total=4, checked=0, completed=None, remaining=4, missing_coordinates=3))
         self.assertEqual({row['station_id'] for row in offline['stations']}, {2,4,5,6})
         self.assertEqual(sum(row['total'] for row in offline['regions']), 4)
         online = self.result({'mode': 'online', 'year': '2026', 'month': '10'})
@@ -262,7 +282,7 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
 
     def test_scope_applies_to_denominator_coverage_and_pins(self):
         result = self.result(stations=(['s.region=%s'], ['浦东']), tables=(['t.id=%s'], [2]))
-        self.assertEqual(result['summary'], dict(total=3, checked=1, remaining=2, missing_coordinates=1))
+        self.assertEqual(result['summary'], dict(total=3, checked=1, completed=None, remaining=2, missing_coordinates=1))
         self.assertTrue(all(s['region'] == '浦东' for s in result['stations']))
         result = self.result(stations=(['s.id=%s'], [3]))
         self.assertEqual(result['stations'][0]['status'], '停业')
@@ -277,7 +297,7 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
 
     def test_fully_covered_has_no_pins(self):
         result = self.result(stations=(['s.id=%s'], [1]))
-        self.assertEqual(result['summary'], dict(total=1, checked=1, remaining=0, missing_coordinates=0))
+        self.assertEqual(result['summary'], dict(total=1, checked=1, completed=None, remaining=0, missing_coordinates=0))
         self.assertEqual(result['stations'], [])
 
     def test_response_only_includes_uncovered_station_coordinates_without_region_geometry(self):

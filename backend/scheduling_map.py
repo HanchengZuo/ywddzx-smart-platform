@@ -25,15 +25,15 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
     applicable = 'TRUE'
     visible_station = 'EXISTS(SELECT 1 FROM eligible_tables)'
     # Do not report partial checklist visibility as full station completion.
-    completion_summary = completion_region = ''
-    completion_sql = 'FALSE'
-    if mode == 'online':
-        required = len(COLUMNS[mode])
-        completion_sql = f"""COUNT(DISTINCT t.id)={required}
-          AND BOOL_AND(({completed_record_sql("'online'")}) IS TRUE)"""
+    if mode in ('offline', 'online'):
+        required = len(columns)
+        # Lock exemptions still count towards completion. Repeated visits cannot fill a missing column.
+        completion_sql = f"COUNT(DISTINCT t.id)={required}"
+        if mode == 'online':
+            completion_sql += f" AND BOOL_AND(({completed_record_sql('t.checklist_mode')}) IS TRUE)"
         completed_count = f"""CASE WHEN (SELECT COUNT(*) FROM eligible_tables)={required}
           THEN COUNT(*) FILTER(WHERE completed) END"""
-    elif mode == 'annual':
+    else:
         # As in the annual plan, either applicable metering record covers the station.
         applicable = "(t.checklist_mode='offline' OR s.monitoring_status='未运行')"
         visible_station = f'EXISTS(SELECT 1 FROM eligible_tables t WHERE {applicable})'
@@ -42,9 +42,6 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
           AND (COUNT(*) FILTER(WHERE monitoring_status='未运行')=0
                OR EXISTS(SELECT 1 FROM eligible_tables WHERE checklist_mode='online'))
           THEN COUNT(*) FILTER(WHERE completed) END"""
-    if mode in ('online', 'annual'):
-        completion_summary = f"'completed', {completed_count},"
-        completion_region = f"{completed_count} AS completed,"
     if mode in ('offline', 'annual'):
         other_locks, other_params = linked_started_query(
             chosen, ('station_id IN (SELECT station_id FROM station_scope)', []),
@@ -94,11 +91,11 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
       ) SELECT json_build_object(
         'has_tables',EXISTS(SELECT 1 FROM eligible_tables),
         'summary',(SELECT json_build_object('total',COUNT(*),'checked',COUNT(*) FILTER(WHERE checked),
-          {completion_summary} 'remaining',COUNT(*) FILTER(WHERE NOT checked),
+          'completed',{completed_count}, 'remaining',COUNT(*) FILTER(WHERE NOT checked),
           'missing_coordinates',COUNT(*) FILTER(WHERE NOT checked AND NOT has_coordinates)) FROM evaluated),
         'regions',(SELECT COALESCE(json_agg(r ORDER BY region),'[]') FROM (
           SELECT region,COUNT(*) AS total,COUNT(*) FILTER(WHERE checked) AS checked,
-            {completion_region} COUNT(*) FILTER(WHERE NOT checked) AS remaining,
+            {completed_count} AS completed, COUNT(*) FILTER(WHERE NOT checked) AS remaining,
             COUNT(*) FILTER(WHERE NOT checked AND NOT has_coordinates) AS missing_coordinates
           FROM evaluated GROUP BY region) r),
         'stations',(SELECT COALESCE(json_agg(r ORDER BY region,station_name,station_id),'[]') FROM (
