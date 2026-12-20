@@ -166,12 +166,12 @@
                 <label class="form-field">
                   <span>是否纳入现场巡检计划</span>
                   <select v-model="form.include_offline_plan"><option :value="true">是</option><option :value="false">否</option></select>
-                  <small>选否后，现场排班地图不再覆盖本站，也不能新增纳入现场计划。</small>
+                  <small>选否后，巡检进度地图的现场和计量检查不再覆盖本站，也不能新增纳入现场计划。</small>
                 </label>
                 <label class="form-field">
                   <span>是否纳入视频巡检计划</span>
                   <select v-model="form.include_online_plan"><option :value="true">是</option><option :value="false">否</option></select>
-                  <small>选否后，视频排班地图不再覆盖本站，也不能新增纳入视频计划。</small>
+                  <small>选否后，巡检进度地图的视频检查不再覆盖本站，也不能新增纳入视频计划。</small>
                 </label>
               </div>
             </section>

@@ -25,7 +25,7 @@ test('road data follows scheduling map and preserves its independent permission 
   assert.equal(PAGE_VISIBILITY_PAGES.find(p=>p.path==='/management/driving-matrix').title,'路网数据')
   assert.equal(schedulingMenuPages[1].title, '路网数据')
   assert.equal(schedulingMenuPages[1].permission, 'view_driving_matrix')
-  assert.equal(schedulingMenuPages[0].title, '排班地图')
+  assert.equal(schedulingMenuPages[0].title, '巡检进度地图')
   assert.doesNotMatch(shell,/canViewDrivingMatrix|title="路网数据管理"/)
 })
 test('filter controls provide name search and distance ordering without a second endpoint selector', () => {

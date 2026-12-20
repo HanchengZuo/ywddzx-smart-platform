@@ -17,14 +17,14 @@ from tests import test_schedule_v101 as coverage
 
 
 class MeteringUnitTests(unittest.TestCase):
-    def test_annual_period_and_roster_do_not_change_map_periods(self):
+    def test_annual_period_and_roster_match_map(self):
         from scheduling_map import period as map_period
         chosen,start,end=period(dict(mode='annual',year=2026))
         self.assertEqual((start,end),(date(2026,1,1),date(2027,1,1)))
         self.assertEqual(chosen['annual'],1)
         self.assertEqual(roster('annual'),roster('offline'))
         self.assertEqual(roster('online'),roster('offline'))
-        with self.assertRaises(ValueError): map_period(dict(mode='annual'))
+        self.assertEqual(map_period(dict(mode='annual', year=2026)), (chosen, start, end))
         for year in (True,1999,2101,'bad'):
             with self.assertRaises(ValueError): period(dict(mode='annual',year=year))
 

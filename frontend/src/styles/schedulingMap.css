@@ -121,14 +121,14 @@
 }
 .period-controls {
   display: grid;
-  grid-template-columns: 290px minmax(235px, 0.9fr) minmax(240px, 1fr);
+  grid-template-columns: minmax(320px, 1.2fr) minmax(235px, 0.9fr) minmax(240px, 1fr);
   gap: 18px;
   align-items: center;
   padding: 0 24px 20px;
 }
 .mode-picker {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
   padding: 5px;
   border: 1px solid #adc4d6;
@@ -140,7 +140,7 @@
   gap: 5px;
   min-width: 0;
   min-height: 65px;
-  padding: 11px 14px;
+  padding: 11px 4px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
@@ -159,7 +159,7 @@
   box-shadow: 0 2px 5px #173f5d20;
 }
 .mode-picker strong {
-  font-size: 15px;
+  font-size: clamp(13px, 3.7vw, 15px);
 }
 .mode-picker span {
   font-size: 12px;
@@ -168,6 +168,9 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+.period-fields label:only-child {
+  grid-column: 1 / -1;
 }
 .period-fields label,
 .workspace-filters label {
@@ -832,7 +835,7 @@ summary:focus-visible {
 }
 @media (max-width: 1280px) {
   .period-controls {
-    grid-template-columns: 290px minmax(0, 1fr);
+    grid-template-columns: minmax(300px, 1.15fr) minmax(220px, 1fr);
   }
   .period-note {
     grid-column: 1 / -1;

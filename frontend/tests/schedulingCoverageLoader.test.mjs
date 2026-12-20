@@ -20,6 +20,22 @@ function fixture(options = {}) {
     async finish(index, value = payload(requests[index].query)) { requests[index].resolve(value); await tick() },
   }
 }
+test('annual metering ignores stale month and quarter without reusing video or field results', async () => {
+  const f = fixture()
+  const annual = { mode:'annual', year:2026 }
+  f.loader.select(quarter(4), { immediate:true })
+  await f.finish(0)
+  f.loader.select({ ...annual, month:12, quarter:4 }, { immediate:true })
+  assert.deepEqual(f.requests[1].query, annual)
+  assert.equal(f.state().result.period.mode, 'offline')
+  await f.finish(1)
+  f.loader.select({ mode:'online', year:2026, month:12 }, { immediate:true })
+  f.loader.select(annual)
+  await f.finish(2)
+  assert.deepEqual(f.state().result.period, annual)
+  assert.equal(f.requests.length, 3)
+  f.loader.dispose()
+})
 test('quick period changes debounce to one request; duplicate choices never overlap', async () => {
   const f = fixture()
   f.loader.select(quarter(1));f.loader.select(quarter(2));f.loader.select(quarter(3))

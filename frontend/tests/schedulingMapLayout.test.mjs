@@ -31,6 +31,7 @@ for (const file of ['views/inspection/SchedulingMapView.vue', 'components/Schedu
 }
 
 test('period edits still auto-load while station and region filters stay local and controls remain correctly labelled', () => {
+  assert.match(byClass('mode-picker').loc.source, /现场检查[\s\S]*计量检查[\s\S]*视频检查/)
   for (const model of ['draft.year', 'draft.quarter', 'draft.month', 'region', 'keyword']) {
     assert.ok(elements.some(node => expression(node, 'model') === model), model)
   }

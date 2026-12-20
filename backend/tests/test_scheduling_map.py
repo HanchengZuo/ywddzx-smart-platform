@@ -18,9 +18,12 @@ class SchedulingMapTest(unittest.TestCase):
         chosen, start, end = period({'mode': 'online', 'year': '2024', 'month': '2'})
         self.assertEqual((start, end, chosen['date_to']), (date(2024, 2, 1), date(2024, 3, 1), '2024-02-29'))
         self.assertEqual(period({'mode': 'online', 'month': '12', 'year': '2026'})[2], date(2027, 1, 1))
+        chosen, start, end = period({'mode': 'annual'}, date(2026, 12, 31))
+        self.assertEqual((chosen['label'], start, end), ('2026年', date(2026, 1, 1), date(2027, 1, 1)))
 
     def test_invalid_or_mixed_periods_are_rejected(self):
         for query in ({'mode': '现场'}, {'mode': 'offline', 'month': '1'},
+                      {'mode': 'annual', 'month': '1'}, {'mode': 'annual', 'quarter': '1'},
                       {'mode': 'online', 'quarter': '1'}, {'quarter': '0'}, {'quarter': '5'},
                       {'year': '1999'}, {'year': '2101'}, {'year': True}, {'year': '2026 OR 1=1'},
                       {'mode': 'online', 'month': '13'}, {'mode': 'online', 'month': '1.5'}):
@@ -194,6 +197,35 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
         self.assertEqual(self.result()['summary']['remaining'], 6)
         self.cur.execute("UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{}'")
         self.assertEqual(self.result()['summary']['remaining'], 4)
+
+    def test_annual_metering_uses_field_roster_and_only_applicable_confirmed_video(self):
+        query = dict(mode='annual', year=2026)
+        self.cur.execute("""INSERT INTO inspection_tables(id,checklist_mode,table_name)
+            VALUES (6,'online','计量稽查检查表（视频）');
+            UPDATE stations SET include_online_plan=false, monitoring_status='未运行' WHERE id IN (2,3);
+            UPDATE stations SET include_offline_plan=false WHERE id=6;
+            INSERT INTO inspections VALUES
+            (6,1,4,'2026-01-01',NULL,NULL),(7,1,4,'2026-12-31',NULL,NULL),
+            (8,2,6,'2026-01-02',NULL,'已确认完成'),(9,3,6,'2026-12-31',NULL,'未确认'),
+            (10,4,6,'2026-01-02',NULL,'已确认完成'),(11,5,4,'2027-01-01',NULL,NULL)""")
+        result = self.result(query)
+        self.assertEqual(result['summary'], dict(total=5, checked=3, completed=2, remaining=2, missing_coordinates=2))
+        self.assertEqual({s['station_id'] for s in result['stations']}, {4,5})
+        self.assertEqual(next(r for r in result['regions'] if r['region']=='浦东')['completed'], 2)
+        self.assertIsNone(self.result(query, tables=(['t.id=4'], []))['summary']['completed'])
+        self.assertEqual(self.result(query, tables=(['t.id=6'], []))['summary']['total'], 2)
+        self.cur.execute("UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{6}'")
+        summary = self.result(query)['summary']
+        self.assertEqual((summary['checked'], summary['completed']), (1,2))
+
+    def test_quarter_lock_on_annual_map_requires_same_team_day_and_visible_non_exempt_table(self):
+        query = dict(mode='annual', year=2026)
+        self.cur.execute("""INSERT INTO inspection_schedule_cells VALUES
+            ('offline',2026,4,1,'2026-10-05','[3]'),('annual',2026,1,1,'2026-10-05','[3]')""")
+        self.assertEqual(self.result(query)['summary']['checked'], 1)
+        self.assertEqual(self.result(query, tables=(['t.id=4'], []))['summary']['checked'], 0)
+        self.cur.execute("UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{1,2}'")
+        self.assertEqual(self.result(query)['summary']['checked'], 0)
 
     def test_annual_records_only_lock_linked_non_exempt_visible_tasks(self):
         self.cur.execute("""INSERT INTO inspections VALUES (6,2,4,'2026-11-05',NULL,NULL)""")

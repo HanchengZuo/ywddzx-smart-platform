@@ -41,9 +41,11 @@ test('Beijing date defaults correctly across UTC year and quarter boundaries', (
   assert.deepEqual(currentCoveragePeriod(new Date('2026-12-31T16:01:00Z')), { mode:'offline',year:2027,quarter:1,month:1 })
   assert.equal(currentCoveragePeriod(new Date('2026-09-30T16:00:00Z')).quarter, 4)
 })
-test('query only sends quarter for on-site and month for video; invalid values cannot query', () => {
+test('query sends only the selected mode’s date fields', () => {
   const draft = { mode:'offline',year:2026,quarter:4,month:10 }
   assert.deepEqual(coverageQuery(draft), { mode:'offline',year:2026,quarter:4 })
+  assert.deepEqual(coverageQuery({ ...draft,mode:'annual' }), { mode:'annual',year:2026 })
+  assert.throws(() => coverageQuery({ mode:'annual',year:2101 }))
   assert.deepEqual(coverageQuery({ ...draft,mode:'online' }), { mode:'online',year:2026,month:10 })
   for (const value of [{ ...draft,quarter:0 },{ ...draft,quarter:1.1 },{ ...draft,year:1999 },{ ...draft,year:2101 },{ ...draft,mode:'bad' },{ ...draft,mode:'online',month:13 }]) assert.throws(() => coverageQuery(value))
 })

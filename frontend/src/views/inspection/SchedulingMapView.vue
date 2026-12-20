@@ -3,9 +3,9 @@
     <section class="coverage-console surface" aria-label="检查类型与统计周期">
       <header class="scheduling-header">
         <div class="heading-copy">
-          <span class="page-kicker">排班系统 / 站点锁定状态</span>
-          <h2>排班地图</h2>
-          <p>查看本周期尚未锁定的站点，安排未开始的检查表。</p>
+          <span class="page-kicker">排班系统 / 巡检覆盖</span>
+          <h2>巡检进度地图</h2>
+          <p>按周期查看巡检进度，在地图上定位尚未锁定的站点。</p>
         </div>
         <div class="sync-status" :class="{ busy:loading, warning:error || !online }" role="status" aria-live="polite">
           <i aria-hidden="true"></i><strong>{{ syncText }}</strong>
@@ -18,20 +18,24 @@
       <div class="period-controls">
         <div class="mode-picker" role="group" aria-label="检查类型">
           <button type="button" :aria-pressed="draft.mode === 'offline'" :class="{ active:draft.mode === 'offline' }" @click="draft.mode = 'offline'"><strong>现场检查</strong><span>按季度</span></button>
+          <button type="button" :aria-pressed="draft.mode === 'annual'" :class="{ active:draft.mode === 'annual' }" @click="draft.mode = 'annual'"><strong>计量检查</strong><span>按年度</span></button>
           <button type="button" :aria-pressed="draft.mode === 'online'" :class="{ active:draft.mode === 'online' }" @click="draft.mode = 'online'"><strong>视频检查</strong><span>按月</span></button>
         </div>
         <div class="period-fields">
           <label>年份<select v-model.number="draft.year" aria-label="年份"><option v-for="year in yearOptions" :key="year" :value="year">{{ year }} 年</option></select></label>
           <label v-if="draft.mode === 'offline'">季度<select v-model.number="draft.quarter" aria-label="季度"><option v-for="q in 4" :key="q" :value="q">第 {{ q }} 季度</option></select></label>
-          <label v-else>月份<select v-model.number="draft.month" aria-label="月份"><option v-for="m in 12" :key="m" :value="m">{{ m }} 月</option></select></label>
+          <label v-else-if="draft.mode === 'online'">月份<select v-model.number="draft.month" aria-label="月份"><option v-for="m in 12" :key="m" :value="m">{{ m }} 月</option></select></label>
         </div>
-        <div class="period-note"><strong>{{ requestedLabel }}</strong><p><span class="automatic-tag">统计口径</span>只有例外表产生记录时，站点仍可排班。其他排班表一旦有记录即锁站。</p></div>
+        <div class="period-note">
+          <strong>{{ requestedLabel }}</strong>
+          <p><span class="automatic-tag">统计口径</span><template v-if="draft.mode === 'annual'">计量现场有记录即计入；监控未运行站也可凭已确认的计量视频记录计入。同站全年只计一次。</template><template v-else>只有例外表产生记录时，站点仍可排班。其他排班表一旦有记录即锁站。</template></p>
+        </div>
       </div>
 
-      <div class="stats-heading"><strong>本周期锁站概览</strong><span v-if="result">{{ result.period.label }} · {{ result.period.mode === 'offline' ? '现场' : '视频' }} · {{ region || '全部可见片区' }}<b v-if="loading && pendingChange">暂为上一周期数据</b></span><span v-else>等待周期数据</span></div>
+      <div class="stats-heading"><strong>本周期进度概览</strong><span v-if="result">{{ result.period.label }} · {{ modeLabels[result.period.mode] }} · {{ region || '全部可见片区' }}<b v-if="loading && pendingChange">暂为上一周期数据</b></span><span v-else>等待周期数据</span></div>
       <section class="coverage-stats" aria-label="站点锁定统计" :aria-busy="loading">
-        <article><span>纳入排班站点</span><strong>{{ result ? summary.total : '—' }}<small>座</small></strong><p>已启用对应类型的巡检计划</p></article>
-        <article v-if="videoStats" class="lock-split">
+        <article><span>纳入排班站点</span><strong>{{ result ? summary.total : '—' }}<small>座</small></strong><p>{{ displayMode === 'annual' ? '沿用现场巡检计划的站点范围' : '已启用对应类型的巡检计划' }}</p></article>
+        <article v-if="showCompletion" class="lock-split">
           <div><span>已锁定</span><strong>{{ result ? summary.checked : '—' }}</strong></div>
           <div><span>未锁定</span><strong>{{ result ? summary.remaining : '—' }}</strong></div>
           <p>站点数（座）</p>
@@ -41,11 +45,11 @@
           <article class="remaining"><span>未锁定站点</span><strong>{{ result ? summary.remaining : '—' }}<small>座</small></strong><p>可安排尚未开始的检查表</p></article>
         </template>
         <article class="progress-card"><div><span>本周期锁定率</span><strong>{{ result ? rate : '—' }}<small>%</small></strong><p>{{ result ? summary.checked + ' / ' + summary.total + ' 座' : '正在核对锁站规则' }}</p></div><i class="coverage-ring" :style="{ '--coverage':rate + '%' }" aria-hidden="true"></i></article>
-        <article v-if="videoStats" class="progress-card completion-card">
+        <article v-if="showCompletion" class="progress-card completion-card">
           <div><span>本周期完成率</span>
             <strong>{{ completionRate ?? '—' }}<small v-if="completionRate != null">%</small></strong>
-            <p v-if="completionRate != null">全表确认 {{ summary.completed }} / {{ summary.total }} 座</p>
-            <p v-else>{{ !result ? '正在核对确认记录' : !summary.total ? '暂无纳入站点' : '可核对的视频表不足三张' }}</p>
+            <p v-if="completionRate != null">{{ videoStats ? '全表确认' : '年度已覆盖' }} {{ summary.completed }} / {{ summary.total }} 座</p>
+            <p v-else>{{ !result ? '正在核对确认记录' : !summary.total ? '暂无纳入站点' : videoStats ? '可核对的视频表不足三张' : '可核对的计量表不完整' }}</p>
           </div>
           <i v-if="completionRate != null" class="coverage-ring" :style="{ '--coverage':completionRate + '%' }" aria-hidden="true"></i>
         </article>
@@ -53,12 +57,12 @@
       <div v-if="loading" class="sync-line" aria-hidden="true"></div>
     </section>
 
-    <p v-if="error" class="data-error" role="alert">{{ error }}<span v-if="result"> 当前保留 {{ result.period.label }} 的{{ result.period.mode === 'offline' ? '现场' : '视频' }}结果。</span></p>
+    <p v-if="error" class="data-error" role="alert">{{ error }}<span v-if="result"> 当前保留 {{ result.period.label }} 的{{ modeLabels[result.period.mode] }}结果。</span></p>
     <p v-else-if="!online" class="offline-note" role="status">网络已断开，暂时保留上次结果；恢复连接后将自动核对。</p>
 
     <section v-if="result" class="coverage-workspace surface" :aria-busy="loading">
       <header class="workspace-header">
-        <div><span class="result-label">02 / 未锁定站点分布</span><h3>{{ result.period.mode === 'offline' ? '现场' : '视频' }} · {{ result.period.label }}</h3><p>{{ result.period.date_from }} — {{ result.period.date_to }}</p></div>
+        <div><span class="result-label">02 / 未锁定站点分布</span><h3>{{ modeLabels[result.period.mode] }} · {{ result.period.label }}</h3><p>{{ result.period.date_from }} — {{ result.period.date_to }}</p></div>
         <span class="scope-badge">按账号数据范围统计</span>
       </header>
       <p v-if="loading && pendingChange" class="sync-notice" role="status"><i aria-hidden="true"></i>正在切换至 {{ requestedLabel }}，下方暂时保留上一周期结果。</p>
@@ -96,16 +100,17 @@
 
     <details class="methodology surface">
       <summary><span>统计口径与数据说明</span><small>锁站不等于完成巡检</small><b class="methodology-toggle" aria-hidden="true"></b></summary>
-      <p>按巡检日期判断所属周期，现场按自然季度、视频按自然月。仅统计排班名单中已启用对应计划的站点，沿用当前账号可见的站点、片区和检查表范围。</p>
+      <p>按巡检日期判断所属周期，现场按自然季度、计量按自然年、视频按自然月。仅统计排班名单中已启用对应计划的站点，沿用当前账号可见的站点、片区和检查表范围。</p>
       <p>「巡检排班管理」中勾选的例外表不会触发整站锁定。例外表本身已有记录时不能重复安排，其他未开始的表仍可排班。</p>
       <p>非例外排班表有巡检记录即锁站，空表和视频待确认记录也算已开始。视频任务是否完成，仍以检查人确认结果为准。</p>
       <p v-if="videoStats">视频完成率 = 本月三张视频表（质量安全环保、计量稽查、现场检查明细）均已确认完成的站点数 ÷ 纳入视频排班的站点数。仅锁站、异常免检或部分确认均不视为完成。</p>
+      <p v-if="displayMode === 'annual'">计量完成率 = 年内完成任一适用计量检查的站点数 ÷ 纳入计量排班的站点数。计量现场有记录即完成；计量视频仅适用于监控未运行站点，须由检查人确认完成。联动锁站和仅派工均不计入完成。</p>
       <p>现场排班与计量年度任务在同站、同日、同组关联时，关联任务也按锁站规则判断。已登记整站视频异常的站点，本月不再进入视频排班候选。</p>
       <p>更改检查类型、年份或季度／月份后自动更新；快速切换会合并请求，已查看周期在当前页面内短时缓存30秒。页面可见且联网时每分钟自动核对，后台或断网时暂停；失败后会延长重试间隔，恢复连接或返回页面时自动检查。数据以标注的核对时间为准。</p>
       <p>片区和关键词在本页即时筛选，不增加数据库查询；关键词不改变上方片区锁站统计。更新内容不变时保持地图位置；本页面不绘制区域圈，只提供排班参考，不会自动派工、删除记录或修改巡检计划。</p>
     </details>
   </div>
-  <div v-else class="surface denied">当前账号无权查看排班地图，请联系管理员授权。</div>
+  <div v-else class="surface denied">当前账号无权查看巡检进度地图，请联系管理员授权。</div>
 </template>
 
 <script setup>
@@ -135,7 +140,10 @@ const selectionNote = ref('')
 let keywordTimer = null
 const summary = computed(() => result.value?.regions.find(item => item.region === region.value) || result.value?.summary || { total:0,checked:0,remaining:0,missing_coordinates:0 })
 const rate = computed(() => summary.value.total ? Math.round(summary.value.checked / summary.value.total * 1000) / 10 : 0)
-const videoStats = computed(() => (result.value?.period.mode ?? draft.value.mode) === 'online')
+const modeLabels = { offline: '现场', annual: '计量', online: '视频' }
+const displayMode = computed(() => result.value?.period.mode ?? draft.value.mode)
+const videoStats = computed(() => displayMode.value === 'online')
+const showCompletion = computed(() => videoStats.value || displayMode.value === 'annual')
 const completionRate = computed(() => {
   const { completed, total } = summary.value
   return total && completed != null ? Math.round(completed / total * 1000) / 10 : null
@@ -147,7 +155,11 @@ const visibleStations = computed(previous => {
 const requestedKey = computed(() => {
   try { return coverageKey(draft.value) } catch { return '' }
 })
-const requestedLabel = computed(() => draft.value.mode === 'offline' ? draft.value.year + '年第' + draft.value.quarter + '季度的现场检查' : draft.value.year + '年' + draft.value.month + '月的视频检查')
+const requestedLabel = computed(() => {
+  const { mode, year, quarter, month } = draft.value
+  const unit = mode === 'offline' ? `第${quarter}季度` : mode === 'online' ? `${month}月` : ''
+  return `${year}年${unit}的${modeLabels[mode]}检查`
+})
 const pendingChange = computed(() => result.value && requestedKey.value !== coverageKey(result.value.period))
 const viewportKey = computed(() => JSON.stringify([result.value ? coverageKey(result.value.period) : '', region.value, mapKeyword.value]))
 const updatedAt = computed(() => result.value?.generated_at ? new Date(result.value.generated_at).toLocaleString('zh-CN', { timeZone:'Asia/Shanghai',hour12:false }) : '—')

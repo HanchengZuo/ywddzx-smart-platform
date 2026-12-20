@@ -7,8 +7,10 @@ export function currentCoveragePeriod(now = new Date()) {
 
 export function coverageQuery(draft) {
   const year = Number(draft.year)
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error('请选择有效年份。')
+  if (draft.mode === 'annual') return { mode: 'annual', year }
   const unit = Number(draft.mode === 'offline' ? draft.quarter : draft.month)
-  if (!['offline', 'online'].includes(draft.mode) || !Number.isInteger(year) || year < 2000 || year > 2100 || !Number.isInteger(unit) || unit < 1 || unit > (draft.mode === 'offline' ? 4 : 12)) {
+  if (!['offline', 'online'].includes(draft.mode) || !Number.isInteger(unit) || unit < 1 || unit > (draft.mode === 'offline' ? 4 : 12)) {
     throw new Error('请选择有效年份和季度或月份。')
   }
   return { mode: draft.mode, year, [draft.mode === 'offline' ? 'quarter' : 'month']: unit }

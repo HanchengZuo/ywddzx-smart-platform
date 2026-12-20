@@ -3,9 +3,9 @@ export const schedulingMenuPages = [
     key: 'scheduling-map',
     path: '/inspection/scheduling-map',
     permission: 'view_scheduling_map',
-    title: '排班地图',
-    icon: '排',
-    description: '现场按季度、视频按月，查看尚未锁定的排班站点。',
+    title: '巡检进度地图',
+    icon: '图',
+    description: '现场按季度、计量按年、视频按月，查看巡检进度与未锁定站点分布。',
   },
   {
     key: 'driving-data',
@@ -30,7 +30,7 @@ export const schedulingMenuPages = [
     permission: 'view_inspection_schedule',
     title: '巡检排班',
     icon: '班',
-    description: '现场按季度、视频按月，在排班表分配检查人并查看逐表检查记录。',
+    description: '现场按季度、计量按年、视频按月，在排班表分配检查人并查看逐表检查记录。',
   },
   {
     key: 'schedule-task-overview',

@@ -802,8 +802,8 @@ PERMISSION_CATALOG = [
     {
         "key": "view_scheduling_map",
         "name": "查看页面",
-        "category": "排班地图",
-        "description": "现场按季度、视频按月查看未锁定站点，沿用巡检记录的数据范围和巡检排班的锁站例外规则。",
+        "category": "巡检进度地图",
+        "description": "查看现场季度、计量年度和视频月度巡检进度及未锁定站点，沿用巡检记录的数据范围和巡检排班的锁站例外规则。",
         "defaults": {"root": True},
     },
     {"key": "view_staff_availability", "name": "查看页面", "category": "人员档期",
