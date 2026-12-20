@@ -43,8 +43,10 @@ export function createCoverageLoader({ fetchCoverage, onChange, delay = 180, ttl
           !data.period || coverageKey(data.period) !== key) throw new Error('Invalid coverage response')
       const previous = cache.get(key)?.data
       // A background timestamp change alone must not rebuild the map or reset its viewport.
-      if (previous && JSON.stringify(previous.stations) === JSON.stringify(data.stations)) {
-        data = { ...data, stations:previous.stations }
+      for (const list of ['stations', 'incomplete_stations']) {
+        if (previous && Array.isArray(data[list]) && JSON.stringify(previous[list]) === JSON.stringify(data[list])) {
+          data = { ...data, [list]:previous[list] }
+        }
       }
       cache.delete(key)
       cache.set(key, { data, at:now() })

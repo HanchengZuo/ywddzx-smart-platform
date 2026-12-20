@@ -1,7 +1,7 @@
 <template>
-  <section ref="frame" class="coverage-map" :class="{ fullscreen }" aria-label="未锁定站点分布">
+  <section ref="frame" class="coverage-map" :class="{ fullscreen }" :aria-label="viewLabel + '站点分布'">
     <header class="coverage-map-toolbar">
-      <div><span class="pin-key" aria-hidden="true"></span><strong>未锁定站点</strong><small><b>{{ located.length }}</b> 座可定位</small></div>
+      <div><span class="pin-key" :class="{ incomplete }" aria-hidden="true"></span><strong>{{ viewLabel }}站点</strong><small><b>{{ located.length }}</b> 座可定位</small></div>
       <div>
         <button class="map-tool" type="button" :disabled="!mapReady" title="仅调整地图视野，不重新查询数据" @click="fit">显示全部图钉</button>
         <button class="map-tool primary" type="button" :disabled="!canFullscreen" :aria-pressed="fullscreen" @click="toggleFullscreen"><span aria-hidden="true">{{ fullscreen ? '↙' : '↗' }}</span>{{ fullscreen ? '退出全屏' : '全屏地图' }}</button>
@@ -17,9 +17,9 @@
         <button v-if="error" class="map-tool" type="button" @click="initialize">重新加载地图</button>
       </div>
       <div v-else-if="mapReady && !located.length" class="coverage-map-empty" role="status">
-        当前视图没有可定位的未锁定站点
+        当前视图没有可定位的{{ viewLabel }}站点
       </div>
-      <p class="coverage-map-caption">图钉仅显示未锁定站点 · 点击图钉查看站点</p>
+      <p class="coverage-map-caption">{{ incomplete ? '点击图钉查看未完成的检查表' : '图钉仅显示未锁定站点 · 点击图钉查看站点' }}</p>
     </div>
   </section>
 </template>
@@ -27,9 +27,10 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { loadAmapSdk, SHANGHAI_CENTER, amapPinIcon, amapStationLabel } from '@/utils/amapSdk'
-import { stationCoordinates } from '@/utils/schedulingCoverage'
+import { stationCoordinates, stationGapNote, gapLabels } from '@/utils/schedulingCoverage'
 
-const props = defineProps({ stations: { type: Array, default: () => [] }, viewportKey: { type:String, default:'' }, selectedId: { type: [String, Number], default: '' } })
+const props = defineProps({ incomplete:Boolean, stations: { type: Array, default: () => [] }, viewportKey: { type:String, default:'' }, selectedId: { type: [String, Number], default: '' } })
+const viewLabel = computed(() => props.incomplete ? '已锁定未完成' : '未锁定')
 const emit = defineEmits(['select'])
 const frame = ref(null)
 const canvas = ref(null)
@@ -78,9 +79,15 @@ function focus(station) {
   title.textContent = station.station_name
   const text = document.createElement('p')
   text.style.margin = '5px 0 0'
-  text.textContent = `${station.region} · 本周期未锁定${station.address ? ' · ' + station.address : ''}`
+  text.textContent = `${station.region} · 本周期${viewLabel.value}${station.address ? ' · ' + station.address : ''}`
   content.append(title, text)
-  info ||= new sdk.InfoWindow({ offset: new sdk.Pixel(0, -24), autoMove: false, closeWhenClickMap: true })
+  if (props.incomplete) {
+    const details = document.createElement('div')
+    details.style.cssText = 'margin-top:6px;white-space:pre-line;font-size:13px;max-height:160px;overflow:auto'
+    details.textContent = [stationGapNote(station), ...station.gaps.map(g => gapLabels[g.status] + ' · ' + g.name)].filter(Boolean).join('\n')
+    content.append(details)
+  }
+  info ||= new sdk.InfoWindow({ offset: new sdk.Pixel(0, -24), autoMove: true, closeWhenClickMap: true })
   info.setContent(content)
   map.setZoomAndCenter(13, stationCoordinates(station), true)
   info.open(map, stationCoordinates(station))
@@ -89,12 +96,13 @@ function focus(station) {
 function renderMarkers() {
   if (!map) return
   clearMarkers()
+  const pin = amapPinIcon(props.incomplete ? '#be4141' : '#d97706')
   if (sdk.LabelsLayer && sdk.LabelMarker) {
     layer = new sdk.LabelsLayer({ zIndex: 120, collision: false })
     markers = located.value.map(station => {
       const marker = new sdk.LabelMarker({ name: String(station.station_id), position: stationCoordinates(station),
         zIndex:120,
-        icon: { type: 'image', image: amapPinIcon('#d97706'), size: [30, 36], anchor: 'bottom-center' },
+        icon: { type: 'image', image: pin, size: [30, 36], anchor: 'bottom-center' },
         text: amapStationLabel(station.station_name) })
       marker.on('click', () => { emit('select', station.station_id); focus(station) })
       return marker
@@ -109,7 +117,7 @@ function renderMarkers() {
       label.textContent = station.station_name
       label.style.cssText = 'padding:2px 4px;white-space:nowrap;font-size:12px;color:#0f172a;background:#fffffff0;border-radius:4px;'
       const icon = document.createElement('img')
-      icon.src = amapPinIcon('#d97706')
+      icon.src = pin
       icon.width = 30
       icon.height = 36
       icon.alt = ''
@@ -199,6 +207,7 @@ onBeforeUnmount(() => {
 .coverage-map-toolbar small { padding: 4px 7px; color: #405a70; border: 1px solid #c3d3e0; border-radius: 5px; background: #fff; font-size: 12px; }
 .coverage-map-toolbar small b { color: #79521a; font-variant-numeric: tabular-nums; }
 .pin-key { width: 10px; height: 10px; border-radius: 50%; background: #d97706; box-shadow: 0 0 0 4px #ffe8bd; margin-right: 3px; }
+.pin-key.incomplete { background: #be4141; box-shadow: 0 0 0 4px #fbe4e4; }
 .map-tool { min-height: 39px; padding: 8px 11px; border: 1px solid #91adc3; border-radius: 7px; background: #fff; color: #274f6c; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
 .map-tool:hover:not(:disabled) { background: #dceaf5; }
 .map-tool.primary { color: #fff; border-color: #173f5d; background: #173f5d; }

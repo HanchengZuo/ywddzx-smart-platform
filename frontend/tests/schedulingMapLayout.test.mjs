@@ -45,6 +45,9 @@ test('period edits still auto-load while station and region filters stay local a
   assert.doesNotMatch(source, /@submit|查看未检查站点|更新当前周期覆盖/)
   const map = elements.find(node => node.tag === 'SchedulingMapCanvas')
   assert.equal(expression(map, 'bind', 'stations'), 'visibleStations')
+  assert.equal(expression(map, 'bind', 'incomplete'), 'incomplete')
+  assert.match(byClass('station-switch').loc.source, /未锁定[\s\S]*已锁定未完成/)
+  assert.equal(expression(byClass('gap-row'), 'for'), 'gap in station.gaps')
   assert.equal(expression(map, 'bind', 'viewport-key'), 'viewportKey')
   assert.equal(expression(map, 'bind', 'selected-id'), 'selectedId')
   assert.equal(expression(byClass('station-row'), 'on', 'click'), 'selectStation(station)')
@@ -74,10 +77,10 @@ test('displayed totals keep the returned-period attribution and never imply comp
   const empty = byClass('list-empty')
   const complete = expression(empty, 'bind', 'class')
   for (const [tables, total, keyword, expected] of [[false, 100, '', false], [true, 0, '', false], [true, 100, '不存在', false], [true, 100, '', true]]) {
-    assert.equal(vm.runInNewContext(`(${complete}).complete`, { result: { has_tables: tables }, summary: { total }, mapKeyword: keyword }), expected)
+    assert.equal(vm.runInNewContext(`(${complete}).complete`, { result: { has_tables: tables }, summary: { total }, mapKeyword: keyword, unavailable:false }), expected)
   }
   assert.match(source, /unlocated:!stationCoordinates\(station\)/)
-  assert.match(source, /缺少坐标 · 保留在未锁定清单/)
+  assert.match(source, /缺少坐标 · 保留在清单中/)
 })
 
 test('independent authorization, cache and polling teardown remain in place', () => {

@@ -2,9 +2,19 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
-import { coverageQuery, currentCoveragePeriod, stationCoordinates, filterUncoveredStations } from '../src/utils/schedulingCoverage.js'
+import { coverageQuery, currentCoveragePeriod, stationCoordinates, filterUncoveredStations, stationGapNote } from '../src/utils/schedulingCoverage.js'
 import { schedulingMenuPages } from '../src/config/schedulingCatalog.js'
 import { amapStationLabel } from '../src/utils/amapSdk.js'
+
+test('gap search respects station region and explains alternatives and exemptions', () => {
+  const a = { region:'浦东', station_name:'甲', gaps:[{ key:'retail', name:'非油检查表（现场）' }] }
+  const b = { ...a, region:'宝静' }
+  assert.deepEqual(filterUncoveredStations([a,b], '浦东', '非油'), [a])
+  assert.deepEqual(filterUncoveredStations([a,b], '', '计量'), [])
+  assert.equal(stationGapNote(a), '')
+  assert.match(stationGapNote({ lock_reason:'linked', gaps:[{key:'metering_video'}] }), /联动锁站.*任选一项/)
+  assert.match(stationGapNote({ lock_reason:'exception' }), /免检/)
+})
 
 test('both maps share literal station labels directly above pins with white halo', () => {
   assert.deepEqual(amapStationLabel('甲站'), {

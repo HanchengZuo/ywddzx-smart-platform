@@ -22,8 +22,19 @@ export function stationCoordinates(station) {
   return Number.isFinite(lng) && Number.isFinite(lat) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90 && (lng !== 0 || lat !== 0) ? [lng, lat] : null
 }
 
+export const gapLabels = { missing:'无记录', pending:'待确认', exempt:'免检' }
+
+export function stationGapNote(station) {
+  if (station.lock_reason === 'exception') return '视频异常免检，无需补查'
+  const notes = []
+  if (station.lock_reason === 'linked') notes.push('联动锁站')
+  if (station.gaps?.some(gap => gap.key === 'metering_video')) notes.push('计量检查任选一项完成即可')
+  return notes.join(' · ')
+}
+
 export function filterUncoveredStations(stations, region, keyword) {
   const text = String(keyword || '').trim().toLocaleLowerCase()
   return stations.filter(station => (!region || station.region === region) && (!text ||
-    [station.station_name, station.region, station.address].some(value => String(value || '').toLocaleLowerCase().includes(text))))
+    [station.station_name, station.region, station.address, ...(station.gaps || []).map(gap => gap.name)]
+      .some(value => String(value || '').toLocaleLowerCase().includes(text))))
 }

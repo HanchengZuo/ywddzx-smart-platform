@@ -5,6 +5,7 @@ import { createCoverageLoader, coverageKey } from '../src/utils/schedulingCovera
 
 const quarter = number => ({ mode:'offline',year:2026,quarter:number })
 const payload = (query, suffix = '') => ({ period:query, stations:[{ station_id:1,station_name:'甲站' }],
+  incomplete_stations:[{ station_id:2, gaps:[{ key:'service',status:'missing' }] }],
   summary:{ total:2,checked:1,remaining:1 }, regions:[],generated_at:'time' + suffix })
 const tick = () => new Promise(resolve => setImmediate(resolve))
 function fixture(options = {}) {
@@ -83,6 +84,12 @@ test('background refresh respects freshness and deduplicates; unchanged station 
   const response = payload(quarter(1), 'new')
   await f.finish(1, response);assert.equal(await refresh, true)
   assert.equal(f.state().result.stations, previous.stations)
+  assert.equal(f.state().result.incomplete_stations, previous.incomplete_stations)
+  f.advance(30001)
+  const update = f.loader.refresh()
+  await f.finish(2, { ...payload(quarter(1), 'new'), incomplete_stations:[] })
+  await update
+  assert.deepEqual(f.state().result.incomplete_stations, [])
   assert.notEqual(response.stations, previous.stations)
   assert.equal(f.state().result.generated_at, 'timenew')
   f.loader.dispose()

@@ -5,7 +5,7 @@ export const schedulingMenuPages = [
     permission: 'view_scheduling_map',
     title: '巡检进度地图',
     icon: '图',
-    description: '现场按季度、计量按年、视频按月，查看巡检进度与未锁定站点分布。',
+    description: '现场按季度、计量按年、视频按月，查看未锁定站点和已锁定未完成站点的检查表明细。',
   },
   {
     key: 'driving-data',

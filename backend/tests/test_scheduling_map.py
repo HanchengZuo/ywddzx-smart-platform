@@ -155,10 +155,17 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
             (6,1,5,'2026-10-01',NULL,NULL),(7,1,6,'2026-11-12',NULL,NULL),
             (8,1,7,'2026-12-01',NULL,NULL),(9,1,7,'2026-12-02',NULL,NULL),
             (10,1,8,'2026-09-30',NULL,NULL),(11,1,4,'2026-12-01',NULL,NULL)""")
-        summary = self.result()['summary']
+        result = self.result()
+        summary = result['summary']
         self.assertEqual((summary['checked'], summary['completed']), (1, 0))
+        station, = result['incomplete_stations']
+        self.assertEqual(station['station_id'], 1)
+        self.assertEqual(station['gaps'], [dict(key='retail', name='非油检查表（现场）', status='missing')])
+        self.assertEqual(self.result(tables=(['t.id<>8'], []))['incomplete_stations'], [])
+        self.assertEqual(self.result(stations=(['s.id<>1'], []))['incomplete_stations'], [])
         self.cur.execute("INSERT INTO inspections VALUES (12,1,8,'2026-12-31','待签名确认','未确认')")
         result = self.result()
+        self.assertEqual(result['incomplete_stations'], [])
         self.assertEqual(result['summary']['completed'], 1)
         self.assertEqual({r['region']: r['completed'] for r in result['regions']},
                          {'浦东': 1, '宝静': 0, '未填写片区': 0})
@@ -184,13 +191,19 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
             INSERT INTO inspection_schedule_video_exceptions VALUES(2026,10,1);""")
         summary = self.result(query)['summary']
         self.assertEqual((summary['checked'], summary['remaining'], summary['completed']), (2,4,0))
+        gaps = {s['station_id']: s['gaps'] for s in self.result(query)['incomplete_stations']}
+        self.assertEqual([g['status'] for g in gaps[1]], ['exempt'] * 3)
+        self.assertEqual(gaps[2], [dict(key='measurement', name='计量稽查检查表（视频）', status='pending')])
         self.cur.execute("UPDATE inspections SET inspector_completion_status='已确认完成' WHERE id=9")
         result = self.result(query)
+        self.assertEqual([s['station_id'] for s in result['incomplete_stations']], [1])
         self.assertEqual(result['summary']['completed'], 1)
         self.assertEqual(next(r for r in result['regions'] if r['region']=='浦东')['completed'], 1)
         self.assertIsNone(self.result(query, tables=(['t.id=3'], []))['summary']['completed'])
         self.cur.execute("UPDATE inspections SET inspector_completion_status=NULL WHERE id=6")
         self.assertEqual(self.result(query)['summary']['completed'], 0)
+        station = next(s for s in self.result(query)['incomplete_stations'] if s['station_id']==2)
+        self.assertEqual(station['gaps'], [dict(key='service', name='现场检查明细表（视频）', status='pending')])
 
     def test_video_lock_starts_before_confirmation_unless_exempt(self):
         query = {'mode': 'online', 'year': '2026', 'month': '10'}
@@ -231,17 +244,25 @@ class SchedulingMapDatabaseTest(unittest.TestCase):
         result = self.result(query)
         self.assertEqual(result['summary'], dict(total=5, checked=3, completed=2, remaining=2, missing_coordinates=2))
         self.assertEqual({s['station_id'] for s in result['stations']}, {4,5})
+        station, = result['incomplete_stations']
+        self.assertEqual(station['station_id'], 3)
+        self.assertEqual([(g['key'],g['status']) for g in station['gaps']],
+                         [('metering_site','missing'), ('metering_video','pending')])
         self.assertEqual(next(r for r in result['regions'] if r['region']=='浦东')['completed'], 2)
         self.assertIsNone(self.result(query, tables=(['t.id=4'], []))['summary']['completed'])
         self.assertEqual(self.result(query, tables=(['t.id=6'], []))['summary']['total'], 2)
         self.cur.execute("UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{6}'")
         summary = self.result(query)['summary']
         self.assertEqual((summary['checked'], summary['completed']), (1,2))
+        self.assertEqual(self.result(query)['incomplete_stations'], [])
 
     def test_quarter_lock_on_annual_map_requires_same_team_day_and_visible_non_exempt_table(self):
         query = dict(mode='annual', year=2026)
         self.cur.execute("""INSERT INTO inspection_schedule_cells VALUES
             ('offline',2026,4,1,'2026-10-05','[3]'),('annual',2026,1,1,'2026-10-05','[3]')""")
+        station, = self.result(query)['incomplete_stations']
+        self.assertEqual(station['lock_reason'], 'linked')
+        self.assertEqual([g['key'] for g in station['gaps']], ['metering_site'])
         self.assertEqual(self.result(query)['summary']['checked'], 1)
         self.assertEqual(self.result(query, tables=(['t.id=4'], []))['summary']['checked'], 0)
         self.cur.execute("UPDATE inspection_schedule_lock_policy SET exempt_table_ids='{1,2}'")

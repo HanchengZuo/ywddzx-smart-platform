@@ -5,7 +5,7 @@
         <div class="heading-copy">
           <span class="page-kicker">排班系统 / 巡检覆盖</span>
           <h2>巡检进度地图</h2>
-          <p>按周期查看巡检进度，在地图上定位尚未锁定的站点。</p>
+          <p>查看未锁定站点，核对已锁定站点还缺哪些检查表。</p>
         </div>
         <div class="sync-status" :class="{ busy:loading, warning:error || !online }" role="status" aria-live="polite">
           <i aria-hidden="true"></i><strong>{{ syncText }}</strong>
@@ -58,33 +58,51 @@
 
     <section v-if="result" class="coverage-workspace surface" :aria-busy="loading">
       <header class="workspace-header">
-        <div><span class="result-label">02 / 未锁定站点分布</span><h3>{{ modeLabels[result.period.mode] }} · {{ result.period.label }}</h3><p>{{ result.period.date_from }} — {{ result.period.date_to }}</p></div>
-        <span class="scope-badge">按账号数据范围统计</span>
+        <div><span class="result-label">02 / 站点分布与清单</span><h3>{{ modeLabels[result.period.mode] }} · {{ result.period.label }}</h3><p>{{ result.period.date_from }} — {{ result.period.date_to }}</p></div>
+        <div class="station-switch" role="group" aria-label="站点进度">
+          <button type="button" :aria-pressed="!incomplete" @click="incomplete = false">未锁定 <span>{{ summary.remaining }}</span></button>
+          <button type="button" :aria-pressed="incomplete" @click="incomplete = true">已锁定未完成 <span>{{ incompleteCount(summary) }}</span></button>
+        </div>
       </header>
       <p v-if="loading && pendingChange" class="sync-notice" role="status"><i aria-hidden="true"></i>正在切换至 {{ requestedLabel }}，下方暂时保留上一周期结果。</p>
       <p v-if="!result.has_tables" class="coverage-callout">当前账号可见范围内没有此类型的检查表，暂不判断站点锁定状态。请联系管理员核对巡检记录的检查表范围。</p>
       <p v-else-if="!summary.total" class="coverage-callout">当前范围没有启用对应巡检计划的可见站点，请核对站点计划纳入设置及账号数据范围。</p>
-      <p v-else-if="summary.remaining === 0" class="coverage-callout complete">当前范围内的站点均已锁定，本周期暂无未锁定站点。</p>
-      <p v-if="summary.missing_coordinates" class="coverage-callout">{{ summary.missing_coordinates }} 座未锁定站点缺少有效坐标，已计入统计并保留在清单中，但不显示图钉。</p>
+      <p v-else-if="unavailable" class="coverage-callout">当前范围的检查表数据不完整，无法核对未完成站点。请核对检查表权限和启用状态。</p>
+      <p v-else-if="!incomplete && summary.remaining === 0" class="coverage-callout complete">当前范围内的站点均已锁定，本周期暂无未锁定站点。</p>
+      <p v-if="missingCoordinates" class="coverage-callout">{{ missingCoordinates }} 座{{ viewLabel }}站点缺少有效坐标，已计入统计并保留在清单中，但不显示图钉。</p>
 
       <div class="workspace-filters">
-        <label><span>站点所属地</span><select v-model="region" aria-label="站点所属地"><option value="">全部可见片区</option><option v-for="item in result.regions" :key="item.region" :value="item.region">{{ item.region }}（未锁定 {{ item.remaining }}）</option></select></label>
-        <label class="station-search"><span>快速查找站点</span><input v-model.trim="keyword" type="search" maxlength="120" placeholder="输入站名、片区或地址" /></label>
-        <div class="filter-meta"><strong>{{ visibleStations.length }}<small>座未锁定</small></strong><span>地图与清单同步筛选</span></div>
+        <label><span>站点所属地</span><select v-model="region" aria-label="站点所属地"><option value="">全部可见片区</option><option v-for="item in result.regions" :key="item.region" :value="item.region">{{ item.region }}（{{ viewLabel }} {{ incomplete ? incompleteCount(item) : item.remaining }}）</option></select></label>
+        <label class="station-search"><span>{{ incomplete ? '查找站点或检查表' : '快速查找站点' }}</span><input v-model.trim="keyword" type="search" maxlength="120" :placeholder="incomplete ? '输入站名、片区、地址或检查表名称' : '输入站名、片区或地址'" /></label>
+        <div class="filter-meta"><strong>{{ countLabel }}<small>座{{ viewLabel }}</small></strong><span>地图与清单同步筛选</span></div>
         <button v-if="region || keyword" type="button" class="clear-filters" @click="clearFilters">清空筛选</button>
       </div>
       <div class="filter-context"><div v-if="region || mapKeyword" class="scope-chips" aria-label="当前地图筛选"><button v-if="region" type="button" aria-label="清除片区筛选" @click="region = ''">片区：{{ region }}<span aria-hidden="true">×</span></button><button v-if="mapKeyword" type="button" aria-label="清除关键词筛选" @click="keyword = ''">关键词：{{ mapKeyword }}<span aria-hidden="true">×</span></button></div><small>关键词仅筛选地图和清单，不改变上方锁站统计。</small></div>
 
       <div class="map-list-grid">
-        <SchedulingMapCanvas ref="coverageMap" :stations="visibleStations" :viewport-key="viewportKey" :selected-id="selectedId" @select="selectedId = $event" />
-        <aside class="station-list-panel" aria-label="未锁定站点清单">
-          <header><div><span class="list-kicker">点击清单，同步定位</span><h4>未锁定站点</h4></div><span class="list-count">{{ visibleStations.length }}<small>座</small></span></header>
-          <div class="station-list">
+        <SchedulingMapCanvas ref="coverageMap" :stations="visibleStations" :incomplete="incomplete" :viewport-key="viewportKey" :selected-id="selectedId" @select="selectedId = $event" />
+        <aside class="station-list-panel" :aria-label="viewLabel + '站点清单'">
+          <header><div><span class="list-kicker">点击清单，同步定位</span><h4>{{ viewLabel }}站点</h4></div><span class="list-count">{{ countLabel }}<small>座</small></span></header>
+          <div class="station-list" :key="viewportKey">
             <button v-for="(station,index) in visibleStations" :key="station.station_id" type="button" class="station-row" :class="{ selected:String(selectedId) === String(station.station_id), unlocated:!stationCoordinates(station) }" :aria-pressed="String(selectedId) === String(station.station_id)" @click="selectStation(station)">
               <span class="station-number">{{ String(index + 1).padStart(2,'0') }}</span>
-              <span class="station-copy"><strong>{{ station.station_name }}<em v-if="station.status === '停业'">停业</em></strong><span>{{ station.region }}</span><small :title="station.address || '未填写地址'">{{ station.address || '未填写地址' }}</small><b>{{ stationCoordinates(station) ? '定位到地图 ↗' : '缺少坐标 · 保留在未锁定清单' }}</b></span>
+              <span class="station-copy">
+                <strong>{{ station.station_name }}<em v-if="station.status === '停业'">停业</em></strong>
+                <span>{{ station.region }}</span>
+                <small :title="station.address || '未填写地址'">{{ station.address || '未填写地址' }}</small>
+                <template v-if="incomplete">
+                  <span v-if="stationGapNote(station)" class="gap-note">{{ stationGapNote(station) }}</span>
+                  <span v-for="gap in station.gaps" :key="gap.key" class="gap-row">
+                    <span :class="gap.status">{{ gapLabels[gap.status] }}</span>{{ gap.name }}
+                  </span>
+                </template>
+                <b>{{ stationCoordinates(station) ? '定位到地图 ↗' : '缺少坐标 · 保留在清单中' }}</b>
+              </span>
             </button>
-            <div v-if="!visibleStations.length" class="list-empty" :class="{ complete:result.has_tables && summary.total > 0 && !mapKeyword }"><span aria-hidden="true">{{ mapKeyword ? '⌕' : result.has_tables && summary.total > 0 ? '✓' : '—' }}</span><strong>{{ !result.has_tables ? '暂无可核对的检查表' : !summary.total ? '当前范围暂无纳入计划的站点' : mapKeyword ? '未找到匹配站点' : '本周期当前范围已全部锁定' }}</strong><p>{{ mapKeyword ? '可尝试其他关键词，或清空筛选。' : '已锁定站点不会出现在清单和地图中。' }}</p></div>
+            <div v-if="!visibleStations.length" class="list-empty" :class="{ complete:result.has_tables && summary.total > 0 && !mapKeyword && !unavailable }">
+              <strong>{{ emptyMessage }}</strong>
+              <p v-if="mapKeyword && !unavailable">可尝试其他关键词，或清空筛选。</p>
+            </div>
           </div>
         </aside>
       </div>
@@ -114,7 +132,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import SchedulingMapCanvas from '@/components/SchedulingMapCanvas.vue'
-import { coverageQuery, currentCoveragePeriod, filterUncoveredStations, stationCoordinates } from '@/utils/schedulingCoverage'
+import { coverageQuery, currentCoveragePeriod, filterUncoveredStations, stationCoordinates, gapLabels, stationGapNote } from '@/utils/schedulingCoverage'
 import { createCoverageLoader, coverageKey } from '@/utils/schedulingCoverageLoader'
 import { createAdaptivePolling } from '@/utils/adaptivePolling'
 
@@ -129,6 +147,8 @@ const error = ref('')
 const blocked = ref(false)
 const online = ref(navigator.onLine)
 const region = ref('')
+const incomplete = ref(false)
+const viewLabel = computed(() => incomplete.value ? '已锁定未完成' : '未锁定')
 const keyword = ref('')
 const mapKeyword = ref('')
 const selectedId = ref('')
@@ -149,9 +169,34 @@ const completionHint = computed(() => {
   if (result.value.has_tables && !summary.value.total) return '暂无纳入站点'
   return '可核对的' + modeLabels[displayMode.value] + '表不完整'
 })
+const incompleteCounts = computed(() => {
+  const counts = new Map()
+  for (const row of result.value?.incomplete_stations || []) {
+    counts.set(row.region, (counts.get(row.region) || 0) + 1)
+  }
+  return counts
+})
+function incompleteCount(scope) {
+  const rows = result.value?.incomplete_stations
+  if (!Array.isArray(rows) || (scope.total && scope.completed == null)) return '—'
+  return scope.region ? incompleteCounts.value.get(scope.region) || 0 : rows.length
+}
+const unavailable = computed(() => incomplete.value && incompleteCount(summary.value) === '—')
+const activeStations = computed(() => incomplete.value
+  ? (unavailable.value ? [] : result.value?.incomplete_stations || [])
+  : result.value?.stations || [])
 const visibleStations = computed(previous => {
-  const rows = filterUncoveredStations(result.value?.stations || [], region.value, mapKeyword.value)
+  const rows = filterUncoveredStations(activeStations.value, region.value, mapKeyword.value)
   return previous?.length === rows.length && rows.every((row, index) => row === previous[index]) ? previous : rows
+})
+const countLabel = computed(() => unavailable.value ? '—' : visibleStations.value.length)
+const missingCoordinates = computed(() => visibleStations.value.filter(row => !stationCoordinates(row)).length)
+const emptyMessage = computed(() => {
+  if (!result.value?.has_tables) return '暂无可核对的检查表'
+  if (!summary.value.total) return '当前范围暂无纳入计划的站点'
+  if (unavailable.value) return '暂时无法核对未完成站点'
+  if (mapKeyword.value) return '未找到匹配站点'
+  return incomplete.value ? '本周期暂无已锁定未完成的站点' : '本周期当前范围已全部锁定'
 })
 const requestedKey = computed(() => {
   try { return coverageKey(draft.value) } catch { return '' }
@@ -162,7 +207,7 @@ const requestedLabel = computed(() => {
   return `${year}年${unit}的${modeLabels[mode]}检查`
 })
 const pendingChange = computed(() => result.value && requestedKey.value !== coverageKey(result.value.period))
-const viewportKey = computed(() => JSON.stringify([result.value ? coverageKey(result.value.period) : '', region.value, mapKeyword.value]))
+const viewportKey = computed(() => JSON.stringify([result.value ? coverageKey(result.value.period) : '', incomplete.value, region.value, mapKeyword.value]))
 const updatedAt = computed(() => result.value?.generated_at ? new Date(result.value.generated_at).toLocaleString('zh-CN', { timeZone:'Asia/Shanghai',hour12:false }) : '—')
 const updatedTime = computed(() => result.value?.generated_at ? new Date(result.value.generated_at).toLocaleTimeString('zh-CN', { timeZone:'Asia/Shanghai',hour12:false }) : '—')
 const syncText = computed(() => blocked.value ? '访问权限已变化' : !online.value ? '离线保留结果' : loading.value ? (pendingChange.value ? '正在切换周期' : '正在核对数据') : error.value ? '等待自动重试' : '自动同步已开启')
@@ -175,7 +220,7 @@ const loader = createCoverageLoader({
       const changed = !result.value || coverageKey(next.period) !== coverageKey(result.value.period)
       result.value = next
       if (region.value && !next.regions.some(item => item.region === region.value)) region.value = ''
-      if (changed || (selectedId.value && !next.stations.some(item => String(item.station_id) === String(selectedId.value)))) {
+      if (changed || (selectedId.value && !visibleStations.value.some(item => String(item.station_id) === String(selectedId.value)))) {
         selectedId.value = ''
         selectionNote.value = ''
       }
@@ -208,7 +253,7 @@ watch(keyword, () => {
   clearTimeout(keywordTimer)
   keywordTimer = setTimeout(() => { mapKeyword.value = keyword.value }, 120)
 })
-watch([region, keyword], () => { selectedId.value = ''; selectionNote.value = '' })
+watch([region, keyword, incomplete], () => { selectedId.value = ''; selectionNote.value = '' })
 watch(blocked, value => { if (value) polling.pause() })
 onMounted(() => {
   if (!allowed) return

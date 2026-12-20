@@ -428,14 +428,43 @@ summary:focus-visible {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.scope-badge {
-  padding: 7px 10px;
-  border: 1px solid #b5cbdc;
-  border-radius: 6px;
-  background: #edf4fa;
-  color: #305772;
-  font-size: 12px;
+.station-switch {
+  display: flex;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 11px;
+  background: #eaf1f7;
 }
+.station-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #305772;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.station-switch button:hover { background: #fff; }
+.station-switch button[aria-pressed="true"] {
+  color: #fff;
+  background: #173f5d;
+  box-shadow: 0 2px 5px #173f5d24;
+}
+.station-switch span {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  color: #794719;
+  background: #ffebc7;
+}
+.station-switch button:last-child span { color: #962d32; background: #ffe4e3; }
 .coverage-callout {
   margin: 0 0 14px;
   padding: 11px 14px;
@@ -651,6 +680,26 @@ summary:focus-visible {
   color: #405a70;
   font-size: 13px;
 }
+.station-copy .gap-note { color: #375d78; font-size: 12px; font-weight: 650; }
+.gap-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.65;
+}
+.gap-row > span {
+  flex: none;
+  min-width: 3em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #962d32;
+  background: #ffe9e8;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 650;
+}
+.gap-row .pending { color: #164d83; background: #dceeff; }
+.gap-row .exempt { color: #42596a; background: #e9eef3; }
 .station-copy small {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -903,9 +952,8 @@ summary:focus-visible {
   .coverage-workspace {
     padding: 16px;
   }
-  .scope-badge {
-    padding: 5px 8px;
-  }
+  .station-switch { width: 100%; }
+  .station-switch button { flex: 1 0 auto; padding: 6px 3px; font-size: 13px; gap: 4px; }
   .workspace-header h3 {
     font-size: 19px;
   }

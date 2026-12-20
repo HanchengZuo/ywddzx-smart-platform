@@ -1,4 +1,4 @@
-"""Scoped station locks and independent video and annual metering progress."""
+"""Scoped station locks, completion and outstanding checklist evidence."""
 import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -12,6 +12,24 @@ from schedule_period import field_mode, period
 
 
 PERMISSION = 'view_scheduling_map'
+
+
+def describe_gaps(station, mode):
+    recorded = station.pop('recorded') or []
+    unconfirmed = station.pop('unconfirmed') or []
+    other_lock = station.pop('other_lock')
+    video_applies = station.pop('video_applies')
+    exception = mode == 'online' and other_lock
+    station['lock_reason'] = 'exception' if exception else 'linked' if other_lock else 'record'
+    gaps = []
+    for key, _, name in COLUMNS[mode]:
+        if key == 'metering_video' and not video_applies:
+            continue
+        if name in recorded and name not in unconfirmed:
+            continue
+        status = 'exempt' if exception else 'pending' if name in unconfirmed else 'missing'
+        gaps.append(dict(key=key, name=name, status=status))
+    station['gaps'] = gaps
 
 
 def coverage(cur, chosen, start, end, station_scope, table_scope):
@@ -31,17 +49,16 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
         completion_sql = f"COUNT(DISTINCT t.id)={required}"
         if mode == 'online':
             completion_sql += f" AND BOOL_AND(({completed_record_sql('t.checklist_mode')}) IS TRUE)"
-        completed_count = f"""CASE WHEN (SELECT COUNT(*) FROM eligible_tables)={required}
-          THEN COUNT(*) FILTER(WHERE completed) END"""
+        verifiable = f"(SELECT COUNT(*) FROM eligible_tables)={required}"
     else:
         # As in the annual plan, either applicable metering record covers the station.
         applicable = "(t.checklist_mode='offline' OR s.monitoring_status='未运行')"
         visible_station = f'EXISTS(SELECT 1 FROM eligible_tables t WHERE {applicable})'
         completion_sql = f"BOOL_OR(({completed_record_sql('t.checklist_mode')}) IS TRUE)"
-        completed_count = """CASE WHEN EXISTS(SELECT 1 FROM eligible_tables WHERE checklist_mode='offline')
-          AND (COUNT(*) FILTER(WHERE monitoring_status='未运行')=0
-               OR EXISTS(SELECT 1 FROM eligible_tables WHERE checklist_mode='online'))
-          THEN COUNT(*) FILTER(WHERE completed) END"""
+        verifiable = """EXISTS(SELECT 1 FROM eligible_tables WHERE checklist_mode='offline')
+          AND (s.monitoring_status IS DISTINCT FROM '未运行'
+               OR EXISTS(SELECT 1 FROM eligible_tables WHERE checklist_mode='online'))"""
+    completed_count = "CASE WHEN BOOL_AND(verifiable) THEN COUNT(*) FILTER(WHERE completed) END"
     if mode in ('offline', 'annual'):
         other_locks, other_params = linked_started_query(
             chosen, ('station_id IN (SELECT station_id FROM station_scope)', []),
@@ -56,7 +73,7 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
     cur.execute(f'''WITH visible_tables AS MATERIALIZED (
         SELECT t.id FROM inspection_tables t WHERE {' AND '.join(table_where or ['TRUE'])}
       ), eligible_tables AS MATERIALIZED (
-        SELECT MIN(t.id) AS id,t.checklist_mode FROM inspection_tables t
+        SELECT MIN(t.id) AS id,t.checklist_mode,t.table_name FROM inspection_tables t
         JOIN unnest(%s::text[],%s::text[]) AS col(name,mode)
           ON t.table_name=col.name AND t.checklist_mode=col.mode
         WHERE t.is_active
@@ -74,6 +91,9 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
         {other_locks}
       ), progress AS MATERIALIZED (
         SELECT ins.station_id, BOOL_OR(lt.id IS NOT NULL) AS started,
+          array_agg(DISTINCT t.table_name) AS recorded,
+          array_agg(DISTINCT t.table_name) FILTER(
+            WHERE ({completed_record_sql('t.checklist_mode')}) IS NOT TRUE) AS unconfirmed,
           {completion_sql} AS completed
         FROM inspections ins
         JOIN eligible_tables t ON t.id=ins.inspection_table_id
@@ -82,11 +102,13 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
         WHERE ins.inspection_date >= %s AND ins.inspection_date < %s AND {applicable}
         GROUP BY ins.station_id
       ), evaluated AS MATERIALIZED (
-        SELECT s.*,COALESCE(c.started,FALSE) OR s.station_id IN (SELECT station_id FROM other_locks) AS checked,
-          c.completed,
+        SELECT s.*,COALESCE(c.started,FALSE) OR l.station_id IS NOT NULL AS checked,
+          l.station_id IS NOT NULL AS other_lock, ({verifiable}) AS verifiable,
+          c.completed,c.recorded,c.unconfirmed,
           COALESCE(s.longitude BETWEEN -180 AND 180 AND s.latitude BETWEEN -90 AND 90
             AND NOT (s.longitude=0 AND s.latitude=0),FALSE) AS has_coordinates
         FROM station_scope s LEFT JOIN progress c ON c.station_id=s.station_id
+        LEFT JOIN (SELECT DISTINCT station_id FROM other_locks) l ON l.station_id=s.station_id
         WHERE {visible_station}
       ) SELECT json_build_object(
         'has_tables',EXISTS(SELECT 1 FROM eligible_tables),
@@ -100,11 +122,18 @@ def coverage(cur, chosen, start, end, station_scope, table_scope):
           FROM evaluated GROUP BY region) r),
         'stations',(SELECT COALESCE(json_agg(r ORDER BY region,station_name,station_id),'[]') FROM (
           SELECT station_id,station_name,region,address,longitude,latitude,status,has_coordinates
-          FROM evaluated WHERE NOT checked) r)
+          FROM evaluated WHERE NOT checked) r),
+        'incomplete_stations',(SELECT COALESCE(json_agg(r ORDER BY region,station_name,station_id),'[]') FROM (
+          SELECT station_id,station_name,region,address,longitude,latitude,status,has_coordinates,
+            other_lock,monitoring_status='未运行' AS video_applies,recorded,unconfirmed
+          FROM evaluated WHERE checked AND verifiable AND completed IS NOT TRUE) r)
       ) AS data''', [*table_params, [col[2] for col in columns], table_modes,
                      [region for region, _ in entries], [name for _, name in entries], REGION_SUFFIX,
                      *station_params, *other_params, start, end])
-    return dict(cur.fetchone()['data'], period=chosen,
+    data = cur.fetchone()['data']
+    for station in data['incomplete_stations']:
+        describe_gaps(station, mode)
+    return dict(data, period=chosen,
                 generated_at=datetime.now(ZoneInfo('Asia/Shanghai')).isoformat(timespec='seconds'))
 
 
