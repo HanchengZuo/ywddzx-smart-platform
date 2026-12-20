@@ -269,11 +269,11 @@
           <div v-if="submitMessage" class="submit-toast" :class="submitMessageType">{{ submitMessage }}</div>
         </transition>
         </fieldset>
+        <StationLocationReminder ref="stationLocationRef" />
       </form>
     </div>
 
     <RegistrationDuplicateDialog v-if="duplicateWarning" :warning="duplicateWarning" @resolve="resolveDuplicateWarning" />
-    <StationLocationReminder ref="stationLocationRef" />
   </div>
 </template>
 

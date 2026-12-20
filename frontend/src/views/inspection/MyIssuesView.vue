@@ -676,7 +676,7 @@
           <template v-else-if="!reviewIsReadOnly(actionDrawer.item)">
             <div class="form-item">
               <label>问题复核结果</label>
-              <select v-model="actionForm.reviewResult">
+              <select v-model="actionForm.reviewResult" :disabled="submittingAction">
                 <option value="">请选择</option>
                 <option v-for="result in availableReviewOptions(actionDrawer.item)" :key="result" :value="result">{{ actionDrawer.item.non_oil_review_stage ? result : reviewOptionLabel(result, actionDrawer.item.rectification_result) }}</option>
               </select>
@@ -684,7 +684,7 @@
 
             <div class="form-item">
               <label>问题复核说明 <span class="optional-field-tag">选填</span></label>
-              <textarea v-model="actionForm.reviewNote" rows="4"
+              <textarea v-model="actionForm.reviewNote" :disabled="submittingAction" rows="4"
                 placeholder="可填写复核依据或退回原因，不填写也可以提交"></textarea>
               <div class="field-help-text">问题复核说明允许为空；选择整改不通过时，建议写明需要重新整改的原因。</div>
             </div>
@@ -706,6 +706,7 @@
             </div>
           </template>
 
+          <StationLocationReminder ref="stationLocationRef" />
           <div class="drawer-actions">
             <button v-if="!reviewIsReadOnly(actionDrawer.item)" class="btn btn-primary" type="button" @click="submitAction" :disabled="submittingAction || reviewPhotoProcessing">
               <span v-if="submittingAction" class="submit-spinner" aria-hidden="true"></span>{{ submittingAction ? '正在提交，请稍候…' : (currentRole === 'station_manager' ? '确认提交整改' : '确认提交复核') }}
@@ -751,7 +752,6 @@
   </Teleport>
   </div>
   <AppealSubmitDialog v-if="appealItem" :item="appealItem" @close="appealItem = null" @submitted="appealSubmitted" />
-  <StationLocationReminder ref="stationLocationRef" />
 </template>
 
 <script setup>
@@ -1727,6 +1727,7 @@ const submitAction = async () => {
     const item = actionDrawer.value.item
     if (!await stationLocationRef.value.confirm({ id: item.station_id, station_name: item.station,
       longitude: item.station_longitude, latitude: item.station_latitude })) return
+    if (actionDrawer.value.item !== item) return
 
     const formData = new FormData()
     formData.append('user_id', userId)

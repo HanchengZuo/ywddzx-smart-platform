@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v15.6', date: '2026-12-20', title: '减少手机巡检站点定位误报',
+    summary: '巡检登记和问题复核仅在可靠定位扣除误差后仍距站点超过 1 公里时弹窗。未授权、定位不可用、精度不足或超时自动跳过核对。' },
   { version: 'v15.5', date: '2026-12-20', title: '用户权限按系统菜单分组',
     summary: '个人权限、角色通用权限和权限详情按左侧菜单分组排列，支持按系统、菜单或权限搜索。共用权限标明影响范围，固定权限显示访问规则。' },
   { version: 'v15.4.2', date: '2026-12-20', title: '巡检进度地图新增已锁定未完成清单',

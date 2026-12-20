@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import { parse, compileScript, compileTemplate, compileStyle } from '@vue/compiler-sfc'
-import { checkStationProximity, proximityResult, distanceMeters, locationErrorMessage } from '../src/utils/stationProximity.js'
+import { checkStationProximity, proximityResult, distanceMeters } from '../src/utils/stationProximity.js'
 
 const station = { longitude: 121.5, latitude: 31.2 }
 const position = { coords: { longitude: 121.4955, latitude: 31.202, accuracy: 15 } }
@@ -19,13 +20,46 @@ test('distance handles same location and known latitude offset with a one-kilome
   assert.equal(proximityResult(station, position, [121.5, 31.2]).kind, 'near')
   assert.equal(proximityResult(station, position, [121.5, 31.21]).kind, 'outside')
   assert.equal(proximityResult(station, position, [121.5, 31.20899]).kind, 'uncertain', 'accuracy overlaps boundary')
+  assert.equal(proximityResult(station, position, [121.5, 31.20905]).kind, 'uncertain', 'just outside but within error')
+  assert.equal(proximityResult(station, { coords: { accuracy: 120 } }, [121.5, 31.21]).kind, 'uncertain')
 })
 
-test('poor or invalid accuracy cannot automatically pass even near the station', () => {
+test('poor or invalid accuracy cannot trigger a distance warning, even far away', () => {
   for (const accuracy of [301, null, undefined, NaN, -1, 0]) {
     assert.equal(proximityResult(station, { coords: { accuracy } }, [121.5, 31.2]).kind, 'uncertain')
+    assert.equal(proximityResult(station, { coords: { accuracy } }, [121.5, 31.4]).kind, 'uncertain')
   }
-  assert.equal(proximityResult(station, { coords: { accuracy: 4000 } }, [121.5, 31.4]).kind, 'outside')
+})
+
+test('stale or coarse positions are discarded before sending any coordinates for conversion', async () => {
+  for (const fix of [{ ...position, timestamp:Date.now() - 60000 }, { coords:{ ...position.coords, accuracy:1000 } }]) {
+    const result = await checkStationProximity(station, dependencies({
+      geolocation:{ getCurrentPosition: resolve => resolve(fix) },
+      loadMap: () => assert.fail('no map'),
+    }))
+    assert.equal(result.kind, 'uncertain')
+  }
+})
+
+test('denied permission skips GPS, prompt is retryable on later submissions and grant is detected', async () => {
+  let state = 'denied', requests = 0
+  const deps = dependencies({
+    permissions: { query: async ({name}) => { assert.equal(name, 'geolocation'); return { state } } },
+    geolocation: { getCurrentPosition(resolve, reject) {
+      requests++
+      if (state === 'prompt') reject({code:1})
+      else resolve(position)
+    } },
+  })
+  assert.equal((await checkStationProximity(station, deps)).kind, 'unavailable')
+  assert.equal(requests, 0)
+  state = 'prompt'
+  for (let i = 0; i < 2; i++) await assert.rejects(checkStationProximity(station, deps), error => error.code === 1)
+  state = 'granted'
+  assert.equal((await checkStationProximity(station, deps)).kind, 'near')
+  deps.permissions.query = async () => { throw new TypeError('unsupported') }
+  assert.equal((await checkStationProximity(station, deps)).kind, 'near')
+  assert.equal(requests, 4)
 })
 
 test('actual check uses official converted coordinates rather than comparing raw WGS84 GPS', async () => {
@@ -33,7 +67,7 @@ test('actual check uses official converted coordinates rather than comparing raw
   const value = await checkStationProximity(station, dependencies({ geolocation: {
     getCurrentPosition(resolve, reject, options) {
       requested++
-      assert.deepEqual(options, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 })
+      assert.deepEqual(options, { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 })
       resolve(position)
     },
   } }))
@@ -51,15 +85,67 @@ test('missing station coordinate avoids any permission/map request; invalid loca
   assert.throws(() => proximityResult(station, position, []), /坐标转换失败/)
 })
 
-test('denial, unsupported/insecure browsers and conversion failures have non-blocking explanatory messages', async () => {
+test('denial, unsupported/insecure browsers and conversion failures never produce an outside verdict', async () => {
   await assert.rejects(checkStationProximity(station, dependencies({ secure: false })), /HTTPS/)
   await assert.rejects(checkStationProximity(station, dependencies({ geolocation: null })), /不支持定位/)
   for (const code of [1, 2, 3]) {
     await assert.rejects(checkStationProximity(station, dependencies({ geolocation: { getCurrentPosition: (yes, no) => no({ code }) } })), error => error.code === code)
-    assert.ok(locationErrorMessage({ code }).length > 10)
   }
   await assert.rejects(checkStationProximity(station, dependencies({ loadMap: async () => ({ convertFrom: (_p, _t, cb) => cb('error', {}) }) })), /转换暂不可用/)
   await assert.rejects(checkStationProximity(station, dependencies({ loadMap: async () => { throw new Error('SDK网络失败') } })), /SDK网络失败/)
+})
+
+function reminder(check) {
+  const source = readFileSync(new URL('../src/components/StationLocationReminder.vue', import.meta.url), 'utf8')
+  const code = parse(source).descriptor.scriptSetup.content.replace(/^import .*$/gm, '')
+  let opens = 0, unmount
+  const context = {
+    window: { matchMedia: () => ({ matches:true }), HTMLDialogElement: class { showModal() {} } },
+    navigator: {}, AbortController, setTimeout, clearTimeout, checkStationProximity:check,
+    loadAmapSdk() {}, defineExpose() {}, ref: value => ({value}), nextTick: async () => {},
+    onBeforeUnmount(fn) { unmount = fn },
+  }
+  const api = runInNewContext(code + '\n;({ confirm, dialog, locate, finish, retryFailed })', context)
+  api.dialog.value = { showModal: () => opens++ }
+  return { ...api, opens: () => opens, unmount }
+}
+
+test('the mobile component never opens even a transient dialog for near, uncertain or failed checks', async () => {
+  for (const kind of ['near','uncertain','unavailable','error']) {
+    const ui = reminder(async () => { if (kind === 'error') throw { code:1 }; return { kind } })
+    assert.equal(await ui.confirm(station), true)
+    assert.equal(ui.opens(), 0)
+  }
+})
+
+test('only verified distance opens a dialog; failed retry does not submit, near retry continues', async () => {
+  let kind = 'outside'
+  const ui = reminder(async () => ({ kind }))
+  const pending = ui.confirm(station)
+  assert.equal(ui.opens(), 0)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(ui.opens(), 1)
+  kind = 'unavailable'
+  await ui.locate()
+  assert.equal(ui.retryFailed.value, true)
+  kind = 'near'
+  await ui.locate()
+  assert.equal(await pending, true)
+  assert.equal(ui.opens(), 1)
+})
+
+test('skipping or leaving while waiting invalidates late distance warnings', async () => {
+  for (const skip of [true, false]) {
+    let complete
+    const ui = reminder(() => new Promise(resolve => { complete = resolve }))
+    const pending = ui.confirm(station)
+    if (skip) ui.finish(true)
+    else ui.unmount()
+    complete({ kind:'outside' })
+    assert.equal(await pending, skip)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(ui.opens(), 0)
+  }
 })
 
 test('cancelled requests and late GPS callbacks cannot load a map or continue checks', async () => {
