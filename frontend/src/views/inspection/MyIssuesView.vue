@@ -154,7 +154,8 @@
           <div v-if="key === 'dateRange'" class="review-date-range">
             <input v-model="filters.dateFrom" type="date" aria-label="开始日期" /><span>至</span><input v-model="filters.dateTo" type="date" aria-label="结束日期" />
           </div>
-          <ChecklistVersionSelect v-else-if="key === 'inspectionTableName'" v-model="filters[key]" :options="inspectionTableOptions" />
+          <ChecklistModeFilter v-else-if="key === 'checklistMode'" v-model="filters.checklistMode" @clear-tables="filters.inspectionTableName = []" />
+          <ChecklistVersionSelect v-else-if="key === 'inspectionTableName'" v-model="filters[key]" :mode="filters.checklistMode" :options="inspectionTableOptions" />
           <select v-else-if="key === 'rectificationResult'" v-model="filters.rectificationResult" aria-label="站点整改结果">
             <option value="">全部整改结果</option>
             <option value="已整改">已整改</option>
@@ -756,6 +757,7 @@
 
 <script setup>
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
+import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import TableHorizontalNavigator from '@/components/TableHorizontalNavigator.vue'
 import NonOilReviewQueueSwitch from '@/components/NonOilReviewQueueSwitch.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -1167,7 +1169,7 @@ watch(() => filters.value.station, value => rememberMobileStationFilter(value), 
 
 const resetFilters = () => {
   filters.value = isMobileReview.value
-    ? { ...filters.value, station: [], inspectionTableName: [], keyword: '' }
+    ? { ...filters.value, station: [], checklistMode: '', inspectionTableName: [], keyword: '' }
     : currentRole.value === 'station_manager' ? { region: '', station: '', inspectionTableName: '' } : emptyReviewFilters()
   if (isMobileView.value) {
     localStorage.removeItem(getMobileStationStorageKey())
@@ -1401,7 +1403,7 @@ const applyFilters = () => {
   }
   // Mobile applies only its visible fields, preserving desktop draft/applied conditions.
   appliedFilters.value = JSON.parse(JSON.stringify(isMobileReview.value
-    ? { ...appliedFilters.value, station: filters.value.station, inspectionTableName: filters.value.inspectionTableName, rectificationResult: filters.value.rectificationResult, keyword: filters.value.keyword }
+    ? { ...appliedFilters.value, station: filters.value.station, checklistMode: filters.value.checklistMode, inspectionTableName: filters.value.inspectionTableName, rectificationResult: filters.value.rectificationResult, keyword: filters.value.keyword }
     : filters.value))
   acceptingPage = true; page.value = 1; acceptingPage = false
   fetchMyIssues()

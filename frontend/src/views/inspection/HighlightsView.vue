@@ -16,7 +16,12 @@
         <div class="filter-item" :data-filter-state="filterFieldState('id')"><label for="highlight-id">亮点ID</label><input id="highlight-id" v-model.trim="draft.id" placeholder="例如 HL1（精确匹配）" /></div>
         <div class="filter-item" :data-filter-state="filterFieldState('month')"><label for="highlight-month">检查月度</label><input id="highlight-month" v-model="draft.month" type="month" @change="draft.date_from = ''; draft.date_to = ''" /></div>
         <div class="filter-item" :data-filter-state="filterFieldState('dateRange')"><label>检查时间范围</label><DateRangePicker v-model:date-from="draft.date_from" v-model:date-to="draft.date_to" placeholder="选择检查时间范围" aria-label="选择亮点检查时间范围" @change="draft.month = ''" /></div>
-        <div v-for="field in optionFields" :key="field.key" class="filter-item" :data-filter-state="filterFieldState(field.key)"><label>{{ field.label }}</label><ChecklistVersionSelect v-if="field.key === 'table'" v-model="draft.table" :options="options[field.options] || []" /><InspectionFilterSelect v-else v-model="draft[field.key]" :multiple="field.key !== 'manager'" :label="field.label" :options="options[field.options] || []" :loading="optionsLoading" :error="optionsError" @retry="loadOptions" /></div>
+        <div v-for="field in optionFields" :key="field.key" class="filter-item" :data-filter-state="filterFieldState(field.key)">
+          <label>{{ field.label }}</label>
+          <ChecklistModeFilter v-if="field.key === 'checklistMode'" v-model="draft.checklistMode" @clear-tables="draft.table = []" />
+          <ChecklistVersionSelect v-else-if="field.key === 'table'" v-model="draft.table" :mode="draft.checklistMode" :options="options[field.options] || []" />
+          <InspectionFilterSelect v-else v-model="draft[field.key]" :multiple="field.key !== 'manager'" :label="field.label" :options="options[field.options] || []" :loading="optionsLoading" :error="optionsError" @retry="loadOptions" />
+        </div>
         <div class="filter-item" :data-filter-state="filterFieldState('description')"><label for="highlight-description">亮点描述</label><input id="highlight-description" v-model.trim="draft.description" placeholder="输入亮点描述" /></div>
         <div class="filter-item" :data-filter-state="filterFieldState('status')"><label for="highlight-status">亮点状态</label><select id="highlight-status" v-model="draft.status"><option value="">全部</option><option v-for="(label,key) in labels" :key="key" :value="key">{{ label }}</option></select></div>
       </div>
@@ -29,7 +34,7 @@
     <InspectionExportDialog ref="exportPanel" highlight :total-records="total"
       :hide-inspector-contact-info="Boolean(options.hide_inspector_contact)"
       :export-field-groups="exportGroups" :export-photo-field-keys="['issue_photo']"
-      :query="exportQuery" :summary="exportSummary" @notice="message = $event" />
+      :query="appliedQuery" :summary="exportSummary" @notice="message = $event" />
     <p v-if="message && !tableFullscreen" class="notice card-surface" role="status">{{ message }}</p>
     <section ref="tableCard" class="card-surface results" :class="{ 'fullscreen-table-card': tableFullscreen }" :aria-busy="loading">
       <div class="table-card-head"><div><div class="filter-kicker">亮点清单</div><h3>{{ tableFullscreen ? '全屏查看亮点' : '亮点明细' }}</h3></div>
@@ -82,6 +87,7 @@
 
 <script setup>
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
+import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
 import axios from 'axios'
 import InspectionExportDialog from '@/components/InspectionExportDialog.vue'
@@ -162,7 +168,7 @@ async function removeHighlight() {
   finally { saving.value = false; busy.value.delete(row.id) }
 }
 const labels = { pending: '待审核', approved: '已确认亮点', rejected: '审核未通过' }
-const emptyFilters = () => ({ id: '', month: '', description: '', manager: '', inspectors: [], region: [], station: [], table: [], status: '', date_from: '', date_to: '' })
+const emptyFilters = () => ({ id: '', month: '', description: '', manager: '', inspectors: [], region: [], station: [], checklistMode: '', table: [], status: '', date_from: '', date_to: '' })
 const draft = ref(emptyFilters()), applied = ref(emptyFilters()), rows = ref([]), options = ref({}), optionsError = ref('')
 const optionsLoading = ref(false)
 const page = ref(1), size = ref(window.innerWidth <= 768 ? 5 : 20), total = ref(0), loading = ref(false), message = ref(''), preview = ref(''), busy = ref(new Set())
@@ -181,8 +187,9 @@ function jumpToPage() {
 const optionFields = computed(() => [
   { key: 'region', label: '站点所属地', options: 'regions' }, { key: 'station', label: '站点名称', options: 'stations' },
   { key: 'manager', label: '站点负责人', options: 'managers' },
-  ...(!options.value.hide_inspector_contact ? [{ key: 'inspectors', label: '检查人员', options: 'inspectors' }] : []),
-  { key: 'table', label: '检查表', options: 'tables' }
+  { key: 'checklistMode', label: '检查方式' },
+  { key: 'table', label: '检查表', options: 'tables' },
+  ...(!options.value.hide_inspector_contact ? [{ key: 'inspectors', label: '检查人员', options: 'inspectors' }] : [])
 ])
 const summaryValues = value => ({ ...value, dateFrom: value.date_from, dateTo: value.date_to, status: labels[value.status] || '' })
 const filterSummaryFields = computed(() => buildFilterSummary(
@@ -209,8 +216,9 @@ const exportGroups = [
     { key: 'audited_at', label: '审核时间' }, { key: 'audit_note', label: '审核说明' }
   ] }
 ]
-function exportQuery() {
-  return { ...applied.value }
+function appliedQuery() {
+  const { checklistMode, ...other } = applied.value
+  return { ...other, checklist_mode: checklistMode }
 }
 function exportSummary() {
   const f = applied.value
@@ -218,7 +226,7 @@ function exportSummary() {
     issueId: f.id, month: f.month, dateFrom: f.date_from, dateTo: f.date_to,
     region: f.region.join('、'), station: f.station.join('、'), stationManager: f.manager,
     inspector: options.value.hide_inspector_contact ? '' : f.inspectors.join('、'),
-    inspectionTableName: f.table.join('、'), issueDescription: f.description, status: labels[f.status] || ''
+    checklistMode: f.checklistMode, inspectionTableName: f.table.join('、'), issueDescription: f.description, status: labels[f.status] || ''
   }
 }
 const columnDefinitions = computed(() => [{key:'id',label:'亮点ID'},...baseColumns.filter(column => !options.value.hide_inspector_contact || !['inspector','inspector_phone'].includes(column.key)),{key:'photo',label:'亮点照片'},{key:'status',label:'亮点状态'},{key:'audit',label:'审核'}])
@@ -236,7 +244,7 @@ async function load(next = 1) {
   controller?.abort(); controller = new AbortController(); const current = ++sequence
   loading.value = true
   try {
-    const params = { ...applied.value, page: next, page_size: size.value }
+    const params = { ...appliedQuery(), page: next, page_size: size.value }
     for (const key of ['region', 'station', 'table', 'inspectors']) params[key] = JSON.stringify(applied.value[key])
     const { data } = await axios.get('/api/highlights', { params, signal: controller.signal })
     if (current !== sequence) return

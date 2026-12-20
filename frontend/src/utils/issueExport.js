@@ -1,4 +1,7 @@
+import { checklistModeLabels } from './filterSummary.js'
+
 const labels = {
+  checklistMode: '检查方式', checklist_mode: '检查方式',
   issueId: '问题ID', issue_id: '问题ID', month: '检查月度', date: '检查日期',
   dateFrom: '检查开始日期', date_from: '检查开始日期', dateTo: '检查结束日期', date_to: '检查结束日期',
   region: '站点所属地', regions: '站点所属地', station: '站点名称', stations: '站点名称',
@@ -11,6 +14,7 @@ const labels = {
   auditState: '审核状态', audit_state: '审核状态', description_match: '关键词匹配方式',
 }
 const values = {
+  checklistMode: checklistModeLabels, checklist_mode: checklistModeLabels,
   excellent: { starred: '已标星', unstarred: '未标星' },
   auditStatus: { pending: '待审核', approved: '通过', rejected: '否决' },
   auditState: { pending: '未审核', done: '已审核' },

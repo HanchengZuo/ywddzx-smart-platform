@@ -329,6 +329,15 @@
           </div>
         </div>
 
+        <div class="filter-item" :data-filter-state="filterFieldState('checklistMode')">
+          <label>检查方式</label>
+          <ChecklistModeFilter v-model="filters.checklistMode" @clear-tables="filters.inspectionTableName = []" />
+        </div>
+        <div class="filter-item" :data-filter-state="filterFieldState('inspectionTableName')">
+          <label>检查表</label>
+          <ChecklistVersionSelect v-model="filters.inspectionTableName" :mode="filters.checklistMode" :options="inspectionTableOptions" scope="issues" />
+        </div>
+
         <div v-if="!hideInspectorContactInfo" class="filter-item" :data-filter-state="filterFieldState('inspector')">
           <label>检查人员</label>
           <div class="search-select multi-search-select" ref="inspectorSelectRef">
@@ -358,11 +367,6 @@
               <div v-else-if="filteredInspectorOptions.length === 0" class="search-select-empty">无匹配检查人员</div>
             </div>
           </div>
-        </div>
-
-        <div class="filter-item" :data-filter-state="filterFieldState('inspectionTableName')">
-          <label>检查表</label>
-          <ChecklistVersionSelect v-model="filters.inspectionTableName" :options="inspectionTableOptions" scope="issues" />
         </div>
 
         <div class="filter-item" :data-filter-state="filterFieldState('standardId')">
@@ -1161,6 +1165,7 @@
 
 <script setup>
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
+import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import IssueFlowTimeline from '../../components/IssueFlowTimeline.vue'
 import { isSupervisorRole } from '@/utils/roles'
 import { reviewOptionsFor, rectificationResultLabel } from '../../utils/issueWorkflow'
@@ -1223,6 +1228,7 @@ const createDefaultIssueFilters = () => ({
   station: [],
   stationManager: '',
   inspector: [],
+  checklistMode: '',
   inspectionTableName: [],
   standardId: '',
   standardDetail: '',
@@ -1250,8 +1256,9 @@ const filterSummaryFields = computed(() => buildFilterSummary(
     ['region', '站点所属地'],
     ['station', '站点名称'],
     ['stationManager', '站点负责人'],
-    ['inspector', '检查人员'],
+    ['checklistMode', '检查方式'],
     ['inspectionTableName', '检查表'],
+    ['inspector', '检查人员'],
     ['standardId', '外部规范ID'],
     ['standardDetail', '规范详情'],
     ['standardTags', '规范标签'],
@@ -1999,6 +2006,7 @@ const buildIssueQueryParams = (source = appliedFilters.value) => ({
   stations: serializeIssueMultiFilter(source.station),
   station_manager: source.stationManager,
   inspectors: serializeIssueMultiFilter(source.inspector),
+  checklist_mode: source.checklistMode,
   inspection_tables: serializeIssueMultiFilter(source.inspectionTableName),
   standard_id: source.standardId,
   standard_detail: source.standardDetail,

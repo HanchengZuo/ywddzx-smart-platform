@@ -1,20 +1,22 @@
 export const reviewFilterDefinitions = [
   ['id', '问题ID'], ['month', '检查月度'], ['dateRange', '检查时间范围'],
   ['region', '站点所属地'], ['station', '站点名称'], ['stationManager', '站点负责人'],
-  ['inspector', '检查人员'], ['inspectionTableName', '检查表'], ['standardId', '外部规范ID'],
+  ['inspector', '检查人员'], ['checklistMode', '检查方式'], ['inspectionTableName', '检查表'], ['standardId', '外部规范ID'],
   ['standardDetail', '规范详情'], ['description', '问题描述'], ['rectificationResult', '站点整改结果']
 ]
-export const emptyReviewFilters = () => ({ id: '', month: '', dateFrom: '', dateTo: '', region: [], station: [], stationManager: '', inspector: [], inspectionTableName: [], standardId: '', standardDetail: '', rectificationResult: '', description: '', keyword: '' })
-export const mobileReviewFilterDefinitions = [...reviewFilterDefinitions.filter(([key]) => ['station', 'inspectionTableName'].includes(key)), ['rectificationResult', '站点整改结果'], ['keyword', '关键词搜索']]
+export const emptyReviewFilters = () => ({ id: '', month: '', dateFrom: '', dateTo: '', region: [], station: [], stationManager: '', inspector: [], checklistMode: '', inspectionTableName: [], standardId: '', standardDetail: '', rectificationResult: '', description: '', keyword: '' })
+export const mobileReviewFilterDefinitions = [...reviewFilterDefinitions.filter(([key]) => ['station', 'checklistMode', 'inspectionTableName'].includes(key)), ['rectificationResult', '站点整改结果'], ['keyword', '关键词搜索']]
 const copySelection = value => Array.isArray(value) ? [...value] : value ? [value] : []
 export const mobileReviewFilters = filters => ({
-  ...emptyReviewFilters(), station: copySelection(filters.station), inspectionTableName: copySelection(filters.inspectionTableName), rectificationResult: filters.rectificationResult || '', keyword: String(filters.keyword || '').trim(),
+  ...emptyReviewFilters(), station: copySelection(filters.station), checklistMode: filters.checklistMode || '',
+  inspectionTableName: copySelection(filters.inspectionTableName), rectificationResult: filters.rectificationResult || '', keyword: String(filters.keyword || '').trim(),
 })
 export const reviewRequestParams = (filters, page = 1, pageSize = 20) => ({
   page, page_size: pageSize, issue_id: filters.id, month: filters.month,
   date_from: filters.dateFrom, date_to: filters.dateTo,
   regions: JSON.stringify(filters.region || []), stations: JSON.stringify(filters.station || []),
-  inspectors: JSON.stringify(filters.inspector || []), inspection_tables: JSON.stringify(filters.inspectionTableName || []),
+  inspectors: JSON.stringify(filters.inspector || []), checklist_mode: filters.checklistMode,
+  inspection_tables: JSON.stringify(filters.inspectionTableName || []),
   rectification_result: filters.rectificationResult, standard_id: filters.standardId,
   standard_detail: filters.standardDetail, station_manager: filters.stationManager, issue_description: filters.description,
 })

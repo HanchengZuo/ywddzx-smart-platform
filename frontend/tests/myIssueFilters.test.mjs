@@ -11,7 +11,7 @@ test('external standard ID is exact, dates and selections exclude mismatches', (
 })
 test('station filters remain compatible and excluded review filters are absent', () => {
   assert.ok(matchesMyIssue(issue, { region: '浦', station: '杨', inspectionTableName: '' }))
-  assert.equal(reviewFilterDefinitions.length, 12)
+  assert.equal(reviewFilterDefinitions.length, 13)
   assert.ok(reviewFilterDefinitions.some(([key]) => key === 'rectificationResult'))
   for (const key of ['status', 'excellent', 'standardTags', 'reviewResult', 'auditState', 'auditStatus']) assert.ok(!reviewFilterDefinitions.some(([field]) => field === key))
 })
@@ -29,9 +29,16 @@ test('server review defaults include all dates and serialize full filter values'
   assert.equal(reviewRequestParams(filters).issue_description, '积水')
 })
 
-test('mobile review exposes station, table and keyword without restricting desktop definitions', () => {
-  assert.deepEqual(mobileReviewFilterDefinitions, [['station', '站点名称'], ['inspectionTableName', '检查表'], ['rectificationResult', '站点整改结果'], ['keyword', '关键词搜索']])
-  assert.equal(reviewFilterDefinitions.length, 12)
+test('mobile and desktop review support mode alone or with an explicit historical edition', () => {
+  assert.deepEqual(mobileReviewFilterDefinitions, [['station', '站点名称'], ['checklistMode', '检查方式'], ['inspectionTableName', '检查表'], ['rectificationResult', '站点整改结果'], ['keyword', '关键词搜索']])
+  for (const table of [[], ['旧名称 · v1']]) {
+    const filters = { ...emptyReviewFilters(), checklistMode: 'online', inspectionTableName: table }
+    for (const source of [filters, mobileReviewFilters(filters)]) {
+      const request = reviewRequestParams(source)
+      assert.equal(request.checklist_mode, 'online')
+      assert.deepEqual(JSON.parse(request.inspection_tables), table)
+    }
+  }
 })
 
 test('rectification results serialize on desktop and mobile and removed tags cannot filter', () => {

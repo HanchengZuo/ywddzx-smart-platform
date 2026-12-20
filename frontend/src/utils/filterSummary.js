@@ -4,7 +4,9 @@ export const filterValues = (value) => (Array.isArray(value) ? value : [value])
 
 const equivalent = (left, right) => JSON.stringify([...filterValues(left)].sort()) === JSON.stringify([...filterValues(right)].sort())
 
+export const checklistModeLabels = { offline: '现场', online: '视频' }
 const valueLabels = {
+  checklistMode: checklistModeLabels,
   excellent: { starred: '已点亮优秀问题', unstarred: '未点亮优秀问题' },
   auditStatus: { approved: '审核通过', rejected: '审核否决' },
   signStatus: { signed: '已验收（全部方式）', pending: '待签名验收', automatic: '系统超时自动验收', manual: '人工签名验收' },

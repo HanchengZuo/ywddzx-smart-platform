@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v15.7', date: '2026-12-20', title: '巡检清单按现场和视频筛选',
+    summary: '巡检问题、亮点、巡检记录和我的待复核问题新增检查方式筛选，现场和视频均包含全部版本。可继续指定检查表和版本，问题与亮点导出同步使用已应用的条件。' },
   { version: 'v15.6', date: '2026-12-20', title: '减少手机巡检站点定位误报',
     summary: '巡检登记和问题复核仅在可靠定位扣除误差后仍距站点超过 1 公里时弹窗。未授权、定位不可用、精度不足或超时自动跳过核对。' },
   { version: 'v15.5', date: '2026-12-20', title: '用户权限按系统菜单分组',

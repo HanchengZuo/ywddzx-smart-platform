@@ -62,12 +62,11 @@ def filters(core, cur, user, source):
         if not isinstance(value, list): value = [value]
         if any(not isinstance(item, str) for item in value): raise ValueError('筛选条件格式不正确。')
         return list(dict.fromkeys(item.strip() for item in value if item.strip()))
-    for key, column in [('region', 's.region'), ('station', 's.station_name'),
-                        ('table', 't.table_name')]:
+    editions.append_filter(where, params, selections('table'), mode=source.get('checklist_mode'))
+    for key, column in [('region', 's.region'), ('station', 's.station_name')]:
         value = selections(key)
         if value:
-            if key == 'table': editions.append_filter(where, params, value)
-            else: where.append(f'{column} = ANY(%s)'); params.append(value)
+            where.append(f'{column} = ANY(%s)'); params.append(value)
     if source.get('status'):
         where.append('i.audit_status = %s'); params.append(source['status'])
     for key, column in [('description', 'i.description'), ('manager', 's.station_manager_name')]:

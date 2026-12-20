@@ -26590,7 +26590,7 @@ def get_my_issues():
         return jsonify(success=False, error="当前账号无权查看待复核问题。"), 403
     except PermissionError as exc:
         return jsonify(success=False, error=str(exc)), 403
-    except IssueDescriptionFilterError as exc:
+    except (IssueDescriptionFilterError, checklist_editions.InvalidChecklistMode) as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
     except ValueError:
         return jsonify({"success": False, "error": "筛选日期格式不正确，请检查后重试。"}), 400
@@ -26614,7 +26614,7 @@ PENDING_REVIEW_WHERE = "i.status = '待复核' AND COALESCE(i.audit_status, 'pen
 def build_pending_review_filters(source, *, hide_inspector=False):
     # Preserve the review queue's scope; clients cannot replace its workflow status.
     allowed = ('issue_id', 'month', 'date_from', 'date_to', 'regions', 'stations',
-               'station_manager', 'inspectors', 'inspection_tables', 'standard_id',
+               'station_manager', 'inspectors', 'inspection_tables', 'checklist_mode', 'standard_id',
                'standard_detail', 'rectification_result', 'issue_description')
     filters = normalize_issue_list_filters({key: source.get(key) for key in allowed})
     where, params = [PENDING_REVIEW_WHERE], []
@@ -26886,6 +26886,7 @@ def normalize_issue_list_filters(source):
         "stations": _issue_list_source_values(source, "stations", "station"),
         "station_manager": first_value("station_manager", "stationManager"),
         "inspectors": _issue_list_source_values(source, "inspectors", "inspector"),
+        "checklist_mode": first_value("checklist_mode", "checklistMode"),
         "inspection_tables": _issue_list_source_values(
             source,
             "inspection_tables",
@@ -26966,8 +26967,7 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
     if filters["inspectors"] and not hide_inspector_contact:
         where_clauses.append("COALESCE(issue_inspector.real_name, '') = ANY(%s)")
         params.append(filters["inspectors"])
-    if filters["inspection_tables"]:
-        checklist_editions.append_filter(where_clauses, params, filters['inspection_tables'])
+    checklist_editions.append_filter(where_clauses, params, filters['inspection_tables'], mode=filters.get('checklist_mode'))
     if filters["standard_id"]:
         where_clauses.append("COALESCE(i.standard_id::text, '') = %s")
         params.append(filters["standard_id"])
@@ -27284,7 +27284,7 @@ def get_issues():
                 "total_pages": max(1, (total + page_size - 1) // page_size),
             }
         )
-    except IssueDescriptionFilterError as exc:
+    except (IssueDescriptionFilterError, checklist_editions.InvalidChecklistMode) as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
     except Exception:
         app.logger.exception("Failed to fetch inspection issues")
@@ -33157,8 +33157,8 @@ def get_inspections():
         if selected_stations:
             where_clauses.append("s.station_name = ANY(%s)")
             params.append(selected_stations)
-        if selected_tables:
-            checklist_editions.append_filter(where_clauses, params, selected_tables, version_column='ins.checklist_version_id')
+        checklist_editions.append_filter(where_clauses, params, selected_tables,
+                                         version_column='ins.checklist_version_id', mode=request.args.get('checklist_mode'))
         if selected_inspectors:
             where_clauses.append(
                 """
@@ -33449,6 +33449,8 @@ def get_inspections():
                 "filter_options": filter_options,
             }
         )
+    except checklist_editions.InvalidChecklistMode as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 

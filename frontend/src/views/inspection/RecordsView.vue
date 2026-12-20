@@ -45,6 +45,14 @@
             @change="handleRecordDateRangeChange"
           />
         </div>
+        <div class="filter-item filter-item-table" :data-filter-state="filterFieldState('checklistMode')">
+          <label>检查方式</label>
+          <ChecklistModeFilter v-model="filters.checklistMode" @clear-tables="filters.inspectionTableName = []" />
+        </div>
+        <div class="filter-item filter-item-table" :data-filter-state="filterFieldState('inspectionTableName')">
+          <label>检查表</label>
+          <ChecklistVersionSelect v-model="filters.inspectionTableName" :mode="filters.checklistMode" :options="inspectionTableOptions" scope="records" />
+        </div>
         <div class="filter-item filter-item-station" :data-filter-state="filterFieldState('station')">
           <label>站点</label>
           <div class="search-select multi-search-select" ref="stationSelectRef">
@@ -74,10 +82,6 @@
               <div v-else-if="filteredStationOptions.length === 0" class="search-select-empty">无匹配站点</div>
             </div>
           </div>
-        </div>
-        <div class="filter-item filter-item-table" :data-filter-state="filterFieldState('inspectionTableName')">
-          <label>检查表</label>
-          <ChecklistVersionSelect v-model="filters.inspectionTableName" :options="inspectionTableOptions" scope="records" />
         </div>
         <div v-if="!hideInspectorContactInfo" class="filter-item filter-item-inspector" :data-filter-state="filterFieldState('inspector')">
           <label>检查人</label>
@@ -718,6 +722,7 @@
 
 <script setup>
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
+import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
 import WorkflowDeadline from '@/components/WorkflowDeadline.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
@@ -753,6 +758,7 @@ const filters = ref({
   dateFrom: defaultDateRange.dateFrom,
   dateTo: defaultDateRange.dateTo,
   station: [],
+  checklistMode: '',
   inspectionTableName: [],
   inspector: [],
   result: '',
@@ -770,8 +776,9 @@ const filterSummaryFields = computed(() => buildFilterSummary(
   [
     ['month', '巡检月度'],
     ['dateRange', '巡检日期'],
-    ['station', '站点'],
+    ['checklistMode', '检查方式'],
     ['inspectionTableName', '检查表'],
+    ['station', '站点'],
     ['inspector', '检查人'],
     ['result', '检查结果'],
     ['completionStatus', '检查人确认状态'],
@@ -1964,6 +1971,7 @@ const fetchInspections = async () => {
         date_from: queryFilters.dateFrom,
         date_to: queryFilters.dateTo,
         stations: serializeMultiFilter(queryFilters.station),
+        checklist_mode: queryFilters.checklistMode,
         inspection_tables: serializeMultiFilter(queryFilters.inspectionTableName),
         inspectors: serializeMultiFilter(queryFilters.inspector),
         result: queryFilters.result,
@@ -2021,6 +2029,7 @@ const resetFilters = () => {
     dateFrom: nextDefaultRange.dateFrom,
     dateTo: nextDefaultRange.dateTo,
     station: [],
+    checklistMode: '',
     inspectionTableName: [],
     inspector: [],
     result: '',
@@ -2048,6 +2057,7 @@ const filterMyTodayRecords = async () => {
     dateFrom: formatLocalDate(),
     dateTo: formatLocalDate(),
     station: [],
+    checklistMode: '',
     inspectionTableName: [],
     inspector: [inspector],
     result: '',

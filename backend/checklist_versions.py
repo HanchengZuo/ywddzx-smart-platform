@@ -115,7 +115,17 @@ def attach_rows(cur, rows, kind='issues'):
     return rows
 
 
-def append_filter(where, params, values, *, table_column='t.table_name', version_column='i.checklist_version_id'):
+class InvalidChecklistMode(ValueError):
+    pass
+
+
+def append_filter(where, params, values, *, table_column='t.table_name', version_column='i.checklist_version_id', mode=None):
+    if mode:
+        if mode not in ('offline', 'online'):
+            raise InvalidChecklistMode('检查方式仅支持现场或视频。')
+        # Mode belongs to the checklist, independently of version or activation.
+        where.append('t.checklist_mode = %s')
+        params.append(mode)
     clauses = []
     plain = []
     for value in values or []:
