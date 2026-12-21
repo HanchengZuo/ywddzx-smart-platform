@@ -31,11 +31,24 @@
 <script setup>
 import { ref, nextTick, onBeforeUnmount } from 'vue'
 import { loadAmapSdk } from '@/utils/amapSdk'
-import { checkStationProximity } from '@/utils/stationProximity'
+import { checkStationProximity, createStationLocator, nearestStation } from '@/utils/stationProximity'
 
 const dialog = ref(null), visible = ref(false), stationName = ref(''), result = ref({})
 const waiting = ref(false), checking = ref(false), retryFailed = ref(false)
 let resolver, station, controller, progressTimer, sequence = 0, disposed = false
+let locator
+const readFix = (signal, retry) => {
+  locator ??= createStationLocator({
+    geolocation: navigator.geolocation, permissions: navigator.permissions,
+    secure: window.isSecureContext, loadMap: loadAmapSdk,
+  })
+  return locator(signal, retry)
+}
+async function findNearest(stations, signal, retry) {
+  if (disposed || !window.matchMedia('(max-width: 768px)').matches) return null
+  const fix = await readFix(signal, retry)
+  return nearestStation(stations, fix)
+}
 const finish = accepted => {
   sequence++
   clearTimeout(progressTimer)
@@ -57,8 +70,7 @@ const locate = async () => {
   let value
   try {
     controller = new AbortController()
-    value = await checkStationProximity(station, { geolocation: navigator.geolocation, permissions: navigator.permissions,
-      secure: window.isSecureContext, loadMap: loadAmapSdk, signal: controller.signal })
+    value = await checkStationProximity(station, { readFix, signal: controller.signal, retry: visible.value })
   } catch {
     value = { kind: 'unavailable' }
   }
@@ -91,7 +103,7 @@ const confirm = async value => {
   locate()
   return promise
 }
-defineExpose({ confirm })
+defineExpose({ confirm, findNearest })
 onBeforeUnmount(() => { disposed = true; finish(false) })
 </script>
 

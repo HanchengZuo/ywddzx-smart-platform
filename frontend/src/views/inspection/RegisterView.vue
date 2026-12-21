@@ -25,9 +25,19 @@
           </div>
 
           <div class="form-item form-item-full">
-            <label>站点名称</label>
+            <div class="station-label">
+              <label for="register-station">站点名称</label>
+              <button type="button" class="station-locate" :disabled="locating || !stations.length"
+                @click="locateStation(true)">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>
+                  <path d="M12 1v3m0 16v3M1 12h3m16 0h3"/>
+                </svg>
+                {{ locating ? '定位中…' : '重新定位' }}
+              </button>
+            </div>
             <div class="search-select" ref="stationSelectRef">
-              <input v-model="stationSearch" type="text" placeholder="搜索并选择站点名称" @focus="openStationDropdown"
+              <input id="register-station" v-model="stationSearch" type="text" placeholder="搜索并选择站点名称" @focus="openStationDropdown"
                 @input="handleStationInput" />
               <div v-if="stationDropdownVisible" class="search-select-dropdown">
                 <div v-for="station in filteredStations" :key="station.id" class="search-select-option"
@@ -38,6 +48,7 @@
                 <div v-if="filteredStations.length === 0" class="search-select-empty">无匹配站点</div>
               </div>
             </div>
+            <span v-if="locationHint" class="station-match" role="status">{{ locationHint }}</span>
           </div>
           <div class="form-item form-item-full">
             <label>是否为亮点登记</label>
@@ -262,7 +273,7 @@
           <button class="btn btn-primary" type="submit" :disabled="submitting || photoProcessing">
             {{ submitting ? '提交中...' : normalizedHasIssue === 'yes' && expectedIssueCount ? `提交登记（${expectedIssueCount}条问题）` : '提交登记' }}
           </button>
-          <button class="btn btn-secondary" type="button" @click="resetForm" :disabled="submitting">重置</button>
+          <button class="btn btn-secondary" type="button" @click="resetForm()" :disabled="submitting">重置</button>
         </div>
 
         <transition name="toast-fade">
@@ -354,6 +365,11 @@ const showSubmitToast = (message, type = 'info') => {
 const createdTime = ref('')
 const submitting = ref(false)
 const stationLocationRef = ref(null)
+const locating = ref(false)
+const locationHint = ref('')
+let stationRequest
+let stationEdited = false
+const mobileRegistration = () => window.matchMedia('(max-width: 768px)').matches
 const stations = ref([])
 const standards = ref([])
 const standardFields = ref([])
@@ -727,6 +743,8 @@ const reloadStandardCatalog = async () => {
 }
 
 const openStationDropdown = () => {
+  stationEdited = true
+  cancelStationMatch()
   if (form.value.stationId || stationSearch.value) {
     form.value.stationId = ''
     stationSearch.value = ''
@@ -746,6 +764,8 @@ const openTableDropdown = () => {
 }
 
 const handleStationInput = () => {
+  stationEdited = true
+  cancelStationMatch()
   form.value.stationId = ''
   stationDropdownVisible.value = true
 }
@@ -806,9 +826,12 @@ watch(
 )
 
 const selectStation = (station) => {
+  stationEdited = true
+  cancelStationMatch()
   stationSearch.value = station.station_name
   form.value.stationId = station.id
   stationDropdownVisible.value = false
+  if (mobileRegistration()) return
   localStorage.setItem(
     LAST_REGISTER_STATION_KEY,
     JSON.stringify({
@@ -914,7 +937,42 @@ const runAiStandardMatch = async () => {
   }
 }
 
-const applyRememberedStation = () => {
+function cancelStationMatch() {
+  stationRequest?.abort()
+  stationRequest = null
+  locating.value = false
+  locationHint.value = ''
+}
+
+async function locateStation(retry = false) {
+  if (!mobileRegistration() || !stations.value.length || !stationLocationRef.value) return
+  cancelStationMatch()
+  const request = new AbortController()
+  stationRequest = request
+  locating.value = true
+  stationDropdownVisible.value = false
+  let match
+  try {
+    match = await stationLocationRef.value.findNearest(stations.value, request.signal, retry)
+  } catch { /* Manual selection remains available without location. */ }
+  if (request.signal.aborted) return
+  stationRequest = null
+  locating.value = false
+  if (submitting.value || !mobileRegistration()) return
+  if (!match) {
+    locationHint.value = form.value.stationId ? '未能准确定位，已保留所选站点。' : '未能确定附近站点，请手动选择。'
+    return
+  }
+  form.value.stationId = match.station.id
+  stationSearch.value = match.station.station_name
+  locationHint.value = `已按定位选择，距离约 ${Math.round(match.distance)} 米`
+}
+
+const applyDefaultStation = () => {
+  if (mobileRegistration()) {
+    locateStation()
+    return
+  }
   const raw = localStorage.getItem(LAST_REGISTER_STATION_KEY)
   if (!raw) return
 
@@ -1008,7 +1066,9 @@ const clearImage = () => {
   registerDraftManager?.scheduleSave()
 }
 
-const resetForm = (preserveMessage = false) => {
+const resetForm = (preserveMessage = false, useDefaultStation = true) => {
+  cancelStationMatch()
+  stationEdited = false
   form.value = {
     isHighlight: false,
     stationId: '',
@@ -1031,7 +1091,7 @@ const resetForm = (preserveMessage = false) => {
     submitMessageType.value = 'info'
   }
   clearImage()
-  applyRememberedStation()
+  if (useDefaultStation) applyDefaultStation()
   createdTime.value = formatCurrentTime()
   registerDraftManager?.clear()
 }
@@ -1195,7 +1255,7 @@ async function applyScheduleTask() {
   const table = inspectionTables.value.find(item => String(item.id) === String(route.query.inspection_table_id))
   if (!station || !table) { showSubmitToast('任务站点或检查表不在当前登记权限范围，请联系管理员。', 'error'); return }
   if (!isRegisterDraftEmpty(buildRegisterDraftData()) && !window.confirm('当前登记内容尚未提交，是否放弃并转到巡检任务站点？')) return
-  resetForm()
+  resetForm(false, false)
   form.value.stationId = station.id; stationSearch.value = station.station_name
   form.value.inspectionTableId = String(table.id); tableSearch.value = table.table_name
   showSubmitToast(`已选择${station.station_name}，任务检查表为${table.table_name}。请按实际情况登记，有问题时引用对应规范。`, 'success')
@@ -1210,10 +1270,10 @@ onMounted(async () => {
     fetchInspectionTables()
   ])
   await loadStandardCatalog()
-  applyRememberedStation()
-  await restoreRegisterDraft()
+  const restored = await restoreRegisterDraft()
   registerDraftReady = true
   await applyScheduleTask()
+  if (!route.query.schedule_task && !restored && !stationEdited && !form.value.stationId) applyDefaultStation()
 
   if (stationResult.status === 'rejected') {
     showSubmitToast(getRequestErrorMessage(stationResult.reason, '站点数据加载失败，请稍后重试。'), 'error')
@@ -1226,6 +1286,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   resolveDuplicateWarning(false)
+  cancelStationMatch()
   historyRequests.cancel()
   aiRequests.cancel()
   registerDraftManager?.flush()
@@ -1324,6 +1385,19 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.station-label { display: flex; align-items: center; justify-content: space-between; }
+.station-locate, .station-match { display: none; }
+@media (max-width: 768px) {
+  .station-locate {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 36px;
+    padding: 0 10px; color: #0f766e; background: #effbf8; border: 1px solid #a7e4d8;
+    border-radius: 10px; font-size: 13px; font-weight: 700;
+  }
+  .station-locate:disabled { opacity: .65; }
+  .station-locate svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+  .station-match { display: block; color: #466278; font-size: 12px; line-height: 1.5; }
 }
 
 .form-item-full {

@@ -143,9 +143,7 @@
 
       <div class="filter-actions">
         <div class="filter-quick-actions">
-          <button class="btn btn-primary today-filter-btn" type="button" @click="filterMyTodayRecords">
-            只看我今天的巡检记录
-          </button>
+          <TodayFilterButton @click="filterMyTodayRecords">只看我今天的巡检记录</TodayFilterButton>
         </div>
         <div class="filter-main-actions">
           <span v-if="recordFilterDraftDirty" class="filter-pending-hint">筛选条件已调整，点击开始筛选后生效</span>
@@ -724,6 +722,7 @@
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
+import TodayFilterButton from '@/components/TodayFilterButton.vue'
 import WorkflowDeadline from '@/components/WorkflowDeadline.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
@@ -2332,12 +2331,6 @@ onBeforeUnmount(() => {
 
 .mobile-filter-toggle {
   display: none;
-}
-
-.today-filter-btn {
-  display: inline-flex;
-  border-color: rgba(37, 99, 235, 0.28);
-  box-shadow: 0 10px 20px rgba(37, 99, 235, 0.14);
 }
 
 .filter-grid {
@@ -4234,10 +4227,6 @@ onBeforeUnmount(() => {
     display: inline-flex;
     min-height: 38px;
     width: auto;
-  }
-
-  .today-filter-btn {
-    display: inline-flex;
   }
 
   .filter-card:not(.mobile-expanded) .filter-grid,

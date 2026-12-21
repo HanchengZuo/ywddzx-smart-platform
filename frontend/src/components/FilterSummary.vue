@@ -51,6 +51,26 @@ const dirty = computed(() => props.fields.some((item) => item.changed))
 .filter-card .filter-item[data-filter-state] > label::after { content: '不限'; color: #8391a3; font-size: 10px; font-weight: 400; }
 .filter-card .filter-item[data-filter-state="set"] > label::after { content: '已设置'; color: #176b98; font-weight: 700; }
 .filter-card .filter-item[data-filter-state="pending"] > label::after { content: '待应用'; color: #a65d0b; font-weight: 700; }
+@media (max-width: 768px) {
+  /* iOS gives native month inputs a minimum intrinsic width and centered value. */
+  .filter-card .filter-item > input[type="month"] {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-inline-size: 0;
+    overflow: hidden;
+    background-color: #fff;
+    text-align: left;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .filter-card .filter-item > input[type="month"]::-webkit-date-and-time-value {
+    min-width: 0;
+    text-align: left;
+  }
+}
 @media (max-width: 720px) {
   .filter-summary { padding: 12px; border-radius: 13px; }
   .filter-summary-tags { gap: 6px; }

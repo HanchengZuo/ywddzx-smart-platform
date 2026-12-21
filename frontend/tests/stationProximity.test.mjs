@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { parse, compileScript, compileTemplate, compileStyle } from '@vue/compiler-sfc'
-import { checkStationProximity, proximityResult, distanceMeters } from '../src/utils/stationProximity.js'
+import { checkStationProximity, createStationLocator, nearestStation, proximityResult, distanceMeters } from '../src/utils/stationProximity.js'
 
 const station = { longitude: 121.5, latitude: 31.2 }
 const position = { coords: { longitude: 121.4955, latitude: 31.202, accuracy: 15 } }
@@ -13,6 +13,64 @@ const dependencies = (extra = {}) => ({ secure: true,
     assert.deepEqual(points, [121.4955, 31.202]); assert.equal(type, 'gps')
     callback('complete', { locations: [{ getLng: () => 121.5, getLat: () => 31.2 }] })
   } }), ...extra })
+
+test('automatic selection uses converted coordinates and skips ambiguous, distant and inaccurate fixes', async () => {
+  const fix = await createStationLocator(dependencies())()
+  const other = { longitude: 121.4955, latitude: 31.202 }
+  assert.deepEqual(nearestStation([{}, other, station], fix), { station, distance: 0 })
+  assert.equal(nearestStation([other], fix), null)
+  assert.equal(nearestStation([station, { ...station, latitude: 31.2003 }], fix), null)
+  assert.equal(nearestStation([station], { ...fix, position: { coords: { accuracy: 320 } } }), null)
+  assert.equal(nearestStation([station], { ...fix, position: { ...position, timestamp: Date.now() - 16000 } }), null)
+  assert.equal(nearestStation([station], { kind: 'unavailable' }), null)
+})
+
+test('registration and submission share a fix, but explicit retries and expired fixes refresh it', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 50000 })
+  let calls = 0
+  const readFix = createStationLocator(dependencies({
+    permissions: { query: async () => ({ state: 'granted' }) },
+    geolocation: { getCurrentPosition(resolve) { calls++; resolve({ ...position, timestamp: Date.now() }) } },
+  }))
+  const [fix, check] = await Promise.all([readFix(), checkStationProximity(station, { readFix })])
+  assert.equal(nearestStation([station], fix).station, station)
+  assert.equal(check.kind, 'near')
+  await checkStationProximity(station, { readFix })
+  assert.equal(calls, 1)
+  await readFix(undefined, true)
+  assert.equal(calls, 2)
+  t.mock.timers.tick(16000)
+  await readFix()
+  assert.equal(calls, 3)
+})
+
+test('prompt is not repeated on submission or navigation; settings grant and manual retry still work', async t => {
+  const storage = new Map()
+  globalThis.sessionStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }
+  t.after(() => { delete globalThis.sessionStorage })
+  let calls = 0, state = 'prompt'
+  const deps = dependencies({
+    permissions: { query: async () => ({ state }) },
+    geolocation: { getCurrentPosition(resolve, reject) {
+      calls++
+      if (state === 'granted') resolve(position)
+      else reject({ code: 1 })
+    } },
+  })
+  const first = createStationLocator(deps)
+  await assert.rejects(first(), error => error.code === 1)
+  assert.equal((await checkStationProximity(station, { readFix: first })).kind, 'unavailable')
+  const next = createStationLocator(deps)
+  assert.equal((await next()).kind, 'unavailable')
+  assert.equal(calls, 1)
+  await assert.rejects(next(undefined, true), error => error.code === 1)
+  state = 'granted'
+  assert.equal((await next()).kind, 'located')
+  state = 'denied'
+  assert.equal((await next()).kind, 'unavailable')
+  assert.equal(calls, 3)
+  assert.deepEqual([...storage.values()], ['1'])
+})
 
 test('distance handles same location and known latitude offset with a one-kilometre boundary', () => {
   assert.equal(distanceMeters([121.5, 31.2], [121.5, 31.2]), 0)

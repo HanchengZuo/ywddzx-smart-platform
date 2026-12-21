@@ -458,9 +458,7 @@
 
       <div class="filter-actions">
         <div class="filter-quick-actions">
-          <button class="btn btn-primary today-filter-btn" type="button" @click="filterMyTodayIssues">
-            只看我今天检查的问题
-          </button>
+          <TodayFilterButton @click="filterMyTodayIssues">只看我今天检查的问题</TodayFilterButton>
         </div>
         <div class="filter-main-actions">
           <span v-if="issueFilterDraftDirty" class="filter-pending-hint">筛选条件已调整，点击开始筛选后生效</span>
@@ -1170,6 +1168,7 @@ import IssueFlowTimeline from '../../components/IssueFlowTimeline.vue'
 import { isSupervisorRole } from '@/utils/roles'
 import { reviewOptionsFor, rectificationResultLabel } from '../../utils/issueWorkflow'
 import FilterSummary from '@/components/FilterSummary.vue'
+import TodayFilterButton from '@/components/TodayFilterButton.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
 import TableHorizontalNavigator from '@/components/TableHorizontalNavigator.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
@@ -3359,12 +3358,6 @@ onBeforeUnmount(() => {
 
 .mobile-filter-toggle {
   display: none;
-}
-
-.today-filter-btn {
-  display: inline-flex;
-  border-color: rgba(37, 99, 235, 0.28);
-  box-shadow: 0 10px 20px rgba(37, 99, 235, 0.14);
 }
 
 .filter-grid {
@@ -6120,10 +6113,6 @@ onBeforeUnmount(() => {
     display: inline-flex;
     min-height: 38px;
     width: auto;
-  }
-
-  .today-filter-btn {
-    display: inline-flex;
   }
 
   .filter-card:not(.mobile-expanded) .filter-grid,
