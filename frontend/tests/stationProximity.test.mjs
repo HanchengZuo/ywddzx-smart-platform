@@ -5,24 +5,23 @@ import { runInNewContext } from 'node:vm'
 import { parse, compileScript, compileTemplate, compileStyle } from '@vue/compiler-sfc'
 import { checkStationProximity, createStationLocator, nearestStation, proximityResult, distanceMeters } from '../src/utils/stationProximity.js'
 
-const station = { longitude: 121.5, latitude: 31.2 }
+const station = { id: 1, longitude: 121.5, latitude: 31.2 }
+const reference = { id: 1, station_name: '测试站', gps_longitude: 121.4955, gps_latitude: 31.202 }
 const position = { coords: { longitude: 121.4955, latitude: 31.202, accuracy: 15 } }
 const dependencies = (extra = {}) => ({ secure: true,
   geolocation: { getCurrentPosition: resolve => resolve(position) },
-  loadMap: async () => ({ convertFrom(points, type, callback) {
-    assert.deepEqual(points, [121.4955, 31.202]); assert.equal(type, 'gps')
-    callback('complete', { locations: [{ getLng: () => 121.5, getLat: () => 31.2 }] })
-  } }), ...extra })
+  loadReferences: async () => [reference], ...extra })
 
 test('automatic selection uses converted coordinates and skips ambiguous, distant and inaccurate fixes', async () => {
   const fix = await createStationLocator(dependencies())()
-  const other = { longitude: 121.4955, latitude: 31.202 }
-  assert.deepEqual(nearestStation([{}, other, station], fix), { station, distance: 0 })
-  assert.equal(nearestStation([other], fix), null)
-  assert.equal(nearestStation([station, { ...station, latitude: 31.2003 }], fix), null)
-  assert.equal(nearestStation([station], { ...fix, position: { coords: { accuracy: 320 } } }), null)
-  assert.equal(nearestStation([station], { ...fix, position: { ...position, timestamp: Date.now() - 16000 } }), null)
-  assert.equal(nearestStation([station], { kind: 'unavailable' }), null)
+  const gps = fix.stations[0]
+  const choose = stations => nearestStation({ ...fix, stations })
+  assert.deepEqual(choose([{}, station, gps]), { station: gps, distance: 0 })
+  assert.equal(choose([station]), null)
+  assert.equal(choose([gps, { ...gps, id: 2, latitude: 31.2023 }]), null)
+  assert.equal(nearestStation({ ...fix, position: { coords: { accuracy: 320 } } }), null)
+  assert.equal(nearestStation({ ...fix, position: { ...position, timestamp: Date.now() - 16000 } }), null)
+  assert.equal(nearestStation({ kind: 'unavailable' }), null)
 })
 
 test('registration and submission share a fix, but explicit retries and expired fixes refresh it', async t => {
@@ -33,7 +32,7 @@ test('registration and submission share a fix, but explicit retries and expired 
     geolocation: { getCurrentPosition(resolve) { calls++; resolve({ ...position, timestamp: Date.now() }) } },
   }))
   const [fix, check] = await Promise.all([readFix(), checkStationProximity(station, { readFix })])
-  assert.equal(nearestStation([station], fix).station, station)
+  assert.equal(nearestStation(fix).station.id, station.id)
   assert.equal(check.kind, 'near')
   await checkStationProximity(station, { readFix })
   assert.equal(calls, 1)
@@ -89,11 +88,11 @@ test('poor or invalid accuracy cannot trigger a distance warning, even far away'
   }
 })
 
-test('stale or coarse positions are discarded before sending any coordinates for conversion', async () => {
+test('stale or coarse positions are discarded before loading station references', async () => {
   for (const fix of [{ ...position, timestamp:Date.now() - 60000 }, { coords:{ ...position.coords, accuracy:1000 } }]) {
     const result = await checkStationProximity(station, dependencies({
       geolocation:{ getCurrentPosition: resolve => resolve(fix) },
-      loadMap: () => assert.fail('no map'),
+      loadReferences: () => assert.fail('no references'),
     }))
     assert.equal(result.kind, 'uncertain')
   }
@@ -120,7 +119,7 @@ test('denied permission skips GPS, prompt is retryable on later submissions and 
   assert.equal(requests, 4)
 })
 
-test('actual check uses official converted coordinates rather than comparing raw WGS84 GPS', async () => {
+test('actual check uses the calibrated reference for the selected station ID only', async () => {
   let requested = 0
   const value = await checkStationProximity(station, dependencies({ geolocation: {
     getCurrentPosition(resolve, reject, options) {
@@ -130,11 +129,12 @@ test('actual check uses official converted coordinates rather than comparing raw
     },
   } }))
   assert.equal(value.kind, 'near'); assert.equal(value.distance, 0); assert.equal(requested, 1)
+  assert.equal((await checkStationProximity({ ...station, id: 2 }, dependencies())).kind, 'unavailable')
 })
 
 test('missing station coordinate avoids any permission/map request; invalid locations never fabricate distance', async () => {
   for (const target of [null, {}, { longitude: '', latitude: 31 }, { longitude: 0, latitude: 0 }]) {
-    const result = await checkStationProximity(target, { loadMap: () => assert.fail('no map') })
+    const result = await checkStationProximity(target, { loadReferences: () => assert.fail('no references') })
     assert.equal(result.kind, 'unavailable')
   }
   await assert.rejects(checkStationProximity(station, dependencies({ geolocation: {
@@ -149,8 +149,8 @@ test('denial, unsupported/insecure browsers and conversion failures never produc
   for (const code of [1, 2, 3]) {
     await assert.rejects(checkStationProximity(station, dependencies({ geolocation: { getCurrentPosition: (yes, no) => no({ code }) } })), error => error.code === code)
   }
-  await assert.rejects(checkStationProximity(station, dependencies({ loadMap: async () => ({ convertFrom: (_p, _t, cb) => cb('error', {}) }) })), /转换暂不可用/)
-  await assert.rejects(checkStationProximity(station, dependencies({ loadMap: async () => { throw new Error('SDK网络失败') } })), /SDK网络失败/)
+  assert.equal((await checkStationProximity(station, dependencies({ loadReferences: async () => [] }))).kind, 'unavailable')
+  await assert.rejects(checkStationProximity(station, dependencies({ loadReferences: async () => { throw new Error('站点定位参考不可用') } })), /参考不可用/)
 })
 
 function reminder(check) {
@@ -160,7 +160,7 @@ function reminder(check) {
   const context = {
     window: { matchMedia: () => ({ matches:true }), HTMLDialogElement: class { showModal() {} } },
     navigator: {}, AbortController, setTimeout, clearTimeout, checkStationProximity:check,
-    loadAmapSdk() {}, defineExpose() {}, ref: value => ({value}), nextTick: async () => {},
+    defineProps: () => ({ locator: { readFix() {} } }), defineExpose() {}, ref: value => ({value}), nextTick: async () => {},
     onBeforeUnmount(fn) { unmount = fn },
   }
   const api = runInNewContext(code + '\n;({ confirm, dialog, locate, finish, retryFailed })', context)
@@ -210,7 +210,7 @@ test('cancelled requests and late GPS callbacks cannot load a map or continue ch
   const controller = new AbortController()
   let gps
   const request = checkStationProximity(station, dependencies({ signal: controller.signal,
-    geolocation: { getCurrentPosition: resolve => { gps = resolve } }, loadMap: () => assert.fail('late map load'),
+    geolocation: { getCurrentPosition: resolve => { gps = resolve } }, loadReferences: () => assert.fail('late request'),
   }))
   controller.abort()
   await assert.rejects(request, /取消/)
@@ -218,7 +218,7 @@ test('cancelled requests and late GPS callbacks cannot load a map or continue ch
   await new Promise(resolve => setImmediate(resolve))
 })
 
-test('a stalled SDK or GPS does not leave the workflow waiting beyond ten seconds', async t => {
+test('a stalled GPS does not leave the workflow waiting beyond ten seconds', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const request = checkStationProximity(station, dependencies({ geolocation: { getCurrentPosition() {} } }))
   t.mock.timers.tick(10000)

@@ -161,6 +161,16 @@
             <option value="已整改">已整改</option>
             <option value="站级无法整改">站级无法整改</option>
           </select>
+          <template v-else-if="isMobileReview && key === 'station'">
+            <FilterMultiSelect v-model="filters.station" :options="stationOptions" placeholder="搜索并多选站点名称"
+              @focusin="cancelReviewLocation" />
+            <div v-if="!notificationIssueId" class="review-station-location">
+              <span role="status">{{ reviewLocationHint }}</span>
+              <button type="button" :disabled="reviewLocating" @click="locateReviewStation(true)">
+                {{ reviewLocating ? '定位中…' : '重新定位' }}
+              </button>
+            </div>
+          </template>
           <FilterMultiSelect v-else-if="reviewMultiOptions[key]" v-model="filters[key]" :options="reviewMultiOptions[key]" :placeholder="isMobileReview ? '搜索并多选' + label : undefined" />
           <template v-else-if="key === 'keyword'">
             <input id="review-keyword" v-model="filters.keyword" type="search" placeholder="搜索规范详情、问题描述、整改说明等" maxlength="1000" enterkeyhint="search" aria-label="关键词搜索" aria-describedby="review-keyword-hint" @keydown.enter.prevent="!$event.isComposing && !loading && applyFilters()" />
@@ -707,7 +717,7 @@
             </div>
           </template>
 
-          <StationLocationReminder ref="stationLocationRef" />
+          <StationLocationReminder ref="stationLocationRef" :locator="stationLocator" />
           <div class="drawer-actions">
             <button v-if="!reviewIsReadOnly(actionDrawer.item)" class="btn btn-primary" type="button" @click="submitAction" :disabled="submittingAction || reviewPhotoProcessing">
               <span v-if="submittingAction" class="submit-spinner" aria-hidden="true"></span>{{ submittingAction ? '正在提交，请稍候…' : (currentRole === 'station_manager' ? '确认提交整改' : '确认提交复核') }}
@@ -765,6 +775,7 @@ import { isSupervisorRole } from '@/utils/roles.js'
 import { areaReviewRoles, canSubmitIssueQueue, reviewQueuePerspective } from '@/utils/issueQueueAccess.js'
 import AppealSubmitDialog from '../../components/AppealSubmitDialog.vue'
 import StationLocationReminder from '@/components/StationLocationReminder.vue'
+import { createMobileStationLocator } from '@/utils/mobileStationLocation'
 import InspectionPhotoUpload from '../../components/InspectionPhotoUpload.vue'
 import InspectionPhotoPreview from '../../components/InspectionPhotoPreview.vue'
 import WorkflowDeadline from '../../components/WorkflowDeadline.vue'
@@ -859,6 +870,7 @@ const myIssuesEmptyDescription = computed(() => (
 const loading = ref(false)
 const submittingAction = ref(false)
 const stationLocationRef = ref(null)
+const stationLocator = createMobileStationLocator()
 const issues = ref([])
 const pageRef = ref(null)
 let actionListPosition = null
@@ -1165,7 +1177,47 @@ const rememberMobileStationFilter = (value) => {
   }
 }
 
-watch(() => filters.value.station, value => rememberMobileStationFilter(value), { deep: true })
+const reviewLocationHint = ref('')
+const reviewLocating = ref(false)
+let reviewLocationRequest
+function cancelReviewLocation() {
+  reviewLocationRequest?.abort()
+  reviewLocationRequest = null
+  reviewLocating.value = false
+  reviewLocationHint.value = ''
+}
+
+watch(() => filters.value.station, value => {
+  cancelReviewLocation()
+  if (!notificationIssueId.value) rememberMobileStationFilter(value)
+}, { deep: true, flush: 'sync' })
+watch([reviewDepartment, nonOilQueueView, notificationIssueId], cancelReviewLocation, { flush: 'sync' })
+
+async function locateReviewStation(retry = false) {
+  if (!isMobileReview.value || notificationIssueId.value) return
+  cancelReviewLocation()
+  const request = new AbortController()
+  reviewLocationRequest = request
+  reviewLocating.value = true
+  const sequence = listSequence
+  const { match, reason } = await stationLocator.findNearest(request.signal, retry)
+  if (request.signal.aborted) return
+  reviewLocationRequest = null
+  reviewLocating.value = false
+  if (!initialized || !isMobileReview.value || notificationIssueId.value || listSequence !== sequence || actionDrawer.value.visible) return
+  if (!match) {
+    const fallback = filters.value.station.length ? (retry ? '已保留所选站点' : '已沿用上次站点') : '可手动选择站点'
+    reviewLocationHint.value = `${reason}，${fallback}。`
+    return
+  }
+  const name = match.station.station_name
+  filters.value.station = [name]
+  reviewLocationHint.value = `已按定位筛选，距离约 ${Math.round(match.distance)} 米`
+  if (appliedFilters.value.station.length === 1 && appliedFilters.value.station[0] === name) return
+  appliedFilters.value = { ...appliedFilters.value, station: [name] }
+  acceptingPage = true; page.value = 1; acceptingPage = false
+  fetchMyIssues()
+}
 
 const resetFilters = () => {
   filters.value = isMobileReview.value
@@ -1773,6 +1825,7 @@ const updateResponsiveState = () => {
   const nextIsMobile = window.matchMedia?.('(max-width: 768px)').matches ?? false
   if (tableFullscreen.value) applyRememberedOrAutoTableZoom()
   if (nextIsMobile === isMobileView.value) return
+  if (!nextIsMobile) cancelReviewLocation()
   isMobileView.value = nextIsMobile
   if (nextIsMobile && tableFullscreen.value) exitTableFullscreen()
   pageSize.value = nextIsMobile ? 5 : 20
@@ -1792,9 +1845,11 @@ onMounted(() => {
   initialized = true
   fetchMyIssues()
   fetchReviewOptions()
+  locateReviewStation()
 })
 
 onBeforeUnmount(() => {
+  cancelReviewLocation()
   document.removeEventListener('fullscreenchange', handleFullscreenChange)
   document.removeEventListener('keydown', handleFullscreenKey)
   fullscreenController.dispose()
@@ -1810,6 +1865,24 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.review-station-location {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #466278;
+  font-size: 12px;
+}
+.review-station-location button {
+  flex: none;
+  padding: 7px 11px;
+  font-size: 13px;
+  font-weight: 700;
+  background: #effbf8;
+  border: 1px solid #a7e4d8;
+  border-radius: 10px;
+  color: #0f766e;
+}
 .review-overview { overflow:hidden; border:1px solid #cfdde6; border-radius:18px; background:#fff; }
 .review-overview-main { display:flex; justify-content:space-between; align-items:center; gap:24px; padding:24px 28px; color:#fff; background:linear-gradient(112deg,#123552,#216779); }
 .review-overview-kicker { color:#b9dce6; font-size:12px; font-weight:600; letter-spacing:.08em; }

@@ -6,6 +6,7 @@ from issue_review_identity import actor_department, attach_reviewers, attach_rol
 from user_permission_config import (ISSUE_MANAGEMENT_KEYS, ISSUE_MANAGEMENT_ROLES,
                                     merge_personal_permissions, replace_personal_permissions)
 from driving_permits import permit_value, save_user_permit
+from station_location import station_references
 from upload_request import PlatformRequest
 from standard_history import fetch_standard_history, recommend_from_history
 from equipment_report_library import exclusions as equipment_issue_exclusions, save_exclusions as save_equipment_issue_exclusions
@@ -2819,7 +2820,7 @@ def require_signed_api_token():
     if is_area_specialist(user.get("role")) and not (
         area_appeal_decision
         or (user.get("role") == "area_non_oil" and request.endpoint in {
-            "get_my_issues", "get_pending_review_filter_options", "submit_review"
+            "get_my_issues", "get_pending_review_filter_options", "submit_review", "get_inspection_station_locations"
         })
         or specialist_api_allowed(request.endpoint, request.path, request.method)
     ):
@@ -19555,6 +19556,28 @@ def reset_inspection_signature(inspection_id):
         return jsonify({"success": False, "error": str(e)}), 500
     finally:
         close_db_resources(cur, conn)
+
+
+@app.get("/api/inspection-station-locations")
+def get_inspection_station_locations():
+    conn = cur = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        user = get_current_request_user()
+        if not (has_permission(cur, user, "submit_inspections") or can_view_review_queue(cur, user)):
+            return jsonify(error="无权使用巡检定位。"), 403
+        cur.execute("SELECT id, station_name, region, longitude, latitude FROM stations ORDER BY id")
+        stations = cur.fetchall()
+        if user.get("role") in non_oil_review.AREA_REVIEW_ROLES:
+            regions = non_oil_area_review_regions(cur, user)
+            stations = [s for s in stations if s["region"] in regions]
+    finally:
+        close_db_resources(cur, conn)
+    references = station_references(stations)
+    if references is None:
+        return jsonify(error="站点定位参考暂不可用。"), 503
+    return jsonify(references)
 
 
 @app.route("/api/stations")

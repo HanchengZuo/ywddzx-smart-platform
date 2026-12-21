@@ -18,7 +18,7 @@
         <div v-if="result.accuracy !== null"><span>设备定位精度约</span><strong>{{ Math.round(result.accuracy) }} <small>米</small></strong></div>
       </div>
       <p>仅供防止选错站点，不限制异地登记或复核。定位可能有偏差，请以实际情况为准。</p>
-      <p class="location-privacy">经授权获取一次设备位置，通过高德转换坐标用于本次核对，不写入业务记录或保存位置轨迹。</p>
+      <p class="location-privacy">设备位置只在本机与站点参考坐标比对，不上传设备坐标或保存位置轨迹。</p>
       <button type="button" class="location-retry" :disabled="checking" @click="locate">重新定位</button>
     </div>
     <footer>
@@ -30,25 +30,12 @@
 
 <script setup>
 import { ref, nextTick, onBeforeUnmount } from 'vue'
-import { loadAmapSdk } from '@/utils/amapSdk'
-import { checkStationProximity, createStationLocator, nearestStation } from '@/utils/stationProximity'
+import { checkStationProximity } from '@/utils/stationProximity'
 
 const dialog = ref(null), visible = ref(false), stationName = ref(''), result = ref({})
 const waiting = ref(false), checking = ref(false), retryFailed = ref(false)
 let resolver, station, controller, progressTimer, sequence = 0, disposed = false
-let locator
-const readFix = (signal, retry) => {
-  locator ??= createStationLocator({
-    geolocation: navigator.geolocation, permissions: navigator.permissions,
-    secure: window.isSecureContext, loadMap: loadAmapSdk,
-  })
-  return locator(signal, retry)
-}
-async function findNearest(stations, signal, retry) {
-  if (disposed || !window.matchMedia('(max-width: 768px)').matches) return null
-  const fix = await readFix(signal, retry)
-  return nearestStation(stations, fix)
-}
+const props = defineProps({ locator: { type: Object, required: true } })
 const finish = accepted => {
   sequence++
   clearTimeout(progressTimer)
@@ -70,7 +57,7 @@ const locate = async () => {
   let value
   try {
     controller = new AbortController()
-    value = await checkStationProximity(station, { readFix, signal: controller.signal, retry: visible.value })
+    value = await checkStationProximity(station, { readFix: props.locator.readFix, signal: controller.signal, retry: visible.value })
   } catch {
     value = { kind: 'unavailable' }
   }
@@ -103,7 +90,7 @@ const confirm = async value => {
   locate()
   return promise
 }
-defineExpose({ confirm, findNearest })
+defineExpose({ confirm })
 onBeforeUnmount(() => { disposed = true; finish(false) })
 </script>
 

@@ -18,11 +18,11 @@ export function distanceMeters(a, b) {
   return 6371008.8 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))))
 }
 
-export function proximityResult(station, position, converted) {
+export function proximityResult(station, position, coordinates) {
   const target = stationCoordinates(station || {})
   if (!target) return { kind: 'unavailable' }
   if (!reliableFix(position)) return { kind: 'uncertain' }
-  const point = stationCoordinates({ longitude: converted?.[0], latitude: converted?.[1] })
+  const point = stationCoordinates({ longitude: coordinates?.[0], latitude: coordinates?.[1] })
   if (!point) throw new Error('坐标转换失败，暂时无法核对距离。')
   const distance = distanceMeters(target, point)
   const { accuracy } = position.coords
@@ -32,12 +32,12 @@ export function proximityResult(station, position, converted) {
   return { kind, distance, accuracy }
 }
 
-export function nearestStation(stations, fix) {
+export function nearestStation(fix) {
   if (fix?.kind !== 'located' || !reliableFix(fix.position)) return null
   const { accuracy } = fix.position.coords
-  const candidates = stations.flatMap(station => {
+  const candidates = fix.stations.flatMap(station => {
     const point = stationCoordinates(station)
-    return point ? [{ station, distance: distanceMeters(point, fix.converted) }] : []
+    return point ? [{ station, distance: distanceMeters(point, fix.point) }] : []
   }).sort((a, b) => a.distance - b.distance)
   const [first, second] = candidates
   // Automatic selection requires better evidence than a 1 km submission reminder.
@@ -47,12 +47,14 @@ export function nearestStation(stations, fix) {
 }
 
 export async function checkStationProximity(station, options) {
-  if (!stationCoordinates(station || {})) return proximityResult(station)
+  if (!station?.id || !stationCoordinates(station)) return { kind: 'unavailable' }
   const fix = options.readFix ? await options.readFix(options.signal, options.retry) : await readPosition(options)
-  return fix.kind === 'located' ? proximityResult(station, fix.position, fix.converted) : fix
+  if (fix.kind !== 'located') return fix
+  const reference = fix.stations.find(item => String(item.id) === String(station.id))
+  return proximityResult(reference, fix.position, fix.point)
 }
 
-// Only the prompt marker survives navigation. Share a recent converted fix in memory.
+// Only the prompt marker survives navigation. Share a recent fix in memory.
 export function createStationLocator(dependencies) {
   const key = 'station-location-asked'
   let pending, cached, asked = false
@@ -79,9 +81,8 @@ export function createStationLocator(dependencies) {
   }
 }
 
-// Browser coordinates are WGS84; station map coordinates are GCJ-02. Never
-// compare them directly. Use the existing AMap SDK's official conversion.
-async function readPosition({ geolocation, permissions, secure, loadMap, signal, authorize, recent }) {
+// Only compare browser coordinates with calibrated GPS references, never map pins.
+async function readPosition({ geolocation, permissions, secure, loadReferences, signal, authorize, recent }) {
   if (!secure) throw new Error('当前连接不支持安全定位，请使用 HTTPS；仍可继续提交。')
   if (!geolocation) throw new Error('当前浏览器不支持定位，请核对站点后继续。')
   let timer, cancel, ended = false
@@ -97,7 +98,7 @@ async function readPosition({ geolocation, permissions, secure, loadMap, signal,
       try { permission = await permissions.query({ name: 'geolocation' }) }
       catch { /* Some embedded browsers only support getCurrentPosition. */ }
       if (ended || signal?.aborted) throw new Error('定位核对已取消。')
-      if (permission?.state === 'denied') return { kind: 'unavailable' }
+      if (permission?.state === 'denied') return { kind: 'unavailable', denied: true }
     }
     const fix = recent?.()
     if (fix) return fix
@@ -106,20 +107,15 @@ async function readPosition({ geolocation, permissions, secure, loadMap, signal,
       enableHighAccuracy: true, timeout: 8000, maximumAge: 0,
     }))
     if (ended || signal?.aborted) throw new Error('定位核对已取消。')
-    if (!stationCoordinates(position.coords)) throw new Error('设备返回的位置无效，请核对站点后继续。')
+    const point = stationCoordinates(position.coords)
+    if (!point) throw new Error('设备返回的位置无效，请核对站点后继续。')
     if (!reliableFix(position)) return { kind: 'uncertain' }
-    const map = await loadMap()
+    const rows = await loadReferences(signal)
     if (ended || signal?.aborted) throw new Error('定位核对已取消。')
-    const converted = await new Promise((resolve, reject) => map.convertFrom(
-      [position.coords.longitude, position.coords.latitude], 'gps', (status, result) => {
-        const point = result?.locations?.[0]
-        if (status !== 'complete' || !point) return reject(new Error('地图坐标转换暂不可用。'))
-        try { resolve([point.getLng(), point.getLat()]) }
-        catch (error) { reject(error) }
-      },
-    ))
-    if (!stationCoordinates({ longitude: converted[0], latitude: converted[1] })) throw new Error('地图坐标转换暂不可用。')
-    return { kind: 'located', position, converted }
+    const stations = rows.map(({ id, station_name, gps_longitude, gps_latitude }) => ({
+      id, station_name, longitude: gps_longitude, latitude: gps_latitude,
+    }))
+    return { kind: 'located', position, point, stations }
   }
   try { return await Promise.race([check(), deadline]) }
   finally { ended = true; clearTimeout(timer); signal?.removeEventListener('abort', cancel) }

@@ -280,7 +280,7 @@
           <div v-if="submitMessage" class="submit-toast" :class="submitMessageType">{{ submitMessage }}</div>
         </transition>
         </fieldset>
-        <StationLocationReminder ref="stationLocationRef" />
+        <StationLocationReminder ref="stationLocationRef" :locator="stationLocator" />
       </form>
     </div>
 
@@ -294,6 +294,7 @@ import RegisterStandardSummary from '@/components/RegisterStandardSummary.vue'
 import InspectionPhotoUpload from '@/components/InspectionPhotoUpload.vue'
 import RegistrationDuplicateDialog from '@/components/RegistrationDuplicateDialog.vue'
 import StationLocationReminder from '@/components/StationLocationReminder.vue'
+import { createMobileStationLocator } from '@/utils/mobileStationLocation'
 import { standardCode, isStandardSelected, toggleStandardId, buildRegistrationSelections, registrationIssueCount, restoreStandardIds } from '@/utils/registerStandardSelection'
 import { createLatestRequest } from '@/utils/latestRequest'
 import axios from 'axios'
@@ -365,6 +366,7 @@ const showSubmitToast = (message, type = 'info') => {
 const createdTime = ref('')
 const submitting = ref(false)
 const stationLocationRef = ref(null)
+const stationLocator = createMobileStationLocator()
 const locating = ref(false)
 const locationHint = ref('')
 let stationRequest
@@ -378,6 +380,7 @@ const standardLoadError = ref('')
 const inspectionTables = ref([])
 const STANDARD_SEARCH_RESULT_LIMIT = 80
 const LAST_REGISTER_STATION_KEY = 'inspection_register_last_station'
+const mobileStationKey = `${LAST_REGISTER_STATION_KEY}:${localStorage.getItem('user_id') || 'anonymous'}`
 const REGISTER_DRAFT_SCOPE = 'inspection-register'
 let registerDraftManager = null
 let registerDraftReady = false
@@ -825,20 +828,20 @@ watch(
   }
 )
 
-const selectStation = (station) => {
-  stationEdited = true
-  cancelStationMatch()
+function setStation(station) {
   stationSearch.value = station.station_name
   form.value.stationId = station.id
   stationDropdownVisible.value = false
-  if (mobileRegistration()) return
-  localStorage.setItem(
-    LAST_REGISTER_STATION_KEY,
-    JSON.stringify({
-      id: station.id,
-      station_name: station.station_name
-    })
-  )
+  try {
+    const key = mobileRegistration() ? mobileStationKey : LAST_REGISTER_STATION_KEY
+    localStorage.setItem(key, JSON.stringify({ id: station.id, station_name: station.station_name }))
+  } catch { /* Selection still works when storage is disabled. */ }
+}
+
+const selectStation = (station) => {
+  stationEdited = true
+  cancelStationMatch()
+  setStation(station)
 }
 
 const selectStandard = async (standard) => {
@@ -951,46 +954,35 @@ async function locateStation(retry = false) {
   stationRequest = request
   locating.value = true
   stationDropdownVisible.value = false
-  let match
-  try {
-    match = await stationLocationRef.value.findNearest(stations.value, request.signal, retry)
-  } catch { /* Manual selection remains available without location. */ }
+  const { match, reason = '定位未匹配本站点清单' } = await stationLocator.findNearest(request.signal, retry)
   if (request.signal.aborted) return
   stationRequest = null
   locating.value = false
   if (submitting.value || !mobileRegistration()) return
-  if (!match) {
-    locationHint.value = form.value.stationId ? '未能准确定位，已保留所选站点。' : '未能确定附近站点，请手动选择。'
+  const station = match && stations.value.find(item => String(item.id) === String(match.station.id))
+  if (!station) {
+    const fallback = form.value.stationId ? '已保留所选站点' : restoreLastStation() ? '已沿用上次站点，请核对' : '请手动选择站点'
+    locationHint.value = `${reason}，${fallback}。`
     return
   }
-  form.value.stationId = match.station.id
-  stationSearch.value = match.station.station_name
+  setStation(station)
   locationHint.value = `已按定位选择，距离约 ${Math.round(match.distance)} 米`
 }
 
-const applyDefaultStation = () => {
-  if (mobileRegistration()) {
-    locateStation()
-    return
-  }
-  const raw = localStorage.getItem(LAST_REGISTER_STATION_KEY)
-  if (!raw) return
-
+function restoreLastStation() {
   try {
-    const remembered = JSON.parse(raw)
-    const station = stations.value.find((item) => {
-      return String(item.id) === String(remembered?.id || '')
-    })
-    if (!station) {
-      localStorage.removeItem(LAST_REGISTER_STATION_KEY)
-      return
-    }
+    const raw = mobileRegistration() && localStorage.getItem(mobileStationKey)
+    const remembered = JSON.parse(raw || localStorage.getItem(LAST_REGISTER_STATION_KEY))
+    const station = stations.value.find(item => String(item.id) === String(remembered?.id || ''))
+    if (!station) return false
+    setStation(station)
+    return true
+  } catch { return false }
+}
 
-    form.value.stationId = station.id
-    stationSearch.value = station.station_name
-  } catch {
-    localStorage.removeItem(LAST_REGISTER_STATION_KEY)
-  }
+const applyDefaultStation = () => {
+  if (mobileRegistration()) locateStation()
+  else restoreLastStation()
 }
 
 const restoreRegisterDraft = async () => {
