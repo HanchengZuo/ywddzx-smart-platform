@@ -1,1635 +1,534 @@
 <template>
-  <div class="page-shell feedback-page">
-    <div class="page-header card-surface">
-      <div>
-        <div class="page-kicker">公共功能</div>
-        <h2>系统反馈</h2>
-        <p class="page-desc">所有反馈公开可见，任何登录用户都可以提交问题、补充截图，并在反馈下方参与讨论。</p>
+  <div class="feedback-page page-shell">
+    <header class="masthead">
+      <svg class="illustration" viewBox="0 0 340 140" fill="none" aria-hidden="true">
+        <g stroke="currentColor">
+          <circle cx="172" cy="72" r="134" opacity=".2"/>
+          <circle cx="172" cy="72" r="103" opacity=".35" stroke-dasharray="2 5"/>
+          <circle cx="172" cy="72" r="75" opacity=".3"/>
+          <circle cx="70" cy="62" r="3" fill="currentColor"/>
+          <circle cx="235" cy="31" r="2.5" fill="currentColor"/>
+          <path d="M97 38h10m-5-5v10m155 56h12m-6-6v12" stroke-width="2"/>
+        </g>
+        <g stroke-width="2.5" stroke-linejoin="round">
+          <path d="M162 62h47q11 0 11 11v16q0 11-11 11v13l-17-13h-30q-11 0-11-11V73q0-11 11-11Z"
+            stroke="#fed891" fill="#acdcce" fill-opacity=".12" transform="rotate(8 187 88)"/>
+          <path d="M126 35h53q12 0 12 12v24q0 12-12 12h-31l-20 15V83q-14 0-14-12V47q0-12 12-12Z"
+            stroke="#b1e7de" fill="#196574" transform="rotate(-7 159 62)"/>
+        </g>
+        <g fill="#b1e7de"><circle cx="137" cy="61" r="3"/><circle cx="152" cy="59" r="3"/><circle cx="167" cy="57" r="3"/></g>
+      </svg>
+      <h2>系统反馈</h2>
+      <div class="stats">
+        <span>公开反馈 <b>{{ summary?.total ?? '–' }}</b></span>
+        <span>已采纳 <b>{{ summary?.accepted ?? '–' }}</b></span>
+        <span>讨论 <b>{{ summary?.comments ?? '–' }}</b></span>
       </div>
-      <div class="user-card">
-        <span>当前反馈人</span>
-        <strong>{{ currentUser.name }}</strong>
-        <small>{{ currentUser.phone || '未填写手机号' }}</small>
-      </div>
-    </div>
+      <button type="button" class="write fb-btn" aria-haspopup="dialog" @click="openPanel(0)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7m-1-9a2.5 2.5 0 0 1 3.5 3.5L12 16l-5 1 1-5Z"/></svg>
+        {{ hasDraft ? '继续编辑草稿' : '提交反馈' }}
+      </button>
+    </header>
 
-    <transition name="toast-fade">
-      <div v-if="message.text" class="feedback-toast card-surface" :class="message.type">
-        {{ message.text }}
-      </div>
-    </transition>
-
-    <transition name="ai-submit-fade">
-      <div v-if="submitting" class="ai-submit-overlay">
-        <div class="ai-submit-card card-surface">
-          <div class="ai-submit-orb">
-            <span></span>
-            <span></span>
-            <span></span>
-          </div>
-          <div class="section-kicker">AI 标题生成中</div>
-          <h3>正在发布反馈</h3>
-          <p>系统正在上传截图并调用所选大模型生成反馈标题，请稍候，完成后会自动刷新反馈列表。</p>
-          <div class="ai-submit-progress">
-            <div></div>
-          </div>
+    <section ref="board" class="board" aria-label="反馈列表">
+      <div class="tools">
+        <div class="tabs">
+          <button v-for="tab in tabs" :key="tab.value" type="button" :aria-pressed="filters.scope === tab.value"
+            @click="setScope(tab.value)">{{ tab.label }} <small v-if="summary">{{ summary[tab.count] }}</small></button>
+        </div>
+        <div class="sorting">
+          <select v-model="filters.sort" aria-label="反馈排序" @change="load(1)">
+            <option value="newest">最新发布</option>
+            <option value="oldest">最早发布</option>
+            <option value="discussed">讨论最多</option>
+          </select>
+          <button class="refresh" type="button" title="刷新列表" aria-label="刷新列表" :disabled="loading" @click="load(page)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10a9 9 0 1 0-2 8M21 4v6h-6"/></svg>
+          </button>
         </div>
       </div>
-    </transition>
 
-    <div class="layout-grid">
-      <section class="card-surface feedback-form-card">
-        <div class="section-head">
-          <div>
-            <div class="section-kicker">提交反馈</div>
-            <h3>把问题说清楚，大家一起跟进</h3>
-          </div>
-          <span class="open-chip">公开</span>
+      <form class="filters" role="search" @submit.prevent="load(1)">
+        <div class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="7.5"/><path d="m16.5 16.5 5 5"/></svg>
+          <input v-model="filters.keyword" class="fb-input" type="search" aria-label="搜索反馈" maxlength="120"
+            enterkeyhint="search" placeholder="搜索标题、说明、提交人或编号" />
         </div>
-
-        <form class="feedback-form" @submit.prevent="submitFeedback">
-          <div class="form-grid">
-            <label class="field-block">
-              <span>反馈类型</span>
-              <select v-model="form.feedback_type">
-                <option v-for="item in feedbackTypes" :key="item" :value="item">{{ item }}</option>
-              </select>
-            </label>
-
-            <label class="field-block">
-              <span>问题模块</span>
-              <select v-model="form.module">
-                <option v-for="item in moduleOptions" :key="item" :value="item">{{ item }}</option>
-              </select>
-            </label>
-
-            <label class="field-block full-width">
-              <span>详细说明</span>
-              <textarea v-model.trim="form.description" rows="6" maxlength="3000"
-                placeholder="请描述出现位置、操作步骤、实际现象和你期望的效果。系统会根据说明自动生成反馈标题。"></textarea>
-            </label>
-
-            <div ref="feedbackScreenshotUploadSectionRef" class="field-block full-width screenshot-upload-anchor">
-              <span>上传截图</span>
-              <div class="upload-zone" :class="{ 'drag-active': isScreenshotDragActive }" role="button" tabindex="0"
-                :aria-disabled="submitting || screenshotProcessing" @click="openScreenshotPicker"
-                @keydown.enter.prevent="openScreenshotPicker" @keydown.space.prevent="openScreenshotPicker"
-                @dragenter.prevent="handleScreenshotDragEnter" @dragover.prevent="handleScreenshotDragOver"
-                @dragleave.prevent="handleScreenshotDragLeave" @drop.prevent="handleScreenshotDrop"
-                @paste="handleScreenshotPaste">
-                <input id="feedback-screenshots" class="upload-input" type="file" accept="image/*" multiple
-                  :disabled="submitting || screenshotProcessing" @change="handleScreenshotChange" />
-                <input id="feedback-screenshots-camera" class="upload-input" type="file" accept="image/*"
-                  capture="environment" :disabled="submitting || screenshotProcessing"
-                  @change="handleScreenshotChange" />
-                <div class="upload-icon">↑</div>
-                <strong>{{ screenshotProcessing ? '正在处理截图...' : '选择、拖拽或粘贴截图' }}</strong>
-                <small>支持多张图片，最多 6 张。系统会先压缩截图，再随反馈一起提交。</small>
-                <div class="upload-trigger-group">
-                  <label for="feedback-screenshots-camera" class="upload-trigger upload-trigger-secondary"
-                    @click.stop>拍照上传</label>
-                  <label for="feedback-screenshots" class="upload-trigger" @click.stop>相册选择</label>
-                </div>
-              </div>
-
-              <div v-if="screenshotPreviews.length" class="screenshot-preview-grid">
-                <div v-for="(item, index) in screenshotPreviews" :key="item.url" class="screenshot-preview">
-                  <img :src="item.url" alt="反馈截图预览" />
-                  <button type="button" @click="removeScreenshot(index)">移除</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="form-actions">
-            <button class="ghost-btn" type="button" :disabled="submitting || screenshotProcessing" @click="resetForm">清空</button>
-            <button class="primary-btn" type="submit" :disabled="submitting || screenshotProcessing">
-              {{ submitting ? '提交中...' : screenshotProcessing ? '处理截图中...' : '发布反馈' }}
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <aside class="side-panel">
-        <div class="card-surface stat-card">
-          <span>公开反馈</span>
-          <strong>{{ feedbacks.length }}</strong>
-          <small>其中 {{ acceptedCount }} 条已采纳</small>
-        </div>
-        <div class="card-surface stat-card">
-          <span>讨论总数</span>
-          <strong>{{ totalComments }}</strong>
-          <small>持续补充上下文更容易定位问题</small>
-        </div>
-        <div class="card-surface rule-card">
-          <h3>反馈建议</h3>
-          <p>请把页面位置、操作步骤、实际现象和期望效果写清楚。标题会由 AI 自动生成，截图越具体，后续定位越快。</p>
-        </div>
-      </aside>
-    </div>
-
-    <section class="card-surface feedback-board">
-      <div class="board-head">
-        <div>
-          <div class="section-kicker">反馈广场</div>
-          <h3>公开反馈与讨论</h3>
-        </div>
-        <div class="board-filters">
-          <select v-model="filters.feedback_type">
+        <button type="button" class="toggle" aria-controls="feedback-options" :aria-expanded="expanded"
+          :class="{ active: optionCount || expanded }" @click="expanded = !expanded">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8Z"/></svg>
+          {{ expanded ? '收起' : '筛选' }}<b v-if="optionCount">{{ optionCount }}</b>
+        </button>
+        <div id="feedback-options" :class="{ expanded }">
+          <select v-model="filters.feedback_type" class="fb-input" aria-label="反馈类型" @change="load(1)">
             <option value="">全部类型</option>
-            <option v-for="item in feedbackTypes" :key="item" :value="item">{{ item }}</option>
+            <option v-for="type in feedbackTypes" :key="type">{{ type }}</option>
           </select>
-          <select v-model="filters.module">
+          <select v-model="filters.module" class="fb-input" aria-label="问题模块" @change="load(1)">
             <option value="">全部模块</option>
-            <option v-for="item in moduleOptions" :key="item" :value="item">{{ item }}</option>
+            <option v-for="name in modules" :key="name">{{ name }}</option>
           </select>
+          <select v-model="filters.status" class="fb-input" aria-label="采纳状态" @change="load(1)">
+            <option value="">全部状态</option>
+            <option value="accepted">已采纳</option>
+            <option value="pending">未采纳</option>
+          </select>
+          <button type="button" class="reset" @click="resetFilters">重置</button>
         </div>
+      </form>
+
+      <div v-if="filtering && !loadError" class="matches" role="status">
+        <template v-if="loading">正在查找…</template>
+        <template v-else>符合条件 <b>{{ total }}</b> 条</template>
       </div>
-
-      <div v-if="loading" class="empty-card">正在加载反馈...</div>
-      <div v-else-if="filteredFeedbacks.length === 0" class="empty-card">
-        当前没有符合条件的反馈。可以先发布第一条，把问题留在这里。
+      <div class="rows" :class="{ loading }" :aria-busy="loading">
+        <div v-if="loadError" class="empty" role="alert">
+          <strong>{{ loadError }}</strong>
+          <button class="fb-btn" type="button" @click="load(retry.page, retry.size)">重新加载</button>
+        </div>
+        <div v-else-if="!summary && loading" class="empty" role="status">正在加载反馈…</div>
+        <div v-else-if="!items.length" class="empty">
+          <strong>{{ filtering ? '没有找到匹配的反馈' : filters.scope === 'mine' ? '你还没有提交过反馈' : '暂时没有公开反馈' }}</strong>
+          <button v-if="filtering" type="button" class="fb-btn" @click="resetFilters">清除筛选</button>
+          <button v-else type="button" class="fb-btn" @click="openPanel(0)">{{ hasDraft ? '继续编辑草稿' : '提交第一条反馈' }}</button>
+        </div>
+        <template v-else>
+          <button v-for="item in items" :key="item.id" type="button" class="row" aria-haspopup="dialog" @click="openPanel(item.id)">
+            <span class="row-topic">
+              <span class="fb-type" :data-type="item.feedback_type">{{ item.feedback_type }}</span>
+              <span class="title">
+                <strong>{{ item.title }}</strong>
+                <span v-if="item.title_ai_generated" class="ai" title="AI生成标题" aria-label="AI生成标题">AI</span>
+              </span>
+            </span>
+            <span class="excerpt">{{ item.excerpt }}</span>
+            <span class="meta">
+              <span class="module">{{ item.module }}</span>
+              <span class="name">{{ item.author_name || '未知用户' }}</span>
+              <time>{{ item.created_at }}</time>
+            </span>
+            <span class="fb-status" :class="{ accepted: item.is_accepted }">{{ item.is_accepted ? '已采纳' : '未采纳' }}</span>
+            <span class="counts">
+              <span v-if="item.screenshot_count" :title="`${item.screenshot_count} 张截图`" :aria-label="`${item.screenshot_count} 张截图`">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-5 4 4 3-3 5 5"/><circle cx="16.5" cy="8.5" r="1.2"/></svg>
+                {{ item.screenshot_count }}
+              </span>
+              <span :title="`${item.comment_count} 条讨论`" :aria-label="`${item.comment_count} 条讨论`">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3ZM8 10h8m-8 4h4"/></svg>
+                {{ item.comment_count }}
+              </span>
+            </span>
+            <svg class="arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg>
+          </button>
+        </template>
       </div>
-
-      <div v-else class="feedback-list">
-        <article v-for="item in filteredFeedbacks" :key="item.id" class="feedback-thread"
-          :class="{ accepted: item.is_accepted }">
-          <div class="thread-head">
-            <div>
-              <div class="thread-tags">
-                <span v-if="item.is_accepted" class="accepted-tag">已采纳</span>
-                <span>{{ item.feedback_type }}</span>
-                <span>{{ item.module }}</span>
-              </div>
-              <div class="thread-title-row">
-                <h3>{{ item.title }}</h3>
-                <AiContentBadge
-                  v-if="item.title_ai_generated"
-                  ai-label="AI生成标题"
-                  compact
-                />
-              </div>
-            </div>
-            <div v-if="item.can_accept || item.can_delete" class="thread-actions">
-              <button v-if="item.can_accept" class="accept-btn" :class="{ active: item.is_accepted }" type="button"
-                :disabled="acceptingId === item.id" @click="toggleFeedbackAccepted(item)">
-                {{ acceptingId === item.id ? '处理中' : item.is_accepted ? '取消采纳' : '标记采纳' }}
-              </button>
-              <button v-if="item.can_delete" class="danger-btn" type="button" @click="deleteFeedback(item)">
-                删除
-              </button>
-            </div>
-          </div>
-
-          <div class="thread-author">
-            <strong>{{ item.author_name || '未知用户' }}</strong>
-            <span>{{ item.author_phone || '未填写手机号' }}</span>
-            <span>{{ roleLabel(item.author_role) }}</span>
-            <span>{{ item.created_at }}</span>
-          </div>
-
-          <div v-if="item.is_accepted" class="accepted-banner">
-            <strong>该反馈已被采纳</strong>
-            <span>{{ item.accepted_at ? `采纳时间：${item.accepted_at}` : '已进入后续优化跟进范围' }}</span>
-          </div>
-
-          <p class="thread-desc">{{ item.description }}</p>
-
-          <div v-if="item.screenshots?.length" class="thread-screenshots">
-            <button v-for="shot in item.screenshots" :key="shot.id" type="button" @click="previewImage(shot.file_path)">
-              <img :src="resolveStorageUrl(shot.file_path)" alt="反馈截图" />
-            </button>
-          </div>
-
-          <div class="comment-panel">
-            <div class="comment-title">讨论 {{ item.comments?.length || 0 }}</div>
-            <div v-if="item.comments?.length" class="comment-list">
-              <div v-for="comment in item.comments" :key="comment.id" class="comment-item">
-                <div class="comment-meta">
-                  <strong>{{ comment.author_name || '未知用户' }}</strong>
-                  <span>{{ comment.author_phone || '未填写手机号' }}</span>
-                  <span>{{ comment.created_at }}</span>
-                  <button v-if="comment.can_delete" type="button" @click="deleteComment(comment)">删除</button>
-                </div>
-                <p>{{ comment.comment_text }}</p>
-              </div>
-            </div>
-
-            <form class="comment-form" @submit.prevent="submitComment(item)">
-              <input v-model.trim="commentDrafts[item.id]" maxlength="1200" placeholder="参与讨论，补充现象、原因或处理建议" />
-              <button class="ghost-btn" type="submit" :disabled="commentSubmittingId === item.id">
-                {{ commentSubmittingId === item.id ? '发布中' : '回复' }}
-              </button>
-            </form>
-          </div>
-        </article>
-      </div>
+      <FeedbackPager v-if="total && !loadError" :page="page" :size="pageSize" :sizes="sizes"
+        :pages="pages" :total="total" :busy="loading" @change="changePage" />
     </section>
 
-    <InspectionPhotoPreview v-if="preview.visible" :url="preview.url" title="反馈截图" @close="closePreview" />
+    <div v-if="notice" class="notice" role="status">{{ notice }}</div>
+    <dialog ref="panel" aria-labelledby="feedback-panel-title" @cancel.prevent="closePanel" @click.self="closePanel">
+      <div class="panel-inner">
+        <header>
+          <h3 id="feedback-panel-title">{{ panelId ? '反馈详情' : '提交反馈' }} <span v-if="panelId">#{{ panelId }}</span></h3>
+          <button type="button" aria-label="关闭" :disabled="panelBody?.busy" @click="closePanel">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+          </button>
+        </header>
+        <FeedbackThread v-if="panelId" ref="panelBody" :id="panelId" v-model:draft="replies[panelId]"
+          @changed="load(page)" @deleted="deleted" />
+        <FeedbackComposer v-else-if="panelId === 0" ref="panelBody" :feedback-types="feedbackTypes"
+          :module-options="modules" @published="published" />
+      </div>
+    </dialog>
   </div>
 </template>
 
 <script setup>
-import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
-import { AREA_ROLE_LABELS, SUPERVISOR_ROLE_LABELS } from '@/utils/roles'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
-import AiContentBadge from '@/components/AiContentBadge.vue'
-import {
-  clearFileInputsById,
-  getImageFilesFromClipboardEvent,
-  getImageFilesFromDataTransfer,
-  hasImageInDataTransfer,
-  isDesktopImageDropEnabled,
-  prepareImagePreviewList,
-  revokeObjectUrl,
-  revokePreviewList,
-  scrollImageUploadIntoView
-} from '@/utils/imageUpload'
-import {
-  createLocalDraftManager,
-  draftAssetToFile,
-  fileToDraftAsset
-} from '@/utils/localDraft'
+import { createLatestRequest } from '@/utils/latestRequest'
+import { loadLocalDraft } from '@/utils/localDraft'
+import FeedbackComposer from './feedback/FeedbackComposer.vue'
+import FeedbackPager from './feedback/FeedbackPager.vue'
+import FeedbackThread from './feedback/FeedbackThread.vue'
 
 defineOptions({ name: 'FeedbackView' })
 
-const defaultFeedbackTypes = ['Bug反馈', '功能建议', '界面优化', '流程建议', '其他']
-const defaultModules = [
-  '巡检系统',
-  '巡检规范库',
-  '检查表原件库',
-  '巡检排班',
-  '人员档期',
-  '证照管理',
-  '考核系统',
-  '车辆管理系统',
-  '数据备份管理',
-  '用户数据管理',
-  '站点数据管理',
-  '检查表数据管理',
-  '巡检规范库数据管理',
-  '管理系统',
-  '公共功能',
-  '登录与账号',
-  '其他'
+const feedbackTypes = ref(['Bug反馈', '功能建议', '界面优化', '流程建议', '其他'])
+const modules = ref(['巡检系统', '巡检规范库', '检查表原件库', '巡检计划', '巡检排班', '人员档期', '证照管理',
+  '考核系统', '车辆管理系统', '数据备份管理', '用户数据管理', '站点数据管理', '检查表数据管理', '巡检规范库数据管理',
+  'AI调用统计', '管理系统', '公共功能', '登录与账号', '其他'])
+const tabs = [
+  { label: '反馈广场', value: 'all', count: 'total' },
+  { label: '我提交的', value: 'mine', count: 'mine' },
 ]
-
-const currentUser = computed(() => ({
-  name: localStorage.getItem('real_name') || localStorage.getItem('username') || '未命名用户',
-  phone: localStorage.getItem('phone') || '',
-  role: localStorage.getItem('user_role') || ''
-}))
-
-const feedbacks = ref([])
-const feedbackTypes = ref(defaultFeedbackTypes)
-const moduleOptions = ref(defaultModules)
+const defaults = { keyword: '', feedback_type: '', module: '', status: '', sort: 'newest' }
+const filters = reactive({ scope: 'all', ...defaults })
+const expanded = ref(false)
+const optionCount = computed(() => [filters.feedback_type, filters.module, filters.status].filter(Boolean).length)
+const filtering = computed(() => Boolean(filters.keyword.trim() || optionCount.value))
+const sizes = [5, 10, 20, 50]
+const sizeKey = 'feedback-page-size:' + (localStorage.getItem('user_id') || 'anonymous')
+const preferredSize = Number(localStorage.getItem(sizeKey))
+const pageSize = ref(sizes.includes(preferredSize) ? preferredSize : 10)
+const page = ref(1)
+const pages = ref(1)
+const total = ref(0)
+const items = ref([])
+const summary = ref(null)
+const board = ref(null)
 const loading = ref(false)
-const submitting = ref(false)
-const screenshotProcessing = ref(false)
-const commentSubmittingId = ref(null)
-const acceptingId = ref(null)
-const screenshotFiles = ref([])
-const screenshotPreviews = ref([])
-const screenshotDraftAssets = ref([])
-const feedbackScreenshotUploadSectionRef = ref(null)
-const isScreenshotDragActive = ref(false)
-const commentDrafts = reactive({})
-const filters = reactive({
-  feedback_type: '',
-  module: ''
-})
-const form = reactive({
-  feedback_type: 'Bug反馈',
-  module: '巡检系统',
-  description: ''
-})
+const loadError = ref('')
+const retry = ref(null)
+const latest = createLatestRequest()
+let searchTimer
 
-const buildFeedbackDraftData = () => ({
-  form: { ...form },
-  screenshots: screenshotDraftAssets.value
-})
-
-const buildFeedbackDraftFallbackData = (data) => ({
-  ...data,
-  screenshots: []
-})
-
-const isFeedbackDraftEmpty = (data) => {
-  const draftForm = data?.form || {}
-  return !String(draftForm.description || '').trim() &&
-    !data?.screenshots?.length &&
-    (!draftForm.feedback_type || draftForm.feedback_type === (feedbackTypes.value[0] || 'Bug反馈')) &&
-    (!draftForm.module || draftForm.module === (moduleOptions.value[0] || '巡检系统'))
-}
-const message = reactive({
-  text: '',
-  type: 'info'
-})
-const preview = reactive({
-  visible: false,
-  url: ''
-})
-let messageTimer = null
-let screenshotDragDepth = 0
-const SCREENSHOT_LIMIT = 6
-const FEEDBACK_DRAFT_SCOPE = 'system-feedback'
-let feedbackDraftManager = null
-let feedbackDraftReady = false
-
-const totalComments = computed(() => feedbacks.value.reduce((sum, item) => sum + (item.comments?.length || 0), 0))
-const acceptedCount = computed(() => feedbacks.value.filter((item) => item.is_accepted).length)
-const filteredFeedbacks = computed(() => {
-  return feedbacks.value.filter((item) => {
-    const typeMatched = !filters.feedback_type || item.feedback_type === filters.feedback_type
-    const moduleMatched = !filters.module || item.module === filters.module
-    return typeMatched && moduleMatched
-  })
-})
-
-const setMessage = (text, type = 'info') => {
-  if (messageTimer) {
-    clearTimeout(messageTimer)
-    messageTimer = null
+async function load(nextPage, size = pageSize.value) {
+  clearTimeout(searchTimer)
+  const request = latest.start()
+  loading.value = true
+  loadError.value = ''
+  try {
+    const { data } = await axios.get('/api/feedbacks', {
+      params: { ...filters, keyword: filters.keyword.trim(), page: nextPage, page_size: size },
+      signal: request.signal,
+    })
+    if (!request.isCurrent()) return
+    if (!data?.success || !data.summary) throw new Error('Missing feedback summary')
+    items.value = data.items
+    summary.value = data.summary
+    total.value = data.total
+    pages.value = data.total_pages
+    page.value = data.page
+    pageSize.value = data.page_size
+    feedbackTypes.value = data.options.feedback_types
+    modules.value = data.options.modules
+    return true
+  } catch (err) {
+    if (!request.isCurrent()) return
+    retry.value = { page: nextPage, size }
+    loadError.value = err.response?.data?.error || '暂时无法读取反馈，请稍后重试。'
+  } finally {
+    if (request.isCurrent()) loading.value = false
   }
-  message.text = text
-  message.type = type
-  if (!text) return
-  messageTimer = setTimeout(() => {
-    message.text = ''
-    messageTimer = null
-  }, 2600)
 }
 
-feedbackDraftManager = createLocalDraftManager(FEEDBACK_DRAFT_SCOPE, {
-  collect: buildFeedbackDraftData,
-  collectFallback: buildFeedbackDraftFallbackData,
-  isEmpty: isFeedbackDraftEmpty,
-  onFallback: () => setMessage('反馈文字草稿已自动保存，截图较大需重新选择。', 'info')
-})
+watch(() => filters.keyword, () => {
+  clearTimeout(searchTimer)
+  latest.cancel()
+  loading.value = true
+  searchTimer = setTimeout(() => load(1), 300)
+}, { flush: 'sync' })
 
-const handleFeedbackBeforeUnload = () => {
-  feedbackDraftManager?.flush()
+function setScope(scope) {
+  if (scope === filters.scope) return
+  filters.scope = scope
+  load(1)
 }
 
-const roleLabel = (role) => {
-  const map = {
-    root: '系统管理员',
-    ...SUPERVISOR_ROLE_LABELS,
-    station_manager: '站点账号',
-    quality_safety: '质安部',
-    development_plan: '发展计划部',
-    oil_gas: '油气事业部',
-    non_oil: '非油事业部',
-    finance: '财务部',
-    ...AREA_ROLE_LABELS
-  }
-  return map[role] || role || '未知角色'
+function resetFilters() {
+  Object.assign(filters, defaults)
+  load(1)
 }
 
-const resolveStorageUrl = (path) => {
-  const value = String(path || '').trim()
-  if (!value) return ''
-  if (value.startsWith('http://') || value.startsWith('https://') || value.startsWith('data:') || value.startsWith('blob:')) {
-    return value
-  }
-  if (value.startsWith('/storage/')) return value
-  if (value.startsWith('/')) return `/storage${value}`
-  return `/storage/${value}`
-}
-
-const releasePreviews = () => {
-  revokePreviewList(screenshotPreviews.value)
-  screenshotPreviews.value = []
-}
-
-const scrollToScreenshotUpload = async () => {
+async function changePage(nextPage, size) {
+  if (!await load(nextPage, size)) return
+  try { localStorage.setItem(sizeKey, String(size)) } catch { /* The preference is optional. */ }
   await nextTick()
-  scrollImageUploadIntoView(feedbackScreenshotUploadSectionRef.value)
+  board.value?.closest('.content')?.scrollTo({ top: 0 })
 }
 
-const processScreenshotFiles = async (files = [], options = {}) => {
-  if (submitting.value || screenshotProcessing.value) return false
-
-  const selectedFiles = Array.from(files || []).filter(Boolean)
-  if (!selectedFiles.length) return false
-
-  const remainingCount = Math.max(0, SCREENSHOT_LIMIT - screenshotFiles.value.length)
-  if (remainingCount <= 0) {
-    setMessage('最多上传 6 张截图，请先移除已有截图后再添加。', 'error')
-    return false
-  }
-
-  const filesToProcess = selectedFiles.slice(0, remainingCount)
-  if (selectedFiles.length > remainingCount) {
-    setMessage('最多上传 6 张截图，已自动保留前 6 张。', 'error')
-  }
-
-  screenshotProcessing.value = true
-  let uploaded = false
-
-  try {
-    const result = await prepareImagePreviewList(filesToProcess, {
-      limit: SCREENSHOT_LIMIT,
-      existingCount: screenshotFiles.value.length,
-      maxUploadBytes: 500 * 1024,
-      maxWidth: 1600
-    })
-
-    if (result.files.length) {
-      screenshotFiles.value = [...screenshotFiles.value, ...result.files].slice(0, SCREENSHOT_LIMIT)
-      screenshotPreviews.value = [...screenshotPreviews.value, ...result.previews].slice(0, SCREENSHOT_LIMIT)
-      const draftAssets = await Promise.all(result.files.map(async (file) => {
-        try {
-          return await fileToDraftAsset(file)
-        } catch {
-          return null
-        }
-      }))
-      screenshotDraftAssets.value = [
-        ...screenshotDraftAssets.value,
-        ...draftAssets.filter(Boolean)
-      ].slice(0, SCREENSHOT_LIMIT)
-      uploaded = true
-    }
-
-    if (result.failedCount) {
-      setMessage('部分截图无法读取或格式不支持，请尽量上传 JPG、PNG、WEBP 截图。', 'error')
-    } else if (result.files.length) {
-      setMessage('截图已压缩处理，可以发布反馈。', 'success')
-    }
-  } catch (error) {
-    setMessage(error?.message || '截图处理失败，请更换图片后重试。', 'error')
-  } finally {
-    screenshotProcessing.value = false
-  }
-
-  if (uploaded && options.follow) {
-    await scrollToScreenshotUpload()
-  }
-
-  return uploaded
+const panel = ref(null)
+const panelBody = ref(null)
+const panelId = ref(null)
+const replies = reactive({})
+const hasDraft = ref(false)
+const notice = ref('')
+let noticeTimer
+function notify(message) {
+  notice.value = message
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => { notice.value = '' }, 3000)
 }
 
-const handleScreenshotChange = async (event) => {
-  const selectedFiles = Array.from(event.target.files || [])
-  event.target.value = ''
-  await processScreenshotFiles(selectedFiles)
+function checkDraft() {
+  try { hasDraft.value = Boolean(loadLocalDraft('system-feedback')) } catch { hasDraft.value = false }
 }
 
-const openScreenshotPicker = () => {
-  if (submitting.value || screenshotProcessing.value) return
-  document.getElementById('feedback-screenshots')?.click()
+async function openPanel(id) {
+  panelId.value = id
+  await nextTick()
+  panel.value?.showModal()
 }
 
-const handleScreenshotDragEnter = (event) => {
-  if (!isDesktopImageDropEnabled() || !hasImageInDataTransfer(event.dataTransfer)) return
-  screenshotDragDepth += 1
-  isScreenshotDragActive.value = true
+async function closePanel() {
+  if (panelBody.value?.busy) return
+  panel.value.close()
+  panelId.value = null
+  await nextTick()
+  checkDraft()
 }
 
-const handleScreenshotDragOver = (event) => {
-  if (!isDesktopImageDropEnabled() || !hasImageInDataTransfer(event.dataTransfer)) return
-  event.dataTransfer.dropEffect = 'copy'
-  isScreenshotDragActive.value = true
+function published(message) {
+  closePanel()
+  notify(message)
+  filters.scope = 'all'
+  resetFilters()
+  board.value?.closest('.content')?.scrollTo({ top: 0 })
 }
 
-const handleScreenshotDragLeave = () => {
-  if (!isDesktopImageDropEnabled()) return
-  screenshotDragDepth = Math.max(screenshotDragDepth - 1, 0)
-  if (screenshotDragDepth === 0) {
-    isScreenshotDragActive.value = false
-  }
+function deleted() {
+  delete replies[panelId.value]
+  closePanel()
+  notify('反馈已删除。')
+  load(page.value)
 }
 
-const handleScreenshotDrop = async (event) => {
-  if (!isDesktopImageDropEnabled()) return
-  screenshotDragDepth = 0
-  isScreenshotDragActive.value = false
-  const files = getImageFilesFromDataTransfer(event.dataTransfer)
-  if (!files.length) {
-    setMessage('请拖入图片文件。', 'error')
-    return
-  }
-  await processScreenshotFiles(files, { follow: true })
-}
-
-const handleScreenshotPaste = async (event) => {
-  const files = getImageFilesFromClipboardEvent(event)
-  if (!files.length) {
-    setMessage('剪贴板里没有可上传的图片。', 'error')
-    return
-  }
-  event.preventDefault()
-  screenshotDragDepth = 0
-  isScreenshotDragActive.value = false
-  await processScreenshotFiles(files, { follow: true })
-}
-
-const handleWindowScreenshotPaste = async (event) => {
-  if (event.defaultPrevented || submitting.value || screenshotProcessing.value) return
-  const files = getImageFilesFromClipboardEvent(event)
-  if (!files.length) return
-  event.preventDefault()
-  screenshotDragDepth = 0
-  isScreenshotDragActive.value = false
-  await processScreenshotFiles(files, { follow: true })
-}
-
-const removeScreenshot = (index) => {
-  revokeObjectUrl(screenshotPreviews.value[index]?.url)
-  const nextFiles = screenshotFiles.value.filter((_, fileIndex) => fileIndex !== index)
-  const nextPreviews = screenshotPreviews.value.filter((_, previewIndex) => previewIndex !== index)
-  const nextDraftAssets = screenshotDraftAssets.value.filter((_, assetIndex) => assetIndex !== index)
-  screenshotFiles.value = nextFiles
-  screenshotPreviews.value = nextPreviews
-  screenshotDraftAssets.value = nextDraftAssets
-}
-
-const resetForm = () => {
-  form.feedback_type = feedbackTypes.value[0] || 'Bug反馈'
-  form.module = moduleOptions.value[0] || '巡检系统'
-  form.description = ''
-  screenshotFiles.value = []
-  screenshotDraftAssets.value = []
-  releasePreviews()
-  isScreenshotDragActive.value = false
-  screenshotDragDepth = 0
-  clearFileInputsById(['feedback-screenshots', 'feedback-screenshots-camera'])
-  feedbackDraftManager?.clear()
-}
-
-const restoreFeedbackDraft = async () => {
-  const draft = feedbackDraftManager?.load()?.data
-  if (!draft || isFeedbackDraftEmpty(draft)) return false
-
-  await feedbackDraftManager.pause(async () => {
-    const draftForm = draft.form || {}
-    form.feedback_type = feedbackTypes.value.includes(draftForm.feedback_type)
-      ? draftForm.feedback_type
-      : feedbackTypes.value[0] || 'Bug反馈'
-    form.module = moduleOptions.value.includes(draftForm.module)
-      ? draftForm.module
-      : moduleOptions.value[0] || '巡检系统'
-    form.description = draftForm.description || ''
-
-    const restoredAssets = Array.isArray(draft.screenshots) ? draft.screenshots.slice(0, SCREENSHOT_LIMIT) : []
-    const restoredFiles = []
-    const restoredPreviews = []
-    const restoredDraftAssets = []
-    for (const asset of restoredAssets) {
-      try {
-        const file = await draftAssetToFile(asset)
-        if (!file) continue
-        restoredFiles.push(file)
-        restoredDraftAssets.push(asset)
-        restoredPreviews.push({
-          file,
-          url: URL.createObjectURL(file)
-        })
-      } catch {
-        // 图片草稿损坏时跳过，文字草稿仍然恢复。
-      }
-    }
-
-    screenshotFiles.value = restoredFiles
-    screenshotDraftAssets.value = restoredDraftAssets
-    releasePreviews()
-    screenshotPreviews.value = restoredPreviews
-  })
-
-  setMessage('已恢复上次未提交的反馈草稿。', 'success')
-  return true
-}
-
-const fetchFeedbacks = async () => {
-  try {
-    loading.value = true
-    const response = await axios.get('/api/feedbacks', {
-      params: { _ts: Date.now() }
-    })
-    feedbacks.value = response.data?.items || []
-    feedbackTypes.value = response.data?.options?.feedback_types || defaultFeedbackTypes
-    moduleOptions.value = response.data?.options?.modules || defaultModules
-    if (!feedbackTypes.value.includes(form.feedback_type)) form.feedback_type = feedbackTypes.value[0] || 'Bug反馈'
-    if (!moduleOptions.value.includes(form.module)) form.module = moduleOptions.value[0] || '巡检系统'
-  } catch (error) {
-    setMessage(error?.response?.data?.error || '反馈数据加载失败。', 'error')
-  } finally {
-    loading.value = false
-  }
-}
-
-const validateForm = () => {
-  if (!form.feedback_type) return '请选择反馈类型。'
-  if (!form.module) return '请选择问题模块。'
-  if (!form.description) return '请填写详细说明。'
-  return ''
-}
-
-const submitFeedback = async () => {
-  if (screenshotProcessing.value) {
-    setMessage('截图仍在处理，请稍候再发布。', 'error')
-    return
-  }
-
-  const error = validateForm()
-  if (error) {
-    setMessage(error, 'error')
-    return
-  }
-
-  try {
-    submitting.value = true
-    const payload = new FormData()
-    payload.append('feedback_type', form.feedback_type)
-    payload.append('module', form.module)
-    payload.append('description', form.description)
-    screenshotFiles.value.forEach((file) => {
-      payload.append('screenshots', file)
-    })
-    const response = await axios.post('/api/feedbacks', payload, {
-      timeout: 120000
-    })
-    if (response.data?.ai_title_generated === false) {
-      setMessage('反馈已提交，AI标题生成失败，已使用默认标题。', 'success')
-    } else {
-      setMessage(response.data?.message || '反馈已发布。', 'success')
-    }
-    resetForm()
-    await fetchFeedbacks()
-  } catch (error) {
-    const isTimeout = error?.code === 'ECONNABORTED'
-    setMessage(
-      isTimeout
-        ? '反馈提交超时，请检查截图大小或稍后重试。'
-        : error?.response?.data?.error || '反馈提交失败。',
-      'error'
-    )
-  } finally {
-    submitting.value = false
-  }
-}
-
-const submitComment = async (item) => {
-  const text = String(commentDrafts[item.id] || '').trim()
-  if (!text) {
-    setMessage('请填写讨论内容。', 'error')
-    return
-  }
-  try {
-    commentSubmittingId.value = item.id
-    const response = await axios.post(`/api/feedbacks/${item.id}/comments`, {
-      comment_text: text
-    })
-    commentDrafts[item.id] = ''
-    const comment = response.data?.comment
-    if (comment) {
-      item.comments = [...(item.comments || []), comment]
-    } else {
-      await fetchFeedbacks()
-    }
-  } catch (error) {
-    setMessage(error?.response?.data?.error || '讨论发布失败。', 'error')
-  } finally {
-    commentSubmittingId.value = null
-  }
-}
-
-const toggleFeedbackAccepted = async (item) => {
-  const nextAccepted = !item.is_accepted
-  try {
-    acceptingId.value = item.id
-    const response = await axios.patch(`/api/feedbacks/${item.id}/acceptance`, {
-      accepted: nextAccepted
-    })
-    const updated = response.data?.feedback || {}
-    item.is_accepted = Boolean(updated.is_accepted)
-    item.accepted_at = updated.accepted_at || ''
-    item.accepted_by = updated.accepted_by || null
-    setMessage(response.data?.message || (nextAccepted ? '反馈已标记为已采纳。' : '反馈已取消采纳。'), 'success')
-  } catch (error) {
-    setMessage(error?.response?.data?.error || '反馈采纳状态更新失败。', 'error')
-  } finally {
-    acceptingId.value = null
-  }
-}
-
-const deleteFeedback = async (item) => {
-  if (!window.confirm(`确定删除反馈【${item.title}】吗？删除后讨论和截图都会同步删除。`)) return
-  try {
-    await axios.delete(`/api/feedbacks/${item.id}`)
-    setMessage('反馈已删除。', 'success')
-    await fetchFeedbacks()
-  } catch (error) {
-    setMessage(error?.response?.data?.error || '反馈删除失败。', 'error')
-  }
-}
-
-const deleteComment = async (comment) => {
-  if (!window.confirm('确定删除这条讨论吗？')) return
-  try {
-    await axios.delete(`/api/feedback-comments/${comment.id}`)
-    setMessage('讨论已删除。', 'success')
-    await fetchFeedbacks()
-  } catch (error) {
-    setMessage(error?.response?.data?.error || '讨论删除失败。', 'error')
-  }
-}
-
-const previewImage = (path) => {
-  preview.url = resolveStorageUrl(path)
-  preview.visible = true
-}
-
-const closePreview = () => {
-  preview.visible = false
-  preview.url = ''
-}
-
-watch(
-  [() => form.feedback_type, () => form.module, () => form.description, screenshotDraftAssets],
-  () => {
-    if (!feedbackDraftReady) return
-    feedbackDraftManager?.scheduleSave()
-  },
-  { deep: true }
-)
-
-onMounted(async () => {
-  window.addEventListener('paste', handleWindowScreenshotPaste)
-  window.addEventListener('beforeunload', handleFeedbackBeforeUnload)
-  await fetchFeedbacks()
-  await restoreFeedbackDraft()
-  feedbackDraftReady = true
+onMounted(() => {
+  checkDraft()
+  load(1)
 })
-
 onBeforeUnmount(() => {
-  feedbackDraftManager?.flush()
-  feedbackDraftManager?.destroy()
-  window.removeEventListener('paste', handleWindowScreenshotPaste)
-  window.removeEventListener('beforeunload', handleFeedbackBeforeUnload)
-  if (messageTimer) clearTimeout(messageTimer)
-  releasePreviews()
+  clearTimeout(searchTimer)
+  clearTimeout(noticeTimer)
+  latest.cancel()
 })
 </script>
 
 <style scoped>
-.page-shell {
+.feedback-page {
+  --ink: #132e45;
+  --muted: #596f82;
+  --line: #dce6ed;
+  --teal: #08766e;
+  --gutter: clamp(18px, 2vw, 32px);
+  container: feedback / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-}
-
-.card-surface {
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #dbe4ee;
-  border-radius: 24px;
-  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.07);
-}
-
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 18px;
-  padding: 26px 28px;
-  background:
-    radial-gradient(circle at 88% 12%, rgba(37, 99, 235, 0.14), transparent 28%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.96));
-}
-
-.page-kicker,
-.section-kicker {
-  display: inline-flex;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 12px;
-  font-weight: 800;
-  margin-bottom: 12px;
-}
-
-.page-header h2,
-.section-head h3,
-.board-head h3 {
-  margin: 0;
-  color: #0f172a;
-}
-
-.page-header h2 {
-  font-size: 34px;
-}
-
-.page-desc {
-  max-width: 720px;
-  margin: 10px 0 0;
-  color: #64748b;
+  max-width: 1540px;
+  margin: 0 auto;
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   font-size: 14px;
-  line-height: 1.8;
+  color: var(--ink);
 }
-
-.user-card {
-  min-width: 180px;
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid #e2e8f0;
+.feedback-page :deep(:is(button, select):not(:disabled)) { cursor: pointer; }
+.feedback-page :deep(button:disabled) { opacity: .5; cursor: not-allowed; }
+.feedback-page :deep(:is(button, input, select, textarea, [tabindex]):focus-visible) {
+  outline: 3px solid #07938560; outline-offset: 1px;
 }
-
-.user-card span,
-.user-card small {
-  display: block;
-  color: #64748b;
-  font-size: 12px;
+.feedback-page :deep(.fb-btn) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px;
+  padding: 9px 17px; font-size: 14px; line-height: 1.35; font-weight: 650; white-space: nowrap;
+  border-radius: 10px; border: 1px solid var(--line); background: white; color: var(--ink);
+  transition: background-color .16s, box-shadow .16s;
 }
-
-.user-card strong {
-  display: block;
-  margin: 5px 0;
-  color: #0f172a;
-  font-size: 18px;
+.feedback-page :deep(.fb-btn:hover:not(:disabled)) { background: #f3f8fa; border-color: #adbfcb; }
+.feedback-page :deep(.fb-btn.primary) { background: var(--teal); border-color: var(--teal); color: white; }
+.feedback-page :deep(.fb-btn.primary:hover:not(:disabled)) { background: #075e59; }
+.feedback-page :deep(.fb-input) {
+  width: 100%; min-width: 0; padding: 0 11px; height: 40px; font-size: 14px; font-weight: 450;
+  color: var(--ink); background: #fff; border: 1px solid #cfdee7; border-radius: 10px; text-overflow: ellipsis;
 }
-
-.feedback-toast {
-  position: fixed;
-  left: 50%;
-  top: 84px;
-  z-index: 3000;
-  transform: translateX(-50%);
-  min-width: min(420px, calc(100vw - 32px));
-  padding: 14px 18px;
-  text-align: center;
-  font-size: 14px;
-  font-weight: 800;
+.feedback-page :deep(.fb-input:is(:hover, :focus)) { border-color: #78b8b1; }
+.feedback-page :deep(textarea.fb-input) { height: auto; padding: 10px 12px; line-height: 1.6; resize: vertical; }
+.feedback-page :deep(.fb-input::placeholder) { color: #718598; }
+.feedback-page :deep(.fb-type), .feedback-page :deep(.fb-status) {
+  display: inline-flex; align-items: center; flex: none; gap: 6px; padding: 3px 8px;
+  border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap;
+  color: #50667b; background: #eef3f7;
 }
-
-.feedback-toast.success {
-  color: #166534;
-  background: #f0fdf4;
-  border-color: #bbf7d0;
+.feedback-page :deep(.fb-type[data-type="Bug反馈"]) { color: #af4329; background: #fff0e9; }
+.feedback-page :deep(.fb-type[data-type="功能建议"]) { color: #205ea5; background: #eaf3ff; }
+.feedback-page :deep(.fb-type[data-type="界面优化"]) { color: #6846a5; background: #f2edff; }
+.feedback-page :deep(.fb-type[data-type="流程建议"]) { color: #935d0f; background: #fff4d6; }
+.feedback-page :deep(.fb-status) { padding: 4px 10px; border-radius: 20px; }
+.feedback-page :deep(.fb-status::before) { content: ""; width: 6px; height: 6px; background: #889caf; border-radius: 50%; }
+.feedback-page :deep(.fb-status.accepted) { color: #08735c; background: #e3f6ee; }
+.feedback-page :deep(.fb-status.accepted::before) {
+  width: 9px; height: 5px; border-radius: 0; background: none; border: solid currentColor;
+  border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg);
 }
-
-.feedback-toast.error {
-  color: #991b1b;
-  background: #fef2f2;
-  border-color: #fecaca;
+svg:not(.illustration) { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.masthead {
+  display: grid; grid-template-columns: 1fr auto; gap: 10px; position: relative; isolation: isolate;
+  padding: 23px var(--gutter); overflow: hidden; background: linear-gradient(112deg, #122f49, #165466 60%, #08796f);
+  color: white; border-radius: 18px; box-shadow: 0 4px 12px #13384e0c;
 }
-
-.toast-fade-enter-active,
-.toast-fade-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
+.illustration { position: absolute; height: 118%; right: 10%; top: -9%; color: #9fe5d8; z-index: -1; }
+h2 { margin: 0; font-size: 27px; letter-spacing: .03em; line-height: 1.3; }
+.stats, .stats span { display: flex; align-items: baseline; }
+.stats { gap: 18px; color: #d5e9ef; font-size: 13px; }
+.stats span { gap: 7px; line-height: 1.1; }
+.stats span + span { border-left: 1px solid #ffffff38; padding-left: 18px; }
+.stats b { font-size: 17px; font-variant-numeric: tabular-nums; color: #fff; }
+.masthead .write {
+  grid-area: 1 / 2 / 3 / 3; align-self: center; min-height: 43px; padding-inline: 19px;
+  border-color: transparent; color: #105d5b; background: #fff; box-shadow: 0 4px 12px #102e4930;
 }
-
-.toast-fade-enter-from,
-.toast-fade-leave-to {
-  opacity: 0;
-  transform: translate(-50%, -8px);
+.masthead .write:hover:not(:disabled) { background: #e2f9f4; box-shadow: 0 6px 20px #0d273954; }
+.board {
+  min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: 0 8px 30px #183e5509; scroll-margin-top: 14px;
 }
-
-.ai-submit-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 4200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background:
-    radial-gradient(circle at 50% 22%, rgba(37, 99, 235, 0.22), transparent 32%),
-    rgba(15, 23, 42, 0.58);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+.tools, .tabs, .sorting { display: flex; align-items: center; }
+.tools { padding: 0 var(--gutter); justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
+.tools button, .sorting select, .reset { background: none; border: 0; color: var(--muted); }
+.tabs { gap: 28px; }
+.tabs button {
+  display: flex; align-items: center; gap: 8px; height: 62px; padding: 0; position: relative;
+  font-size: 16px; font-weight: 650; white-space: nowrap;
 }
-
-.ai-submit-card {
-  width: min(440px, calc(100vw - 36px));
-  padding: 30px 28px;
-  text-align: center;
-  background:
-    radial-gradient(circle at 50% 0%, rgba(37, 99, 235, 0.12), transparent 34%),
-    rgba(255, 255, 255, 0.98);
+.tabs small { background: #f0f4f7; padding: 3px 7px; font-size: 12px; border-radius: 6px; }
+.tabs button[aria-pressed="true"], .tools button:hover, .reset { color: var(--teal); }
+.tabs button[aria-pressed="true"] small { background: #e0f5f0; }
+.tabs button[aria-pressed="true"]::after {
+  content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 3px; background: var(--teal); border-radius: 4px;
 }
-
-.ai-submit-orb {
-  position: relative;
-  width: 78px;
-  height: 78px;
-  margin: 0 auto 18px;
-  border-radius: 28px;
-  background:
-    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.94), transparent 26%),
-    linear-gradient(135deg, #dbeafe 0%, #2563eb 100%);
-  box-shadow: 0 22px 42px rgba(37, 99, 235, 0.28);
+.sorting { gap: 16px; }
+.sorting select { font-size: 14px; min-height: 36px; }
+.tools .refresh { display: grid; place-items: center; height: 34px; width: 34px; border: 1px solid var(--line); border-radius: 9px; }
+.refresh:disabled svg { animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.filters {
+  display: grid; grid-template-columns: minmax(230px, 2.3fr) minmax(118px, 1fr) minmax(160px, 1.25fr) minmax(118px, 1fr) auto;
+  gap: 12px; padding: 17px var(--gutter); background: linear-gradient(#fff, #f8fbfd); border-bottom: 1px solid var(--line);
 }
-
-.ai-submit-orb span {
-  position: absolute;
-  inset: 10px;
-  border-radius: 24px;
-  border: 2px solid rgba(255, 255, 255, 0.72);
-  animation: aiPulse 1.8s ease-in-out infinite;
+.search { position: relative; min-width: 0; }
+#feedback-options { display: contents; }
+.toggle { display: none; }
+.search svg { position: absolute; left: 13px; top: 11px; color: #728a9c; pointer-events: none; }
+.filters .search input { padding-left: 39px; }
+.reset { height: 40px; font-weight: 600; padding: 0 4px; }
+.reset:hover { text-decoration: underline; }
+.matches { color: var(--muted); font-size: 13px; padding: 14px var(--gutter) 0; }
+.matches b { color: var(--teal); }
+.rows { transition: opacity .15s; }
+.rows.loading { opacity: .65; }
+.row {
+  width: 100%; display: grid; grid-template-columns: minmax(0,1fr) 80px 92px 18px;
+  grid-template-areas: "topic status counts arrow" "excerpt status counts arrow" "meta status counts arrow";
+  gap: 7px clamp(12px, 2.6cqw, 42px); align-items: center; padding: 17px var(--gutter);
+  text-align: left; color: var(--ink); border: none; background: transparent;
+  transition: background-color .14s, box-shadow .14s;
 }
-
-.ai-submit-orb span:nth-child(2) {
-  inset: 18px;
-  animation-delay: 0.2s;
+.row + .row { border-top: 1px solid #e7eef3; }
+.row-topic, .title, .meta, .counts, .counts > span { display: flex; align-items: center; min-width: 0; }
+.row-topic { grid-area: topic; gap: 10px; }
+.title { gap: 7px; }
+.title strong { font-size: 16px; line-height: 1.5; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai { flex: none; padding: 1px 4px; border: 1px solid #b8dfe9; border-radius: 5px; color: #1c758c; font-size: 10px; font-weight: 700; }
+.excerpt { grid-area: excerpt; color: #486176; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.55; }
+.meta { grid-area: meta; color: var(--muted); font-size: 12px; gap: 12px; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta time, .module { flex: none; }
+.module { font-weight: 600; color: #406581; padding-right: 12px; border-right: 1px solid var(--line); }
+.row .fb-status { grid-area: status; justify-self: start; }
+.counts { grid-area: counts; justify-content: flex-end; gap: 17px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.counts > span { gap: 5px; }
+.counts svg { width: 16px; height: 16px; }
+.arrow { grid-area: arrow; color: #7994a7; }
+@media (hover: hover) {
+  .row:hover { background: #f3fbfa; box-shadow: inset 3px 0 var(--teal); }
+  .row:hover .title, .row:hover .arrow { color: var(--teal); }
 }
-
-.ai-submit-orb span:nth-child(3) {
-  inset: 27px;
-  animation-delay: 0.4s;
+.row:active { background: #eef7f7; }
+.empty { min-height: 240px; display: grid; justify-items: center; place-content: center; gap: 16px; color: var(--muted); }
+.notice {
+  position: fixed; z-index: 1400; bottom: 42px; left: 50%; transform: translateX(-50%);
+  max-width: 88vw; width: max-content; padding: 12px 18px; background: #123f49; border-radius: 12px; color: white;
 }
-
-.ai-submit-card h3 {
-  margin: 0;
-  color: #0f172a;
-  font-size: 22px;
+dialog {
+  padding: 0; border: none; border-radius: 20px; width: min(700px, 94vw); max-width: none; max-height: none;
+  color: var(--ink); box-shadow: 0 24px 80px #0f253e3b; overscroll-behavior: contain; overflow: visible;
 }
-
-.ai-submit-card p {
-  margin: 10px 0 20px;
-  color: #64748b;
-  font-size: 14px;
-  line-height: 1.8;
+dialog::backdrop { background: #0b223b73; backdrop-filter: blur(4px); }
+.panel-inner {
+  display: flex; flex-direction: column; max-height: 92vh; max-height: 92dvh; border-radius: inherit;
+  background: white; overflow: hidden; --gutter: 24px;
 }
-
-.ai-submit-progress {
-  overflow: hidden;
-  height: 9px;
-  border-radius: 999px;
-  background: #e2e8f0;
+.panel-inner header {
+  display: flex; align-items: center; justify-content: space-between; flex: none;
+  padding: 16px var(--gutter); border-bottom: 1px solid var(--line);
 }
-
-.ai-submit-progress div {
-  width: 46%;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #93c5fd 0%, #2563eb 52%, #0f766e 100%);
-  animation: aiProgress 1.35s ease-in-out infinite;
+.panel-inner h3 { margin: 0; font-size: 19px; }
+.panel-inner h3 span { color: var(--muted); font-size: 14px; }
+.panel-inner header button { display: grid; place-items: center; width: 34px; height: 34px; color: var(--ink); border: 0; background: #eef4f7; border-radius: 50%; }
+.panel-inner header button:hover { background: #dce8ee; }
+.panel-inner :deep(.fb-scroll) { overflow: auto; overscroll-behavior: contain; padding: var(--gutter); }
+.panel-inner :deep(.fb-footer) {
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px var(--gutter);
+  border-top: 1px solid var(--line); background: #f8fafc;
 }
-
-.ai-submit-fade-enter-active,
-.ai-submit-fade-leave-active {
-  transition: opacity 0.2s ease;
+.panel-inner :deep(.fb-alert) { padding: 10px var(--gutter); color: #076153; background: #e8f7f4; font-size: 13px; }
+.panel-inner :deep(.fb-alert.error) { background: #fff1ee; color: #ad3522; }
+@media (max-width: 900px) { .board { scroll-margin-top: 79px; } }
+@media (max-width: 600px) {
+  dialog { width: 100%; margin: auto 0 0; border-radius: 20px 20px 0 0; }
+  .panel-inner { --gutter: 16px; max-height: 94dvh; padding-bottom: env(safe-area-inset-bottom); }
 }
-
-.ai-submit-fade-enter-from,
-.ai-submit-fade-leave-to {
-  opacity: 0;
-}
-
-@keyframes aiPulse {
-  0%,
-  100% {
-    transform: scale(0.9);
-    opacity: 0.52;
+@container feedback (max-width: 860px) {
+  .filters { grid-template-columns: 1fr 1.35fr 1fr auto; gap: 10px; }
+  .search { grid-column: 1/-1; }
+  .row {
+    grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "topic status" "excerpt excerpt" "meta counts";
   }
-
-  50% {
-    transform: scale(1.08);
-    opacity: 1;
+  .arrow { display: none; }
+  .illustration { right: 5%; opacity: .55; }
+}
+@container feedback (max-width: 620px) {
+  .masthead, .board { --gutter: 14px; border-radius: 15px; }
+  .masthead { padding-block: 15px; align-items: center; gap: 15px 6px; }
+  .illustration { right: 0; transform: translateX(18%); opacity: .12; }
+  .masthead h2 { font-size: 22px; }
+  .masthead .write { grid-area: 1 / 2; font-size: 14px; min-height: 38px; padding: 8px 12px; }
+  .stats { grid-column: 1 / -1; font-size: 12px; gap: 12px; }
+  .stats span + span { padding-left: 12px; }
+  .stats b { font-size: 15px; }
+  .tabs { gap: 15px; }
+  .tabs button { height: 52px; font-size: 14px; gap: 5px; }
+  .tabs small { font-size: 11px; padding: 2px 5px; }
+  .sorting { gap: 4px; }
+  .tools .refresh { width: 32px; height: 32px; }
+  .filters { padding-block: 12px; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+  .search { grid-column: auto; }
+  #feedback-options { display: none; }
+  #feedback-options.expanded {
+    display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px;
   }
-}
-
-@keyframes aiProgress {
-  0% {
-    transform: translateX(-110%);
+  .filters .fb-input, .reset, .toggle { height: 40px; font-size: 14px; }
+  .toggle { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 10px; background: #fff; border: 1px solid var(--line); color: var(--ink); border-radius: 10px; }
+  .toggle.active, .reset { border: 1px solid #cbe3e1; border-radius: 10px; background: #eef8f6; color: var(--teal); }
+  .search input::placeholder { font-size: 13px; }
+  .row {
+    grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
+    grid-template-areas: "type module status" "title title title" "excerpt excerpt excerpt" "name time counts";
+    padding-block: 16px; gap: 8px;
   }
-
-  55% {
-    transform: translateX(60%);
+  .row-topic, .meta { display: contents; }
+  .row-topic .fb-type { grid-area: type; justify-self: start; }
+  .module { grid-area: module; font-size: 12px; padding: 0; border: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .fb-status { justify-self: end; font-size: 11px; padding: 2px 8px; }
+  .title { grid-area: title; align-items: baseline; }
+  .title strong, .excerpt {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
   }
-
-  100% {
-    transform: translateX(230%);
-  }
-}
-
-.layout-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 20px;
-  align-items: stretch;
-}
-
-.feedback-form-card,
-.feedback-board,
-.stat-card,
-.rule-card {
-  padding: 22px;
-}
-
-.section-head,
-.board-head,
-.thread-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.open-chip,
-.thread-tags span {
-  display: inline-flex;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: #ecfdf5;
-  color: #047857;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.thread-title-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 9px;
-  margin-top: 10px;
-}
-
-.thread-title-row h3 {
-  margin: 0;
-}
-
-.feedback-form {
-  margin-top: 18px;
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.field-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.full-width {
-  grid-column: 1 / -1;
-}
-
-.field-block span {
-  color: #334155;
-  font-size: 13px;
-  font-weight: 800;
-}
-
-.field-block input,
-.field-block select,
-.field-block textarea,
-.board-filters select,
-.comment-form input {
-  width: 100%;
-  border: 1px solid #d1d5db;
-  border-radius: 14px;
-  background: #fff;
-  color: #0f172a;
-  font-size: 14px;
-  box-sizing: border-box;
-}
-
-.field-block input,
-.field-block select,
-.board-filters select,
-.comment-form input {
-  height: 44px;
-  padding: 0 12px;
-}
-
-.field-block textarea {
-  padding: 12px;
-  resize: vertical;
-  line-height: 1.7;
-}
-
-.screenshot-upload-anchor {
-  scroll-margin-top: 96px;
-}
-
-.upload-zone {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 174px;
-  padding: 22px;
-  text-align: center;
-  border: 1.5px dashed #93c5fd;
-  border-radius: 18px;
-  background:
-    radial-gradient(circle at 50% 0%, rgba(37, 99, 235, 0.1), transparent 34%),
-    #f8fbff;
-  cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, background 0.2s ease;
-}
-
-.upload-zone:hover {
-  border-color: #2563eb;
-  box-shadow: 0 16px 34px rgba(37, 99, 235, 0.12);
-}
-
-.upload-zone.drag-active {
-  transform: translateY(-1px);
-  border-color: #1d4ed8;
-  background:
-    radial-gradient(circle at 50% 0%, rgba(37, 99, 235, 0.16), transparent 38%),
-    #eff6ff;
-  box-shadow: 0 18px 38px rgba(37, 99, 235, 0.18);
-}
-
-.upload-zone[aria-disabled='true'] {
-  cursor: not-allowed;
-  opacity: 0.72;
-}
-
-.upload-input {
-  display: none;
-}
-
-.upload-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 18px;
-  color: #1d4ed8;
-  font-size: 28px;
-  font-weight: 900;
-  background: #dbeafe;
-}
-
-.upload-zone strong {
-  color: #1d4ed8;
-  font-size: 15px;
-}
-
-.upload-zone small {
-  max-width: 480px;
-  color: #64748b;
-  line-height: 1.6;
-}
-
-.upload-trigger-group {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 4px;
-}
-
-.upload-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 104px;
-  padding: 9px 14px;
-  border-radius: 999px;
-  background: #2563eb;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
-}
-
-.upload-trigger-secondary {
-  color: #1d4ed8;
-  background: #dbeafe;
-}
-
-.upload-trigger:hover {
-  transform: translateY(-1px);
-  background: #1d4ed8;
-  box-shadow: 0 10px 20px rgba(37, 99, 235, 0.16);
-}
-
-.upload-trigger-secondary:hover {
-  color: #fff;
-}
-
-.screenshot-preview-grid,
-.thread-screenshots {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.screenshot-preview,
-.thread-screenshots button {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid #dbe4ee;
-  border-radius: 16px;
-  background: #f8fafc;
-  aspect-ratio: 4 / 3;
-}
-
-.screenshot-preview img,
-.thread-screenshots img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.screenshot-preview button {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-  border: none;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.74);
-  color: #fff;
-  cursor: pointer;
-}
-
-.thread-screenshots button {
-  padding: 0;
-  cursor: pointer;
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 18px;
-}
-
-.primary-btn,
-.ghost-btn,
-.danger-btn,
-.accept-btn {
-  height: 42px;
-  padding: 0 16px;
-  border-radius: 12px;
-  border: 1px solid #d1d5db;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.primary-btn {
-  border-color: #1d4ed8;
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
-  color: #fff;
-}
-
-.ghost-btn {
-  background: #fff;
-  color: #0f172a;
-}
-
-.danger-btn {
-  height: 36px;
-  border-color: #fecaca;
-  background: #fff1f2;
-  color: #b91c1c;
-}
-
-.accept-btn {
-  height: 36px;
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #15803d;
-}
-
-.accept-btn.active {
-  border-color: #86efac;
-  background: linear-gradient(135deg, #22c55e, #16a34a);
-  color: #fff;
-  box-shadow: 0 10px 22px rgba(22, 163, 74, 0.16);
-}
-
-.primary-btn:disabled,
-.ghost-btn:disabled,
-.accept-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.side-panel {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
-  gap: 14px;
-  min-height: 100%;
-}
-
-.stat-card,
-.rule-card {
-  display: flex;
-  flex-direction: column;
-}
-
-.stat-card {
-  justify-content: center;
-  background:
-    radial-gradient(circle at 100% 0%, rgba(37, 99, 235, 0.1), transparent 28%),
-    rgba(255, 255, 255, 0.96);
-}
-
-.rule-card {
-  justify-content: center;
-  background:
-    radial-gradient(circle at 100% 0%, rgba(15, 118, 110, 0.12), transparent 30%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.96));
-}
-
-.stat-card span,
-.stat-card small {
-  display: block;
-  color: #64748b;
-  font-size: 13px;
-}
-
-.stat-card strong {
-  display: block;
-  margin: 8px 0;
-  color: #0f172a;
-  font-size: 34px;
-}
-
-.rule-card h3 {
-  margin: 0 0 8px;
-  color: #0f172a;
-}
-
-.rule-card p {
-  margin: 0;
-  color: #64748b;
-  line-height: 1.8;
-}
-
-.board-filters {
-  display: flex;
-  gap: 10px;
-}
-
-.feedback-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-top: 18px;
-}
-
-.feedback-thread {
-  position: relative;
-  overflow: hidden;
-  padding: 18px 18px 18px 24px;
-  border: 1px solid #e2e8f0;
-  border-radius: 20px;
-  background:
-    radial-gradient(circle at 100% 0%, rgba(37, 99, 235, 0.08), transparent 24%),
-    #ffffff;
-}
-
-.feedback-thread::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 16px;
-  bottom: 16px;
-  width: 6px;
-  border-radius: 0 999px 999px 0;
-  background: linear-gradient(180deg, #2563eb, #14b8a6);
-}
-
-.feedback-thread.accepted {
-  border-color: #86efac;
-  background:
-    linear-gradient(135deg, rgba(240, 253, 244, 0.92), rgba(255, 255, 255, 0.98) 44%),
-    radial-gradient(circle at 100% 0%, rgba(34, 197, 94, 0.18), transparent 28%);
-  box-shadow: 0 18px 38px rgba(22, 163, 74, 0.1);
-}
-
-.feedback-thread.accepted::before {
-  background: linear-gradient(180deg, #22c55e, #16a34a);
-}
-
-.thread-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.thread-tags span:last-child {
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.thread-tags .accepted-tag {
-  border: 1px solid #86efac;
-  background: #dcfce7;
-  color: #047857;
-}
-
-.thread-head h3 {
-  margin: 0;
-  color: #0f172a;
-  font-size: 20px;
-}
-
-.thread-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.thread-author {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-top: 12px;
-  color: #64748b;
-  font-size: 13px;
-}
-
-.thread-author strong {
-  color: #334155;
-}
-
-.accepted-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 14px;
-  padding: 11px 13px;
-  border: 1px solid #bbf7d0;
-  border-radius: 16px;
-  background: rgba(240, 253, 244, 0.88);
-  color: #166534;
-}
-
-.accepted-banner strong {
-  font-size: 14px;
-  font-weight: 900;
-}
-
-.accepted-banner span {
-  color: #15803d;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.thread-desc {
-  margin: 14px 0 0;
-  color: #334155;
-  line-height: 1.85;
-  white-space: pre-wrap;
-}
-
-.comment-panel {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px dashed #cbd5e1;
-}
-
-.comment-title {
-  color: #0f172a;
-  font-size: 14px;
-  font-weight: 900;
-}
-
-.comment-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 10px;
-}
-
-.comment-item {
-  padding: 12px;
-  border-radius: 14px;
-  background: #f8fafc;
-  border: 1px solid #e7edf4;
-}
-
-.comment-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: #64748b;
-  font-size: 12px;
-}
-
-.comment-meta strong {
-  color: #0f172a;
-}
-
-.comment-meta button {
-  border: none;
-  background: transparent;
-  color: #b91c1c;
-  cursor: pointer;
-  font-weight: 800;
-}
-
-.comment-item p {
-  margin: 8px 0 0;
-  color: #334155;
-  line-height: 1.75;
-  white-space: pre-wrap;
-}
-
-.comment-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.empty-card {
-  margin-top: 18px;
-  padding: 30px;
-  border: 1px dashed #cbd5e1;
-  border-radius: 18px;
-  color: #64748b;
-  text-align: center;
-  background: #f8fafc;
-}
-
-@media (max-width: 1024px) {
-  .layout-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .side-panel {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: auto;
-    min-height: auto;
-  }
-}
-
-@media (max-width: 720px) {
-  .page-header,
-  .section-head,
-  .board-head,
-  .thread-head {
-    flex-direction: column;
-  }
-
-  .page-header {
-    padding: 20px;
-  }
-
-  .page-header h2 {
-    font-size: 28px;
-  }
-
-  .user-card {
-    width: 100%;
-    box-sizing: border-box;
-  }
-
-  .form-grid,
-  .side-panel {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto;
-  }
-
-  .board-filters,
-  .form-actions,
-  .comment-form {
-    width: 100%;
-    grid-template-columns: 1fr;
-    flex-direction: column;
-  }
-
-  .primary-btn,
-  .ghost-btn,
-  .danger-btn,
-  .accept-btn {
-    width: 100%;
-  }
-
-  .thread-actions,
-  .accepted-banner {
-    width: 100%;
-  }
-
-  .accepted-banner {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .feedback-form-card,
-  .feedback-board,
-  .stat-card,
-  .rule-card {
-    padding: 18px;
-  }
+  .excerpt { font-size: 13px; }
+  .name { grid-area: name; max-width: 23cqw; }
+  .meta time { grid-area: time; white-space: nowrap; }
+  .counts { font-size: 12px; gap: 10px; }
+  .counts span { gap: 3px; }
+}
+@container feedback (max-width: 365px) {
+  .tools, .tabs { gap: 8px; }
+  .tabs small { display: none; }
+  .row { column-gap: 6px; }
+  .counts { gap: 6px; }
+  .name { max-width: 19cqw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rows, .row { transition: none; }
+  .refresh:disabled svg { animation: none; }
 }
 </style>

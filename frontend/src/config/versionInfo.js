@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.0', date: '2026-12-22', title: '系统反馈广场与分页浏览',
+    summary: '反馈按页加载，支持直接选页、跳转和记住每页条数。可按关键词、类型、模块及采纳状态查找反馈，单独查看自己提交的内容。打开详情后再加载截图和讨论。' },
   { version: 'v15.9', date: '2026-12-21', title: '移动巡检与待复核按定位选站',
     summary: '巡检登记与我的待复核问题共用站点定位参考，优先匹配当前位置，无法匹配时沿用上次选择。待复核自动应用站点筛选，保留通知定位与手动选择。' },
   { version: 'v15.8', date: '2026-12-21', title: '移动巡检登记按定位选站',

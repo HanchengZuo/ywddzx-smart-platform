@@ -140,7 +140,7 @@ test('all photo-lightbox pages use the shared viewer instead of their old implem
     'inspection/StationMapView',
     'inspection/ReportGeneratorView',
     'assessment/StationScoreView',
-    'Feedback',
+    'feedback/FeedbackThread',
   ]
   for (const page of pages) {
     const source = readFileSync(new URL(`../src/views/${page}.vue`, import.meta.url), 'utf8')
@@ -176,6 +176,9 @@ test('shared photo viewer and all consumers compile, including multiple template
       'inspection/ReportGeneratorView',
       'assessment/StationScoreView',
       'Feedback',
+      'feedback/FeedbackThread',
+      'feedback/FeedbackComposer',
+      'feedback/FeedbackPager',
     ].map((page) => `views/${page}`),
   ]
   for (const file of files) {

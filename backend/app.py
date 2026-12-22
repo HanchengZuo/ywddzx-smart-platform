@@ -22207,102 +22207,105 @@ def mark_system_feedbacks_read():
 @app.route("/api/feedbacks", methods=["GET"])
 def get_system_feedbacks():
     current_user = get_current_request_user()
-    conn = None
-    cur = None
+    args = request.args
+    page, page_size = normalize_page_args(args.get("page"), args.get("page_size"))
+    conditions, params = [], []
+    if args.get("scope") == "mine":
+        conditions.append("created_by = %s")
+        params.append(current_user["id"])
+    for field in ("feedback_type", "module"):
+        if args.get(field):
+            conditions.append(f"{field} = %s")
+            params.append(args[field])
+    if args.get("status") == "accepted":
+        conditions.append("accepted_at IS NOT NULL")
+    elif args.get("status") == "pending":
+        conditions.append("accepted_at IS NULL")
+    keyword = normalize_text(args.get("keyword"), 120)
+    if keyword:
+        conditions.append("""(id::text = %s OR
+            strpos(lower(concat_ws(' ', title, description, author_name)), lower(%s)) > 0)""")
+        params.extend([keyword.lstrip("#"), keyword])
+    where = " AND ".join(conditions) or "TRUE"
+    ordering = {"oldest": "id ASC", "discussed": "comment_count DESC, id DESC"}.get(
+        args.get("sort"), "id DESC"
+    )
 
+    conn = cur = None
     try:
         conn = get_db_connection()
         cur = conn.cursor()
         ensure_feedback_schema(cur)
         conn.commit()
 
+        # The header describes the entire board, not just the current page or filter.
         cur.execute(
-            """
-            SELECT
-                id,
-                feedback_type,
-                module,
-                title,
-                title_ai_generated,
-                description,
-                created_by,
-                author_name,
-                author_phone,
-                author_role,
-                accepted_by,
-                TO_CHAR(accepted_at, 'YYYY-MM-DD HH24:MI') AS accepted_at,
-                TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') AS created_at
-            FROM system_feedbacks
-            ORDER BY id DESC
-            LIMIT 200;
-            """
+            f"""SELECT COUNT(*) AS total, COUNT(accepted_at) AS accepted,
+                       COUNT(*) FILTER (WHERE created_by = %s) AS mine,
+                       (SELECT COUNT(*) FROM system_feedback_comments) AS comments,
+                       COUNT(*) FILTER (WHERE {where}) AS matched
+                FROM system_feedbacks""",
+            [current_user["id"], *params],
         )
-        feedback_rows = cur.fetchall()
-        feedback_ids = [row["id"] for row in feedback_rows]
-
-        screenshots_by_feedback = {feedback_id: [] for feedback_id in feedback_ids}
-        comments_by_feedback = {feedback_id: [] for feedback_id in feedback_ids}
-
-        if feedback_ids:
-            cur.execute(
-                """
-                SELECT
-                    id,
-                    feedback_id,
-                    file_path,
-                    sort_order
-                FROM system_feedback_screenshots
-                WHERE feedback_id = ANY(%s)
-                ORDER BY feedback_id ASC, sort_order ASC, id ASC;
-                """,
-                (feedback_ids,),
-            )
-            for row in cur.fetchall():
-                screenshots_by_feedback.setdefault(row["feedback_id"], []).append(dict(row))
-
-            cur.execute(
-                """
-                SELECT
-                    id,
-                    feedback_id,
-                    comment_text,
-                    created_by,
-                    author_name,
-                    author_phone,
-                    author_role,
-                    TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') AS created_at
-                FROM system_feedback_comments
-                WHERE feedback_id = ANY(%s)
-                ORDER BY feedback_id ASC, id ASC;
-                """,
-                (feedback_ids,),
-            )
-            for row in cur.fetchall():
-                comments_by_feedback.setdefault(row["feedback_id"], []).append(
-                    serialize_feedback_comment(row, is_root_user(current_user))
-                )
-
+        summary = dict(cur.fetchone())
+        total = summary.pop("matched")
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        page = min(page, total_pages)
+        cur.execute(
+            f"""SELECT id, feedback_type, module, title, title_ai_generated, author_name,
+                       LEFT(description, 120) AS excerpt, accepted_at IS NOT NULL AS is_accepted,
+                       TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') AS created_at,
+                       (SELECT COUNT(*) FROM system_feedback_screenshots WHERE feedback_id = f.id) AS screenshot_count,
+                       (SELECT COUNT(*) FROM system_feedback_comments WHERE feedback_id = f.id) AS comment_count
+                FROM system_feedbacks f
+                WHERE {where}
+                ORDER BY {ordering}
+                LIMIT %s OFFSET %s""",
+            [*params, page_size, (page - 1) * page_size],
+        )
         return jsonify(
-            {
-                "success": True,
-                "items": [
-                    serialize_feedback_row(
-                        row,
-                        screenshots_by_feedback.get(row["id"], []),
-                        comments_by_feedback.get(row["id"], []),
-                        is_root_user(current_user),
-                    )
-                    for row in feedback_rows
-                ],
-                "options": {
-                    "feedback_types": sorted(FEEDBACK_TYPE_OPTIONS),
-                    "modules": sorted(FEEDBACK_MODULE_OPTIONS),
-                },
-                "can_delete": is_root_user(current_user),
-            }
+            success=True, items=cur.fetchall(), summary=summary, total=total,
+            page=page, page_size=page_size, total_pages=total_pages,
+            options={"feedback_types": sorted(FEEDBACK_TYPE_OPTIONS), "modules": sorted(FEEDBACK_MODULE_OPTIONS)},
         )
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        close_db_resources(cur, conn)
+
+
+@app.get("/api/feedbacks/<int:feedback_id>")
+def get_system_feedback_detail(feedback_id):
+    can_manage = is_root_user(get_current_request_user())
+    conn = cur = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        ensure_feedback_schema(cur)
+        conn.commit()
+        cur.execute(
+            """SELECT id, feedback_type, module, title, title_ai_generated, description, created_by,
+                      author_name, author_phone, author_role, accepted_by,
+                      TO_CHAR(accepted_at, 'YYYY-MM-DD HH24:MI') AS accepted_at,
+                      TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') AS created_at
+               FROM system_feedbacks WHERE id = %s""",
+            (feedback_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify(success=False, error="反馈不存在或已被删除。"), 404
+        cur.execute(
+            """SELECT id, feedback_id, file_path, sort_order FROM system_feedback_screenshots
+               WHERE feedback_id = %s ORDER BY sort_order, id""",
+            (feedback_id,),
+        )
+        screenshots = cur.fetchall()
+        cur.execute(
+            """SELECT id, feedback_id, comment_text, created_by, author_name, author_phone, author_role,
+                      TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') AS created_at
+               FROM system_feedback_comments WHERE feedback_id = %s ORDER BY id""",
+            (feedback_id,),
+        )
+        comments = [serialize_feedback_comment(item, can_manage) for item in cur.fetchall()]
+        return jsonify(success=True, feedback=serialize_feedback_row(row, screenshots, comments, can_manage))
     finally:
         close_db_resources(cur, conn)
 
