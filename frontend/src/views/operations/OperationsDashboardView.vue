@@ -2175,6 +2175,90 @@ button:hover:not(:disabled) {
   }
 }
 /* Scale both typography and instruments, not empty grid tracks, on large displays. */
+/* 站点视角没有下方的区域明细，三栏可直接分配工作区剩余高度。 */
+@media (min-width: 1361px) {
+  .station-view:not(.screen-mode) {
+    --c-unit: clamp(1px, min(0.053vw, 0.082dvh), 1.6px);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-height: 100%;
+  }
+  .station-view:not(.screen-mode) .cockpit-main {
+    flex: 1 0 auto;
+    grid-template-rows: auto auto 1fr auto;
+  }
+  .station-view:not(.screen-mode) .wing .instrument {
+    display: flex;
+    flex-direction: column;
+  }
+  .station-view:not(.screen-mode) .trend-chart {
+    flex: 1 0 calc(110 * var(--c-unit));
+    height: 0;
+  }
+  .station-view:not(.screen-mode) .panel-scroll {
+    flex: 1 0 190px;
+    height: 0;
+    max-height: none;
+  }
+  .station-view:not(.screen-mode) .core-hero {
+    flex: 1 0 auto;
+  }
+  .station-view:not(.screen-mode) .orbital-gauge {
+    width: min(60%, clamp(200px, 18dvh, 360px));
+  }
+  .station-view:not(.screen-mode) .flow-controls button {
+    padding-block: clamp(12px, 1.3dvh, 28px);
+  }
+  .station-view:not(.screen-mode) .capture-breakdown {
+    flex: 1 0 auto;
+    grid-template-columns: min(30%, calc(150 * var(--c-unit))) minmax(0, 1fr);
+  }
+}
+@media (min-width: 1361px) and (max-height: 1199px) {
+  .station-view:not(.screen-mode) {
+    padding-block: 14px;
+  }
+  .station-view:not(.screen-mode) .cockpit-header {
+    margin-bottom: 10px;
+  }
+  .station-view:not(.screen-mode) .cockpit-main {
+    gap: 10px;
+  }
+  .station-view:not(.screen-mode) .scope-line {
+    margin-top: 6px;
+  }
+  .station-view:not(.screen-mode) .kpi {
+    padding-block: 9px;
+  }
+  .station-view:not(.screen-mode) .kpi p {
+    margin-block: 4px;
+  }
+  .station-view:not(.screen-mode) .instrument {
+    padding-block: 12px;
+  }
+  .station-view:not(.screen-mode) .downstream {
+    margin-bottom: 0;
+  }
+  .station-view:not(.screen-mode) .downstream summary span {
+    display: inline;
+    margin-left: 8px;
+  }
+  .station-view:not(.screen-mode) .flow-controls button {
+    padding-block: 10px;
+  }
+}
+@media (min-width: 1361px) and (min-height: 1200px) {
+  .station-view:not(.screen-mode) .capture-modes {
+    grid-template-columns: 1fr;
+  }
+  .station-view:not(.screen-mode) .flow-controls span {
+    font-size: calc(13 * var(--c-unit));
+  }
+  .station-view:not(.screen-mode) .flow-controls strong {
+    font-size: calc(29 * var(--c-unit));
+  }
+}
 @media (min-width: 1500px) and (min-height: 900px) {
   .station-view.screen-mode .cockpit-main { grid-template-rows: auto auto 1fr auto; }
   .station-view.screen-mode .core-hero { flex: 1; }

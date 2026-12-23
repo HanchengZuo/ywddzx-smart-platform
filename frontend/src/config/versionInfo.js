@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.2.1', date: '2026-12-23', title: '站点驾驶舱自适应布局',
+    summary: '站点驾驶舱根据桌面窗口可用高度调整月度趋势图、采集方式、审核流转和右侧清单，减少大屏底部留白。' },
   { version: 'v16.2', date: '2026-12-23', title: '站点驾驶舱与权限范围说明',
     summary: '站点账号默认可查看本站历史数据，现场巡检按自然月合并站次，待确认与待审核分别计数。角色通用权限和个人权限面板增加驾驶舱数据范围只读说明。' },
   { version: 'v16.1.1', date: '2026-12-23', title: '合并智能运营菜单',
