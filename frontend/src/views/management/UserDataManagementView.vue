@@ -157,6 +157,7 @@
               <p v-if="!visiblePermissionGroups.length" class="account-inheritance-note">未找到匹配的菜单或权限，请更换关键词。</p>
               <div v-for="group in visiblePermissionGroups" :key="group.path" class="permission-group">
                 <PermissionPageHeading :group="group" :permissions="form.permissions" :role="form.role" />
+                <CockpitPermissionScope v-if="group.path === '/operations/overview'" :account="cockpitAccount" :tables="inspectionTables" />
 
                 <p v-for="item in group.readonlyItems" :key="item.key" class="account-inheritance-note">{{ item.description }}</p>
 
@@ -426,6 +427,7 @@
           <p v-if="!visibleRolePermissionGroups.length" class="account-inheritance-note">未找到匹配的菜单或权限，请更换关键词。</p>
           <div v-for="group in visibleRolePermissionGroups" :key="group.path" class="permission-group">
             <PermissionPageHeading :group="group" :permissions="rolePermissionDialog.permissions" :role="rolePermissionDialog.role" />
+            <CockpitPermissionScope v-if="group.path === '/operations/overview'" :account="rolePermissionDialog" :tables="inspectionTables" role-template />
 
             <p v-for="item in group.readonlyItems" :key="item.key" class="account-inheritance-note">{{ item.description }}</p>
             <div v-if="group.scopeItems.length" class="permission-section">
@@ -592,6 +594,7 @@ import UserDirectory from '@/components/UserDirectory.vue'
 import UserPermissionDetailsDialog from '@/components/UserPermissionDetailsDialog.vue'
 import PermissionCategoryNav from '@/components/PermissionCategoryNav.vue'
 import PermissionPageHeading from '@/components/PermissionPageHeading.vue'
+import CockpitPermissionScope from '@/components/CockpitPermissionScope.vue'
 import UserPermissionToggle from '@/components/UserPermissionToggle.vue'
 import { distinctPermissionItems, filterPermissionGroups, permissionMenuGroups, resolvePermissionCategory } from '@/utils/permissionPanel'
 import { AREA_SHARED_MENU_PERMISSIONS, AREA_SPECIALIST_DEPARTMENT_LABELS, isAreaRole, isAreaSpecialist, isSupervisorRole } from '@/utils/roles'
@@ -856,6 +859,10 @@ const buildPermissionGroupsFor = (role) => {
   })
 }
 
+const cockpitAccount = computed(() => ({
+  ...form,
+  station_name: stations.value.find(station => String(station.id) === String(form.station_id))?.station_name,
+}))
 const groupedPermissions = computed(() => buildPermissionGroupsFor(form.role))
 const filteredPermissionGroups = computed(() => filterPermissionGroups(groupedPermissions.value, permissionKeyword.value))
 const visiblePermissionGroups = computed(() => filteredPermissionGroups.value.filter(group => group.path === activePermissionCategory.value))

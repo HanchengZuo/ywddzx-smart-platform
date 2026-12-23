@@ -14,6 +14,7 @@
           <section id="user-permission-inspector-detail" ref="detail" class="inspector-detail" aria-live="polite">
             <template v-if="activeGroup">
               <PermissionPageHeading :group="activeGroup" :permissions="user.permissions || {}" :role="user.role" />
+              <CockpitPermissionScope v-if="activeGroup.path === '/operations/overview'" :account="user" :tables="tables" />
               <article v-for="permission in activeGroup.items" :key="permission.key" class="inspector-permission" :class="{ enabled: permission.enabled }">
                 <div class="inspector-permission-head"><strong>{{ permission.name }}</strong><span class="inspector-state" :class="{ enabled: permission.enabled }">{{ permission.enabled ? '已开启' : '未开启' }}</span></div>
                 <p>{{ permission.description }}</p><div class="inspector-origin"><span>{{ permission.source }}</span><code>{{ permission.key }}</code></div>
@@ -33,6 +34,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PermissionCategoryNav from './PermissionCategoryNav.vue'
 import PermissionPageHeading from './PermissionPageHeading.vue'
+import CockpitPermissionScope from './CockpitPermissionScope.vue'
 import { distinctPermissionItems, filterPermissionGroups, permissionMenuGroups, resolvePermissionCategory } from '../utils/permissionPanel.js'
 import { permissionSummary, roleLabelFor, userPermissionGroups } from '../utils/userDirectory.js'
 

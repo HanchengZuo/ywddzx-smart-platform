@@ -22,7 +22,7 @@ class OperationsTest(unittest.TestCase):
             with self.assertRaises(ValueError): parse_period(args)
         self.assertEqual(parse_period({'date_from':'2024-01-01','date_to':'2024-12-31'})[1],date(2024,12,31))
 
-    def test_defaults_open_departments_and_areas_not_station_accounts(self):
+    def test_defaults_open_departments_areas_and_station_accounts(self):
         self.assertEqual(PERMISSIONS, {'overview':'view_operations_overview'})
         for retired in ('view_operations_rectification','view_operations_insights'):
             self.assertNotIn(retired,core_app.PERMISSION_KEYS)
@@ -30,17 +30,18 @@ class OperationsTest(unittest.TestCase):
             for role in core_app.ROLE_OPTIONS:
                 self.assertEqual(core_app.role_default_permission(role, key), role in (
                     'root','supervisor','supervisor_manager','quality_safety','development_plan','oil_gas','non_oil','finance',
-                    'area_account','area_oil_gas','area_non_oil','area_safety'))
+                    'area_account','area_oil_gas','area_non_oil','area_safety','station_manager'))
 
     def test_new_roles_use_effective_grants_and_preserve_individual_denials(self):
         with patch.object(core_app, 'get_role_permission_overrides', return_value={}), \
              patch.object(core_app, 'get_permission_overrides', return_value={}):
-            for role in ('quality_safety','development_plan','oil_gas','non_oil','finance','area_account'):
+            for role in ('quality_safety','development_plan','oil_gas','non_oil','finance','area_account','station_manager'):
                 self.assertTrue(core_app.has_permission(MagicMock(), {'id':17,'role':role}, 'view_operations_overview'))
             with patch.object(core_app, 'get_permission_overrides', return_value={'view_operations_overview':False}):
                 self.assertFalse(core_app.has_permission(MagicMock(), {'id':17,'role':'quality_safety'}, 'view_operations_overview'))
             with patch.object(core_app, 'get_role_permission_overrides', return_value={'view_operations_overview':False}):
                 self.assertFalse(core_app.has_permission(MagicMock(), {'id':17,'role':'area_account'}, 'view_operations_overview'))
+                self.assertFalse(core_app.has_permission(MagicMock(), {'id':17,'role':'station_manager'}, 'view_operations_overview'))
 
     def test_scoped_cte_uses_existing_business_visibility(self):
         core = SimpleNamespace(build_issue_list_visibility_scope=MagicMock(return_value=(['i.station_id=%s','i.inspection_table_id=%s'],[12,8])))
@@ -123,7 +124,7 @@ class OperationsDatabaseTest(unittest.TestCase):
           CREATE TABLE inspection_tables(id int,table_name text,checklist_mode text);
           CREATE TABLE inspections(id int,station_id int,inspector_id int,inspection_table_id int,inspection_date date,
             sign_status text,station_manager_signed_at timestamp,station_manager_signature_path text,
-            station_manager_signed_name text,quality_accept_source text);
+            station_manager_signed_name text,quality_accept_source text,inspector_completion_status text);
           CREATE TABLE issues(id int,station_id int,inspection_id int,inspection_table_id int,inspector_id int,
             standard_id bigint,internal_standard_id text,standard_detail_text text,internal_standard_detail_text text,
             description text,created_at timestamp,audit_status text,status text);
@@ -287,14 +288,62 @@ class OperationsDatabaseTest(unittest.TestCase):
 
     def test_station_pending_visibility_is_preserved(self):
         self.cur.execute("UPDATE issues SET audit_status='pending',status='待整改'")
-        self.core.build_issue_list_visibility_scope=lambda *args:(["COALESCE(i.audit_status,'pending')<>'pending'"],[])
-        user={'id':18,'role':'station_manager'}
-        result=dashboard(self.core,self.cur,user,'overview',self.source)
+        self.cur.execute("UPDATE inspections SET inspector_completion_status='已确认完成' WHERE id=1")
+        user={'id':18,'role':'station_manager','station_id':1}
+        with patch.object(core_app, 'get_permission_overrides', return_value={}), \
+             patch.object(core_app, 'get_role_permission_overrides', return_value={}):
+            result=dashboard(core_app,self.cur,user,'overview',self.source)
+            self.assertEqual(details(core_app,self.cur,user,dict(self.source,phase='待审核'))['total'],0)
+            self.assertEqual(details(core_app,self.cur,user,self.source)['total'],0)
+        self.assertEqual(result['summary']['pending_confirmation'],2)
+        self.assertEqual(result['summary']['pending_audit'],8)
         self.assertEqual(result['summary']['total'],0)
         self.assertEqual(result['ages'],[])
         self.assertEqual(result['tables'],[])
         self.assertEqual(result['highlight_summary']['count'],1)
-        self.assertEqual(details(self.core,self.cur,user,dict(self.source,phase='待审核'))['total'],0)
+
+    def test_station_history_ignores_filters_and_never_expands_to_other_stations(self):
+        self.cur.execute("""
+            INSERT INTO inspection_tables VALUES(3,'现场二','offline');
+            INSERT INTO inspections(id,station_id,inspection_table_id,inspection_date) VALUES
+              (7,1,3,'2020-01-30'),(8,1,3,'2018-01-01'),(9,1,2,'2018-05-01'),
+              (10,2,1,'2019-01-01'),(11,1,1,'2099-02-01');
+            UPDATE issues SET created_at='2099-02-01' WHERE id=8;
+            INSERT INTO inspection_highlights VALUES (3,2,1,18,'2020-01-15','approved');
+        """)
+        user={'id':18,'role':'station_manager','station_id':1,'station_name':'甲站'}
+        forged=dict(station_id='2',region='宝静',date_from='2025-01-01',date_to='2025-01-02')
+        with patch.object(core_app,'get_effective_permissions',return_value={'view_all_inspection_issues':True,
+                                                                           'view_all_inspection_records':True}):
+            result=dashboard(core_app,self.cur,user,'overview',forged)
+            self.assertEqual(result['records'],{'onsite_visits':2,'onsite_months':['2020-01','2018-01']})
+            self.assertEqual(result['scope_options'],[])
+            self.assertEqual(result['station_name'],'甲站')
+            self.assertEqual(result['highlight_summary']['count'],1)
+            self.assertEqual(result['summary']['pending_confirmation'],1)
+            self.assertEqual(result['summary']['pending_audit'],0)
+            rows=details(core_app,self.cur,user,forged)
+            self.assertEqual({r['id'] for r in rows['rows']},{1,2,3,5,6,7,9,11})
+            self.assertEqual({r['station_name'] for r in rows['rows']},{'甲站'})
+            for missing in (None, 0):
+                with self.assertRaises(ValueError):
+                    dashboard(core_app,self.cur,dict(user,station_id=missing),'overview',forged)
+                with self.assertRaises(ValueError):
+                    details(core_app,self.cur,dict(user,station_id=missing),forged)
+
+    def test_station_cockpit_migration_updates_only_target_role_grant(self):
+        path=Path(__file__).parents[1]/'migrations/versions/20261223_001_station_cockpit.py'
+        spec=importlib.util.spec_from_file_location('station_cockpit',path)
+        migration=importlib.util.module_from_spec(spec); spec.loader.exec_module(migration)
+        self.cur.execute("""ALTER TABLE role_permissions ADD updated_by int, ADD updated_at timestamp;
+            INSERT INTO role_permissions(role,permission_key,is_allowed) VALUES
+            ('station_manager','view_operations_overview',FALSE),('finance','view_operations_overview',FALSE),
+            ('station_manager','view_station_map',FALSE)""")
+        with patch.object(migration.op,'execute',side_effect=self.cur.execute):
+            migration.upgrade()
+            self.cur.execute("SELECT role,permission_key FROM role_permissions WHERE is_allowed")
+            self.assertEqual([dict(r) for r in self.cur.fetchall()],
+                             [{'role':'station_manager','permission_key':'view_operations_overview'}])
 
     def test_area_cockpit_pending_data_keeps_real_region_and_table_boundaries(self):
         self.cur.execute("UPDATE issues SET audit_status='pending',status='待整改'")

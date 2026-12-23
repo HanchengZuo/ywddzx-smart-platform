@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.2', date: '2026-12-23', title: '站点驾驶舱与权限范围说明',
+    summary: '站点账号默认可查看本站历史数据，现场巡检按自然月合并站次，待确认与待审核分别计数。角色通用权限和个人权限面板增加驾驶舱数据范围只读说明。' },
   { version: 'v16.1.1', date: '2026-12-23', title: '合并智能运营菜单',
     summary: '运营系统和AI系统合并为智能运营系统。原“报告生成”更名为“AI报告生成”，位于专家问答下方。原有报告链接、访问权限和页面显示设置保持不变。' },
   { version: 'v16.1', date: '2026-12-23', title: '系统反馈布局与消息提醒',

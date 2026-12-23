@@ -786,7 +786,7 @@ PERMISSION_CATALOG = [
     *[
         {"key": key, "name": "查看页面", "category": title,
          "description": "访问运营驾驶舱，按当前账号的数据范围展示运营数据。",
-         "defaults": {"root": True, "supervisor": True, "quality_safety": True,
+         "defaults": {"root": True, "supervisor": True, "station_manager": True, "quality_safety": True,
                       "development_plan": True, "oil_gas": True, "non_oil": True,
                       "finance": True, "area_account": True}}
         for key, title in (

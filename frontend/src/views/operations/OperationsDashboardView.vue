@@ -1,5 +1,5 @@
 <template>
-  <div ref="cockpit" class="operations-cockpit" :class="{ 'screen-mode': expanded }">
+  <div ref="cockpit" class="operations-cockpit" :class="{ 'screen-mode': expanded, 'station-view': stationView }">
     <header class="cockpit-header">
       <div class="brand-mark">
         <span class="brand-glyph" aria-hidden="true">◈</span>
@@ -19,7 +19,13 @@
       </div>
     </header>
 
-    <form class="command-bar" @submit.prevent="load()">
+    <div v-if="stationView" class="command-bar station-bar">
+      <span class="station-tag">本站</span>
+      <strong>{{ data?.station_name || '运营概况' }}</strong>
+      <span v-if="data">历史累计 · 截至 {{ data.date_to }}</span>
+      <span v-if="data" class="snapshot-time">数据更新 {{ formatTime(data.generated_at) }}</span>
+    </div>
+    <form v-else class="command-bar" @submit.prevent="load()">
       <span class="command-label">数据窗口 <small>TIME WINDOW</small></span>
       <label
         ><span class="sr-only">开始日期</span
@@ -50,7 +56,11 @@
     </div>
 
     <main v-else-if="data" class="cockpit-main">
-      <div class="scope-line">
+      <div v-if="stationView" class="scope-line">
+        <span>本站现场及视频检查 <b>/</b> 全部历史版本</span>
+        <span>待确认和待审核仅显示数量，明细及分布仅含已审核登记</span>
+      </div>
+      <div v-else class="scope-line">
         <span
           >{{ applied.date_from }} — {{ applied.date_to }} <b>/</b>
           {{ appliedScopeLabel }}</span
@@ -77,11 +87,11 @@
         <div class="wing left-wing">
           <article class="instrument trend-instrument">
             <div class="instrument-title">
-              <h2>每日问题登记</h2>
-              <span>DAILY SIGNAL</span>
+              <h2>{{ stationView ? '每月问题登记' : '每日问题登记' }}</h2>
+              <span>{{ stationView ? 'MONTHLY SIGNAL' : 'DAILY SIGNAL' }}</span>
             </div>
             <div class="panel-caption">
-              <span>全部登记 / 不等待月底审核</span
+              <span>{{ stationView ? '按登记月份统计已审核问题' : '全部登记 / 不等待月底审核' }}</span
               ><strong>{{ data.summary.total }}<small> 项</small></strong>
             </div>
             <svg
@@ -131,22 +141,20 @@
                 fill="#a6f6ff"
               >
                 <title>
-                  {{ point.day }}：登记{{ point.registered }}项 / 当前待审核{{
-                    point.pending_audit || 0
-                  }}项
+                  {{ point.day }}：登记{{ point.registered }}项{{ stationView ? '' : ' / 当前待审核' + (point.pending_audit || 0) + '项' }}
                 </title>
               </circle>
               <text :x="plot.left" :y="chartSize.height - 7 * chartSize.unit">
-                {{ applied.date_from }}
+                {{ stationView ? trend[0].day : applied.date_from }}
               </text>
               <text :x="plot.right" :y="chartSize.height - 7 * chartSize.unit" text-anchor="end">
-                {{ applied.date_to }}
+                {{ stationView ? data.date_to.slice(0, 7) : applied.date_to }}
               </text>
             </svg>
             <p v-else class="empty-state">所选期间暂无问题登记</p>
             <div class="trend-insights">
               <div>
-                <span>单日登记峰值</span>
+                <span>{{ stationView ? '单月登记峰值' : '单日登记峰值' }}</span>
                 <strong>{{ signals.peak?.registered ?? '—' }}<small>项</small></strong>
                 <em>{{ signals.peak?.day || '暂无登记' }}</em>
               </div>
@@ -159,9 +167,14 @@
           </article>
           <article class="instrument aging-instrument">
             <div class="instrument-title">
-              <h2>审核准备与采集方式</h2>
+              <h2>{{ stationView ? '现场触达与采集方式' : '审核准备与采集方式' }}</h2>
               <span>INTAKE MONITOR</span>
             </div>
+            <div v-if="stationView" class="visit-calendar">
+              <span v-for="month in data.records.onsite_months" :key="month">{{ month }}</span>
+              <p v-if="!data.records.onsite_visits" class="empty-state">暂无现场巡检记录</p>
+            </div>
+            <template v-else>
             <button class="age-alert" @click="showDetails('待审核', { phase: '待审核' })">
               <span>待审核工作量</span
               ><strong>{{ data.summary.pending_audit }}<small>项</small></strong
@@ -180,6 +193,7 @@
               </div>
             </div>
             <p v-else class="empty-state">当前可见范围暂无待审核登记</p>
+            </template>
             <div v-if="signals.modeTotal" class="capture-breakdown">
               <div class="mode-donut">
                 <svg viewBox="0 0 140 140" role="img" aria-label="在库问题采集方式占比">
@@ -216,11 +230,12 @@
                     ><i></i>{{ row.mode }}巡检 <b>{{ row.share.toFixed(1) }}%</b></span
                   >
                   <strong>{{ row.count }}<small>项</small></strong>
-                  <small>涉及{{ row.stations }}座站</small>
+                  <small v-if="!stationView">涉及{{ row.stations }}座站</small>
                 </div>
               </div>
             </div>
-            <p class="instrument-note">账龄仅指待审核登记的自然日等待时间，非超时或考核结论。</p>
+            <p v-if="stationView" class="instrument-note">每个触达月份计 1 站次，只有视频巡检的月份不计入。</p>
+            <p v-else class="instrument-note">账龄仅指待审核登记的自然日等待时间，非超时或考核结论。</p>
           </article>
         </div>
 
@@ -302,7 +317,11 @@
             </div>
             <div class="intake-callout">
               <span class="intake-eyebrow">当前采集概况</span>
-              <div class="intake-facts">
+              <div v-if="stationView" class="intake-facts">
+                <div><strong>{{ data.summary.open }}<small>项</small></strong><span>处理中</span></div>
+                <div><strong>{{ data.summary.closed }}<small>项</small></strong><span>已闭环</span></div>
+              </div>
+              <div v-else class="intake-facts">
                 <div>
                   <strong>{{ data.summary.discovery_stations }}<small>座</small></strong
                   ><span>有问题站点</span>
@@ -317,35 +336,39 @@
               </div>
               <div class="signal-track"><i :style="{ width: auditPercent + '%' }"></i></div>
               <span>待审核登记为巡检发现线索，尚未审核确认。</span>
-              <button class="console-button" @click="showDetails('全部登记问题', {})">
-                查看全部登记 ›
+              <button class="console-button" @click="showDetails(stationView ? '本站已审核登记' : '全部登记问题', {})">
+                {{ stationView ? '查看已审核登记' : '查看全部登记' }} ›
               </button>
             </div>
           </div>
-          <details class="downstream">
+          <details class="downstream" :open="stationView">
             <summary>
               审核后流转概况
               <span>有效 {{ data.summary.valid }} 项 · 已闭环 {{ data.summary.closed }} 项</span>
             </summary>
             <div class="flow-controls">
               <button
-                v-for="(phase, index) in openPhases"
+                v-for="(phase, index) in stationView ? stationPhases : openPhases"
                 :key="phase"
                 @click="showDetails(phase, { phase })"
               >
                 <small>0{{ index + 1 }}</small
                 ><span>{{ phase }}</span
                 ><strong>{{ phaseCount(phase) }}</strong>
+                <span v-if="stationView" class="signal-track">
+                  <i :style="{ width: percent(phaseCount(phase), data.summary.valid) + '%' }"></i>
+                </span>
               </button>
             </div>
             <div class="core-meta">
-              <button @click="showDetails('站级无法整改', { phase: '站级无法整改' })">
+              <button v-if="!stationView" @click="showDetails('站级无法整改', { phase: '站级无法整改' })">
                 站级无法整改 <b>{{ data.summary.unable }}</b></button
               ><button @click="showDetails('已销毁', { phase: '已销毁' })">
                 已销毁 <b>{{ data.summary.destroyed }}</b></button
               ><span>已审核问题的当前状态，不影响上方登记统计</span>
             </div>
           </details>
+          <template v-if="!stationView">
           <div class="region-head">
             <h3>
               片区运行矩阵 <small>{{ data.units.length }} 个</small>
@@ -371,6 +394,7 @@
             </button>
           </div>
           <p v-else class="empty-state">暂无片区问题数据</p>
+          </template>
         </article>
 
         <div class="wing right-wing">
@@ -399,13 +423,13 @@
                   <i :style="{ width: barWidth(row.count, data.tables) }"></i>
                 </div>
                 <small
-                  >{{ row.stations }}座站 · 待审{{ row.pending_audit }}项 · 占比{{
+                  ><template v-if="!stationView">{{ row.stations }}座站 · 待审{{ row.pending_audit }}项 · </template>占比{{
                     percent(row.count, data.summary.live)
                   }}%</small
                 >
               </button>
             </div>
-            <p v-else class="empty-state">暂无在库问题，待审核登记也将计入此处</p>
+            <p v-else class="empty-state">{{ stationView ? '暂无已审核在库问题' : '暂无在库问题，待审核登记也将计入此处' }}</p>
           </article>
           <article class="instrument standards-instrument">
             <div class="instrument-title">
@@ -429,7 +453,7 @@
                 ><span class="standard-copy"
                   ><strong>{{ row.standard_key }}</strong
                   ><span :title="row.detail">{{ row.detail || '暂无规范描述' }}</span
-                  ><small>涉及{{ row.stations }}座站</small></span
+                  ><small v-if="!stationView">涉及{{ row.stations }}座站</small></span
                 ><b>{{ row.count }}<small>次 ›</small></b>
               </button>
             </div>
@@ -438,7 +462,7 @@
         </div>
       </section>
 
-      <section class="action-deck">
+      <section v-if="!stationView" class="action-deck">
         <article class="instrument regional-detail">
           <div class="instrument-title">
             <h2>片区采集与审核明细</h2>
@@ -477,6 +501,11 @@
       </section>
       <details class="methodology">
         <summary>统计口径与数据说明 <span>DATA DEFINITIONS</span></summary>
+        <template v-if="stationView">
+          <p>仅统计绑定站点截至今日的历史数据。按巡检日期汇总现场记录，同一自然月多次检查、多张表只计 1 站次，包括零问题巡检。</p>
+          <p>待确认指检查人尚未确认完成的问题，待审核指已确认但尚未审核的问题。两者只计入登记总数和审核进度，不提供明细。趋势、分布与流转展示已审核登记，在库问题不含已否决或销毁的问题。</p>
+        </template>
+        <template v-else>
         <p>
           登记量和趋势包括所选期间所有可见登记，不必等待审核；在库问题包括待审核及已通过但未销毁的问题，排除已否决/已销毁。
           检查表、规范、站点排行按在库问题统计，是采集线索而非审核结论或风险评级。审核进度 =
@@ -485,12 +514,13 @@
         </p>
         <p>
           巡检触达按巡检日期对站点去重，含零问题站点；底层巡检记录按站点与检查表计数。问题、亮点、巡检分别沿用原业务数据范围。
-          片区账号仅在驾驶舱可查看所属范围内的待审核问题及相关巡检触达，不改变问题列表和巡检记录的流转可见性；站点账号和亮点仍沿用原审核可见规则。不能将可见数据当成公司全量，亮点登记不等于确认亮点。
+          片区账号仅在驾驶舱可查看所属范围内的待审核问题及相关巡检触达，不改变问题列表和巡检记录的流转可见性。不能将可见数据当成公司全量，亮点登记不等于确认亮点。
           问题按登记日期筛选，展示查询时的最新状态，不是历史时点快照；待审核账龄不等同于流程超时，不作为考核结论。
         </p>
         <p>
           单次分析最多366天；可见且联网时每60秒静默刷新已应用范围，切回页面或网络恢复时补刷新。失败后退避重试，最长间隔5分钟；不是秒级推送。未提交的筛选不会自动应用，已打开的明细保留打开时快照，重新打开读取最新数据。图形装饰不代表额外业务指标。未使用证照、站点评分数据，不调用AI。
         </p>
+        </template>
       </details>
     </main>
     <dialog
@@ -504,7 +534,7 @@
         <div>
           <span class="eyebrow">关联问题 / EVIDENCE</span>
           <h3 id="operations-detail-title">{{ detailTitle }}</h3>
-          <p>{{ applied.date_from }} 至 {{ applied.date_to }} · 共{{ detail.total }}项</p>
+          <p>{{ stationView ? '历史累计至 ' + (data?.date_to || '今日') : applied.date_from + ' 至 ' + applied.date_to }} · 共{{ detail.total }}项</p>
           <p>明细按打开或翻页时读取，关闭后重新打开可获取最新数据。</p>
         </div>
         <button class="console-button" aria-label="关闭问题明细" @click="detailDialog.close()">
@@ -563,7 +593,7 @@ import RegionTable from './RegionTable.vue'
 import OperationsScopePicker from './OperationsScopePicker.vue'
 import { operationsScopeLabel } from '../../utils/operationsScope'
 import { createAdaptivePolling } from '../../utils/adaptivePolling'
-import { auditProgress, intakeMetrics, intakeSignals } from '../../utils/operationsIntake'
+import { auditProgress, intakeMetrics, intakeSignals, monthlyTrend, registrationTotal } from '../../utils/operationsIntake'
 import { setPresentationMode } from '../../utils/presentationSession'
 
 const cockpit = ref(null),
@@ -616,6 +646,7 @@ const draft = ref(defaults()),
   applied = ref(defaults()),
   data = ref(null),
   scopeOptions = ref([])
+const stationView = computed(() => data.value?.station_view ?? (localStorage.getItem('user_role') === 'station_manager'))
 const draftScope = computed({
   get: () => ({ region: draft.value.region, station_id: draft.value.station_id }),
   set: (scope) => Object.assign(draft.value, scope),
@@ -640,6 +671,7 @@ const refreshStatus = computed(() =>
 )
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(applied.value))
 const openPhases = ['待验收', '待整改', '待复核', '申诉中']
+const stationPhases = [...openPhases, '站级无法整改', '已闭环']
 const percent = (value, total) => (total ? ((value / total) * 100).toFixed(1) : '0.0')
 const phaseCount = (phase) => data.value?.phases.find((row) => row.phase === phase)?.count || 0
 const barWidth = (value, rows) =>
@@ -647,10 +679,10 @@ const barWidth = (value, rows) =>
 const formatTime = (value) => new Date(value).toLocaleString('zh-CN', { hour12: false })
 const auditPercent = computed(() => auditProgress(data.value?.summary))
 const auditLabel = computed(() =>
-  data.value?.summary.total ? auditPercent.value.toFixed(1) + '%' : '暂无登记',
+  registrationTotal(data.value?.summary) ? auditPercent.value.toFixed(1) + '%' : '暂无登记',
 )
 const metrics = computed(() => intakeMetrics(data.value))
-const signals = computed(() => intakeSignals(data.value))
+const signals = computed(() => intakeSignals(stationView.value && data.value ? { ...data.value, trend: trend.value } : data.value))
 const trendChart = ref(null)
 const chartSize = ref({ width: 420, height: 190, unit: 1 })
 let chartObserver
@@ -674,6 +706,7 @@ const plot = computed(() => ({
 }))
 const trend = computed(() => {
   if (!data.value?.trend?.length) return []
+  if (stationView.value) return monthlyTrend(data.value.trend, data.value.date_to)
   const byDay = new Map(data.value.trend.map((row) => [row.day, row]))
   const rows = [],
     day = new Date(applied.value.date_from + 'T12:00:00'),
@@ -722,7 +755,7 @@ async function load({ background = false } = {}) {
     error.value = ''
     detailDialog.value?.close()
   }
-  const filters = { ...(background ? applied.value : draft.value) }
+  const filters = stationView.value ? {} : { ...(background ? applied.value : draft.value) }
   try {
     const response = await axios.get('/api/operations/overview', {
       params: filters,
@@ -731,7 +764,8 @@ async function load({ background = false } = {}) {
     })
     if (controller.signal.aborted) return
     data.value = response.data
-    applied.value = filters
+    applied.value = response.data.station_view ? {} : filters
+    if (response.data.station_view) draft.value = {}
     scopeOptions.value = response.data.scope_options || []
     refreshError.value = ''
     error.value = ''
@@ -841,6 +875,29 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.station-bar { color: #accddc; font-size: calc(12 * var(--c-unit)); }
+.station-bar strong { color: #effcff; font-size: calc(16 * var(--c-unit)); }
+.station-tag, .visit-calendar span {
+  color: #86ebdc;
+  background: #0d383f;
+  border: 1px solid #236167;
+  border-radius: 5px;
+  padding: 5px 9px;
+}
+.visit-calendar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font: calc(12 * var(--c-unit)) Consolas, monospace;
+  overflow: auto;
+  max-height: calc(115 * var(--c-unit));
+  margin-block: 10px;
+}
+.station-view .scope-line { flex-wrap: wrap; gap: 6px; }
+.station-view .flow-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.station-view .flow-controls button { padding-inline: 14px; }
+.station-view .flow-controls .signal-track { display: block; margin: 4px 0; }
+.station-view .flow-controls button:hover { border-color: #68dcd7; }
 .capture-modes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2119,6 +2176,16 @@ button:hover:not(:disabled) {
 }
 /* Scale both typography and instruments, not empty grid tracks, on large displays. */
 @media (min-width: 1500px) and (min-height: 900px) {
+  .station-view.screen-mode .cockpit-main { grid-template-rows: auto auto 1fr auto; }
+  .station-view.screen-mode .core-hero { flex: 1; }
+  .station-view.screen-mode .orbital-gauge { width: min(64%, calc(264 * var(--c-unit))); }
+  .station-view.screen-mode .flow-controls { gap: calc(14 * var(--c-unit)); }
+  .station-view.screen-mode .flow-controls button { padding: calc(24 * var(--c-unit)); }
+  .station-view.screen-mode .flow-controls span { font-size: calc(14 * var(--c-unit)); }
+  .station-view.screen-mode .flow-controls strong { font-size: calc(32 * var(--c-unit)); }
+  .station-view.screen-mode .capture-breakdown { flex: 1; grid-template-columns: 30% 1fr; }
+  .station-view.screen-mode .capture-modes { grid-template-columns: 1fr; }
+  .station-view.screen-mode .visit-calendar { font-size: calc(14 * var(--c-unit)); }
   .operations-cockpit.screen-mode {
     --c-unit: clamp(1px, min(0.05208333vw, 0.09259259dvh), 2px);
     display: flex;

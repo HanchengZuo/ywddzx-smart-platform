@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from flask import jsonify, request
 from area_roles import AREA_ROLES, is_area_specialist
+from inspection_record_grouping import monthly_record_cte
 
 
 PERMISSIONS = {
@@ -39,8 +40,27 @@ def selected_station(source):
     return identifier
 
 
+def station_window(user, source):
+    if user.get('role') != 'station_manager':
+        return source
+    if not user.get('station_id'):
+        raise ValueError('当前账号未绑定站点，请联系管理员。')
+    # Neither the query string nor broader list permissions can change this binding.
+    return {**source, 'station_id': user['station_id'], 'region': '',
+            'date_from': None, 'date_to': datetime.now(ZoneInfo('Asia/Shanghai')).date()}
+
+
+def append_window(user, source, where, params):
+    if user.get('role') == 'station_manager':
+        where.extend(['i.station_id=%s', 'i.created_at < %s::date'])
+        params.extend([user['station_id'], source['date_to'] + timedelta(days=1)])
+    else:
+        start, end = parse_period(source)
+        where.extend(['i.created_at >= %s::date', 'i.created_at < %s::date'])
+        params.extend([start, end + timedelta(days=1)])
+
+
 def issue_cte(core, cur, user, source):
-    start, end = parse_period(source)
     station = selected_station(source)
     if is_area_specialist(user.get('role')):
         where, params = core.build_issue_list_visibility_scope(cur, user, include_pending_area=True, include_all_area_tables=True)
@@ -48,8 +68,9 @@ def issue_cte(core, cur, user, source):
         where, params = core.build_issue_list_visibility_scope(cur, user, include_pending_area=True)
     else:
         where, params = core.build_issue_list_visibility_scope(cur, user)
-    where += ['i.created_at >= %s::date', 'i.created_at < %s::date']
-    params += [start, end + timedelta(days=1)]
+    append_window(user, source, where, params)
+    if user.get('role') == 'station_manager':
+        where.append('ins.station_id=i.station_id')
     # Keep business scope intact; area accounts may see pending observations only here.
     return '''WITH scoped AS MATERIALIZED (
       SELECT i.id, i.station_id, s.station_name, COALESCE(NULLIF(s.region,''),'未分配片区') AS region,
@@ -78,6 +99,23 @@ def issue_cte(core, cur, user, source):
       WHERE ''' + ' AND '.join(where or ['TRUE']) + '''
     ), selected AS MATERIALIZED (SELECT * FROM scoped WHERE (%s='' OR region=%s)
         AND (%s=0 OR station_id=%s)) ''' , params + [source.get('region',''), source.get('region',''), station, station]
+
+
+def station_intake(core, cur, user, end):
+    # Count preliminary issues without disclosing their contents in drilldowns or rankings.
+    grouped = monthly_record_cte("WHERE ins.station_id=%s AND t.checklist_mode='offline' AND ins.inspection_date<=%s")
+    cur.execute('WITH ' + grouped + """
+        SELECT (SELECT COUNT(*) FROM monthly_groups) AS onsite_visits,
+               (SELECT COALESCE(json_agg(to_char(record_month,'YYYY-MM') ORDER BY record_month DESC),'[]')
+                FROM monthly_groups) AS onsite_months,
+               COUNT(*) FILTER (WHERE ins.inspector_completion_status IS DISTINCT FROM %s) AS pending_confirmation,
+               COUNT(*) FILTER (WHERE ins.inspector_completion_status = %s) AS pending_audit
+        FROM issues i JOIN inspections ins ON ins.id=i.inspection_id AND ins.station_id=i.station_id
+        WHERE i.station_id=%s AND i.created_at < %s::date
+          AND COALESCE(i.audit_status,'pending')='pending' AND i.status IS DISTINCT FROM '已销毁'""",
+        (user['station_id'], end, core.INSPECTION_COMPLETION_DONE, core.INSPECTION_COMPLETION_DONE,
+         user['station_id'], end + timedelta(days=1)))
+    return dict(cur.fetchone())
 
 
 def record_summary(core, cur, user, source):
@@ -117,6 +155,8 @@ def record_summary(core, cur, user, source):
 
 
 def dashboard(core, cur, user, mode, source):
+    source = station_window(user, source)
+    station_view = user.get('role') == 'station_manager'
     cte, params = issue_cte(core, cur, user, source)
     cur.execute(cte + '''
       SELECT json_build_object(
@@ -178,9 +218,15 @@ def dashboard(core, cur, user, mode, source):
     result = cur.fetchone()['payload']
     choices = result.pop('scope_stations', [])
     if mode == 'overview':
-        result['records'] = record_summary(core, cur, user, source)
+        if station_view:
+            intake = station_intake(core, cur, user, source['date_to'])
+            result['records'] = {key: intake.pop(key) for key in ('onsite_visits', 'onsite_months')}
+            result['summary'].update(intake)
+            result['station_name'] = user.get('station_name') or '本站'
+        else:
+            result['records'] = record_summary(core, cur, user, source)
         # Keep the visible choice catalog intact, including zero-problem inspections.
-        if result['records']:
+        if result['records'] and not station_view:
             result['regions'] = sorted(set(result['regions']) | set(result['records']['regions']))
             choices += result['records'].pop('scope_stations', [])
         # Highlights reuse the identical issue visibility aliases without joining inspections.
@@ -188,9 +234,7 @@ def dashboard(core, cur, user, mode, source):
             where, hp = core.build_issue_list_visibility_scope(cur, user, include_all_area_tables=True)
         else:
             where, hp = core.build_issue_list_visibility_scope(cur, user)
-        start, end = parse_period(source)
-        where += ['i.created_at >= %s::date', 'i.created_at < %s::date']
-        hp += [start, end + timedelta(days=1)]
+        append_window(user, source, where, hp)
         # Choice metadata uses the unfiltered visible window, not just the selected station.
         cur.execute('''WITH scoped AS MATERIALIZED (
           SELECT i.station_id,i.audit_status,s.station_name,COALESCE(NULLIF(s.region,''),'未分配片区') AS region
@@ -207,6 +251,11 @@ def dashboard(core, cur, user, mode, source):
         result['highlight_summary'] = dict(cur.fetchone())
         choices += result['highlight_summary'].pop('scope_stations', [])
         result['highlights'] = result['highlight_summary']['approved']
+    if station_view:
+        result.update(station_view=True, date_from=None, date_to=source['date_to'].isoformat(),
+                      generated_at=datetime.now(ZoneInfo('Asia/Shanghai')).isoformat(),
+                      regions=[], scope_options=[], units=[], stations=[])
+        return result
     # Only expose stations supported by visible issues, records or highlights in this date window.
     station_map = {row['station_id']: row for row in choices}
     groups = {region: [] for region in result['regions']}
@@ -220,6 +269,7 @@ def dashboard(core, cur, user, mode, source):
 
 
 def details(core, cur, user, source):
+    source = station_window(user, source)
     cte, params = issue_cte(core, cur, user, source)
     where = ['TRUE']
     if source.get('phase'):

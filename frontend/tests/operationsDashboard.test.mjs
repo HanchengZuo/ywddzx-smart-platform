@@ -4,8 +4,35 @@ import { readFileSync } from 'node:fs'
 import { parse, compileTemplate, compileScript } from '@vue/compiler-sfc'
 import { operationsPages, operationsMenuPages, getVisibleOperationsPages } from '../src/config/operationsCatalog.js'
 import { PAGE_VISIBILITY_GROUPS } from '../src/config/pageVisibilityCatalog.js'
-import { auditProgress, intakeMetrics, intakeSignals } from '../src/utils/operationsIntake.js'
-import { operationsScopeLabel } from '../src/utils/operationsScope.js'
+import { auditProgress, intakeMetrics, intakeSignals, monthlyTrend } from '../src/utils/operationsIntake.js'
+import { cockpitScopeRows, operationsScopeLabel } from '../src/utils/operationsScope.js'
+
+test('station history distinguishes pending stages and fills empty months', () => {
+  const summary = { total: 6, reviewed: 6, pending_confirmation: 1, pending_audit: 3, active_days: 2 }
+  const metrics = intakeMetrics({ station_view: true, summary, records: { onsite_visits: 2 },
+    highlight_summary: { count: 0, approved: 0, rejected: 0 } })
+  assert.deepEqual(metrics.map(m => m.label), ['现场巡检触达站次','已登记问题','待确认','待审核登记','活跃登记日','亮点登记'])
+  assert.deepEqual(metrics.map(m => m.value), [2, 10, 1, 3, 2, 0])
+  assert.equal(auditProgress(summary), 60)
+  assert.deepEqual(monthlyTrend([{ day: '2025-12-01', registered: 2 }, { day: '2025-12-31', registered: 4 }], '2026-02-01'),
+    [{ day: '2025-12', registered: 6 }, { day: '2026-01', registered: 0 }, { day: '2026-02', registered: 0 }])
+})
+
+test('cockpit scope preview respects the hard station boundary and separates issue and record scopes', () => {
+  const account = { role: 'station_manager', station_name: '甲站',
+    permissions: { view_all_inspection_issues: true, limit_record_station_region_scope: true,
+      limit_issue_inspection_table_scope: true },
+    inspection_table_scope_ids: { limit_issue_inspection_table_scope: [3] },
+    station_region_scope_values: { limit_record_station_region_scope: ['松金'] } }
+  assert.equal(cockpitScopeRows(account, [])[0].value, '甲站')
+  assert.match(cockpitScopeRows(account, [], true)[0].value, /本站/)
+  const rows = cockpitScopeRows({ ...account, role: 'finance' }, [{ id: 3, table_name: '财务表' }])
+  assert.equal(rows[0].scope, '财务表')
+  assert.equal(rows[1].value, '松金')
+  assert.equal(rows[1].scope, '全部检查表')
+  assert.equal(cockpitScopeRows({ role: 'area_safety', permissions: {
+    limit_issue_station_region_scope: true, limit_issue_inspection_table_scope: true } }, [], true)[0].scope, '全部检查表')
+})
 
 test('one scope label distinguishes all regions, entire region and individual station', () => {
   const options = [{ region: '浦东', stations: [{ id: 12, name: '甲站' }] }]
@@ -140,7 +167,7 @@ test('primary panels drill down into pending-inclusive data, workflow remains se
   )
   assert.match(source, /trendY\(point.registered\)/)
   assert.match(source, /live: '1'/)
-  assert.match(source, /<details class="downstream">/)
+  assert.match(source, /<details class="downstream" :open="stationView">/)
   assert.match(source, /当前在库问题/)
   assert.ok(!source.includes("showDetails(region + ' · 有效问题'"))
   assert.ok(!source.includes('closurePercent'))
