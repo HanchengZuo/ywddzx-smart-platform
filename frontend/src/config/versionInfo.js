@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.1', date: '2026-12-23', title: '系统反馈布局与消息提醒',
+    summary: '反馈列表与其他菜单使用统一的内容区宽度。反馈被采纳或有他人参与讨论时，提交人会收到站内通知，已订阅的设备同步接收推送。点击“查看反馈”可直接打开原帖。' },
   { version: 'v16.0', date: '2026-12-22', title: '系统反馈广场与分页浏览',
     summary: '反馈按页加载，支持直接选页、跳转和记住每页条数。可按关键词、类型、模块及采纳状态查找反馈，单独查看自己提交的内容。打开详情后再加载截图和讨论。' },
   { version: 'v15.9', date: '2026-12-21', title: '移动巡检与待复核按定位选站',

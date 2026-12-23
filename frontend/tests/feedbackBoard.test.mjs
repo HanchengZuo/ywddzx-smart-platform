@@ -9,12 +9,30 @@ function setup(file, props = {}, overrides = {}, emit = () => {}) {
   const source = readFileSync(new URL(`../src/views/${file}.vue`, import.meta.url), 'utf8')
   const { descriptor } = parse(source)
   const script = compileScript(descriptor, { id: 'feedback', genDefaultAs: 'component' })
-  const env = { ...vue, onMounted() {}, onBeforeUnmount() {}, createLatestRequest, ...overrides }
+  const env = { ...vue, onMounted() {}, onBeforeUnmount() {}, createLatestRequest,
+    useRoute: () => ({ query: {} }), useRouter: () => ({}), ...overrides }
   const names = [...new Set([...Object.keys(script.imports), 'localStorage'])]
   const js = script.content.replace(/^import .*$/gm, '')
   const component = new Function(...names, js + '\nreturn component')(...names.map(k => env[k]))
   return component.setup(props, { expose() {}, emit })
 }
+
+test('feedback notification opens the targeted thread on the current board and clears the link on close', async () => {
+  const route = vue.reactive({ query: { other: 'keep' } })
+  const board = setup('Feedback', {}, {
+    localStorage: { getItem: () => null },
+    useRoute: () => route, useRouter: () => ({ replace: ({ query }) => { route.query = query } }),
+  })
+  board.panel.value = { showModal() { this.open = true }, close() { this.open = false } }
+  route.query.feedback_id = '42'
+  await vue.nextTick()
+  await vue.nextTick()
+  assert.equal(board.panelId.value, 42)
+  assert.equal(board.panel.value.open, true)
+  await board.closePanel()
+  assert.equal(route.query.feedback_id, undefined)
+  assert.equal(route.query.other, 'keep')
+})
 
 test('feedback pages keep the current page, both ends and a bounded set of neighbours', () => {
   const props = vue.reactive({ pages: 1, page: 1, size: 5 })

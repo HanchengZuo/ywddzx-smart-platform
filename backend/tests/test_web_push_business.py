@@ -53,6 +53,50 @@ class BusinessPushTests(unittest.TestCase):
 
     def scan(self):return process_signature_changes(self.connect,self.resolve)
 
+    def test_feedback_notifies_owner_once_per_acceptance_and_other_users_comment(self):
+        import app as api
+        from flask import g
+        self.enterContext(patch.object(api, 'FEEDBACK_SCHEMA_READY', False))
+        self.enterContext(patch.object(api, 'get_db_connection', side_effect=self.connect))
+        with self.connect() as conn, conn.cursor() as cur:
+            api.ensure_feedback_schema(cur)
+            cur.execute("""INSERT INTO system_feedbacks(id,created_by,feedback_type,module,title,description)
+                           VALUES (100,2,'功能建议','巡检系统','测试主题','描述')""")
+
+        def submit(user, **data):
+            accepting = 'accepted' in data
+            handler = api.update_system_feedback_acceptance if accepting else api.create_system_feedback_comment
+            with api.app.test_request_context('/api/feedbacks/100', method='PATCH' if accepting else 'POST', json=data):
+                g.current_user = {'id': user, 'role': 'root' if user == 1 else 'station_manager', 'real_name': '评论人'}
+                response = handler(100)
+                self.assertNotIsInstance(response, tuple, response[0].json if isinstance(response, tuple) else None)
+                self.assertTrue(response.json['success'])
+
+        submit(1, accepted=True)
+        submit(1, accepted=True)
+        submit(2, comment_text='本人补充')
+        self.register()
+        self.register(key=fixtures.b64(bytes(range(1,33))), suffix='second')
+        submit(3, comment_text='其他人的讨论')
+        messages = self.rows('SELECT m.*,r.user_id FROM web_push_messages m JOIN web_push_recipients r ON r.message_id=m.id')
+        self.assertCountEqual([(m['source'], m['user_id'], m['entity_id']) for m in messages],
+                              [('feedback_accepted', 2, 100), ('feedback_comment', 2, 100)])
+        self.assertEqual(len(self.rows('SELECT * FROM web_push_deliveries')), 2)
+        records = self.call('/api/management/notifications?log_source=feedback_comment').json['records']
+        self.assertEqual([r['source'] for r in records], ['feedback_comment'])
+        with self.connect() as conn, conn.cursor() as cur:
+            for message in messages:
+                self.assertNotIn('测试主题', message['push_hint'])
+                self.assertTrue(delivery_allowed(cur, message, 2, self.resolve))
+                self.assertFalse(delivery_allowed(cur, message, 3, self.resolve))
+        submit(1, accepted=False)
+        submit(1, accepted=True)
+        self.execute('DELETE FROM system_feedback_comments WHERE feedback_id=100')
+        self.assertEqual(len(self.rows('SELECT * FROM web_push_messages')), 3)
+        with self.connect() as conn, conn.cursor() as cur:
+            for message in messages:
+                self.assertFalse(delivery_allowed(cur, message, 2, self.resolve))
+
     def test_all_issues_and_completion_required_same_station_only_and_dedup(self):
         self.execute("UPDATE issues SET audit_status='approved' WHERE id=1")
         self.scan();self.assertEqual(self.rows('SELECT * FROM web_push_messages'),[])
@@ -66,7 +110,8 @@ class BusinessPushTests(unittest.TestCase):
         self.scan();self.assertEqual(len(self.rows('SELECT * FROM web_push_messages')),1)
         detail=self.call('/api/management/notifications').json
         self.assertEqual({entry['key'] for entry in detail['sources']},
-                         {'daily_schedule','appeal_area','appeal_quality','inspection_signature','quality_review_handoff','non_oil_review'})
+                         {'daily_schedule','appeal_area','appeal_quality','inspection_signature','quality_review_handoff',
+                          'non_oil_review','feedback_comment','feedback_accepted'})
         self.assertEqual(detail['records'][0]['inbox_only'],1)
         message=detail['records'][0]['id']
         self.assertEqual(self.call(f'/api/management/notifications/{message}/deliveries').json['items'][0]['status'],'inbox_only')

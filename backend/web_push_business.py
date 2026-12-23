@@ -5,6 +5,10 @@ from psycopg2.extras import RealDictCursor
 from web_push_outbox import enqueue_business
 
 SOURCES = (
+    dict(key='feedback_accepted', menu='系统反馈', name='反馈已采纳', recipient='反馈提交人',
+         trigger='管理员将反馈从未采纳改为已采纳', rule='每次采纳提醒一次；取消采纳或反馈被删除后，跳过尚未投递的推送。'),
+    dict(key='feedback_comment', menu='系统反馈', name='反馈有新讨论', recipient='反馈提交人',
+         trigger='其他用户在反馈下发布讨论', rule='每条新讨论提醒一次；本人回复不提醒，讨论删除后跳过尚未投递的推送。'),
     dict(key='non_oil_review',menu='我的待复核问题 / 我的待整改问题',name='非油问题复核流转',
          recipient='当前环节有办理权限的所属片区、非油事业部、盛大或本站账号',
          trigger='站点提交整改、片区复核、终审转交/驳回、现场复核及片区退站',
@@ -21,6 +25,27 @@ SOURCES = (
     dict(key='inspection_signature',menu='巡检记录',name='待站经理签名验收',recipient='对应站点的有效站点角色账号',
          trigger='检查人确认完成且所有问题审核结束，记录尚未签名',rule='与菜单红点一致；适用时附上质安验收截止时间。'),
 )
+
+
+def notify_feedback(cur, feedback, comment=None):
+    uid = feedback['created_by']
+    if not uid or (comment and comment['created_by'] == uid):
+        return
+    subject = f"反馈 #{feedback['id']}「{feedback['title']}」"
+    if comment:
+        source = 'feedback_comment'
+        key = f"feedback_comment:{comment['id']}"
+        title = '你的反馈有新讨论'
+        body = f"{comment['author_name']} 在你的{subject}下发表了讨论。"
+        hint = '你的系统反馈有新讨论，请登录查看。'
+    else:
+        source = 'feedback_accepted'
+        key = f"feedback_accepted:{feedback['id']}:{feedback['accepted_token']}"
+        title = '你的反馈已被采纳'
+        body = f"你提交的{subject}已被采纳，感谢你的反馈。"
+        hint = '你的系统反馈已被采纳，请登录查看。'
+    enqueue_business(cur, event_key=key, source=source, entity_id=feedback['id'],
+                     title=title, body=body, recipients=[uid], action_path='/feedback', push_hint=hint)
 
 
 def quality_review_recipients(cur, has_permission):
@@ -129,6 +154,17 @@ def process_signature_changes(connect, recipients, limit=50):
 
 
 def delivery_allowed(cur, message, user_id, recipients):
+    if message['source'] == 'feedback_accepted':
+        # Match this particular acceptance, not a later re-acceptance of the same thread.
+        cur.execute("""SELECT 1 FROM system_feedbacks WHERE id=%s AND created_by=%s
+                       AND 'feedback_accepted:' || id::text || ':' || to_char(accepted_at,'YYYYMMDDHH24MISSUS') = %s""",
+                    (message['entity_id'], user_id, message['event_key']))
+        return bool(cur.fetchone())
+    if message['source'] == 'feedback_comment':
+        cur.execute("""SELECT 1 FROM system_feedbacks f JOIN system_feedback_comments c ON c.feedback_id=f.id
+                       WHERE f.id=%s AND f.created_by=%s AND 'feedback_comment:' || c.id::text = %s""",
+                    (message['entity_id'], user_id, message['event_key']))
+        return bool(cur.fetchone())
     if message['source']=='non_oil_review':
         import app
         from non_oil_notifications import delivery_allowed as non_oil_allowed

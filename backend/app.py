@@ -22435,8 +22435,9 @@ def create_system_feedback_comment(feedback_id):
         cur = conn.cursor()
         ensure_feedback_schema(cur)
 
-        cur.execute("SELECT id FROM system_feedbacks WHERE id = %s LIMIT 1;", (feedback_id,))
-        if not cur.fetchone():
+        cur.execute("SELECT id, title, created_by FROM system_feedbacks WHERE id = %s;", (feedback_id,))
+        feedback = cur.fetchone()
+        if not feedback:
             return jsonify({"success": False, "error": "反馈不存在。"}), 404
 
         author = build_feedback_author_snapshot(current_user)
@@ -22471,6 +22472,7 @@ def create_system_feedback_comment(feedback_id):
             ),
         )
         comment = cur.fetchone()
+        notify_feedback(cur, feedback, comment)
         conn.commit()
         return jsonify(
             {
@@ -22508,15 +22510,23 @@ def update_system_feedback_acceptance(feedback_id):
             UPDATE system_feedbacks
             SET accepted_at = CASE WHEN %s THEN CURRENT_TIMESTAMP ELSE NULL END,
                 accepted_by = CASE WHEN %s THEN %s ELSE NULL END
-            WHERE id = %s
+            WHERE id = %s AND (accepted_at IS NOT NULL) <> %s
             RETURNING
-                id,
+                id, title, created_by,
+                TO_CHAR(accepted_at, 'YYYYMMDDHH24MISSUS') AS accepted_token,
                 accepted_by,
                 TO_CHAR(accepted_at, 'YYYY-MM-DD HH24:MI') AS accepted_at;
             """,
-            (accepted, accepted, current_user["id"], feedback_id),
+            (accepted, accepted, current_user["id"], feedback_id, accepted),
         )
         feedback = cur.fetchone()
+        if feedback and accepted:
+            notify_feedback(cur, feedback)
+        if not feedback:
+            # A repeated PATCH must not change the acceptance time or enqueue a second message.
+            cur.execute("""SELECT id, accepted_by, TO_CHAR(accepted_at, 'YYYY-MM-DD HH24:MI') AS accepted_at
+                           FROM system_feedbacks WHERE id = %s""", (feedback_id,))
+            feedback = cur.fetchone()
         if not feedback:
             conn.rollback()
             return jsonify({"success": False, "error": "反馈不存在。"}), 404
@@ -34693,7 +34703,7 @@ register_checklist_versions(app, db=get_db_connection, current_user=get_current_
     upsert_fields=upsert_checklist_fields, save_pdf=save_inspection_original_pdf,
     storage_path=resolve_storage_abs_path,
     file_user=lambda: verify_file_access_token(request.cookies.get(FILE_ACCESS_COOKIE_NAME) or ''))
-from web_push_business import recipient_resolver
+from web_push_business import notify_feedback, recipient_resolver
 push_recipients = recipient_resolver(can_sign=can_sign_inspection_records,has_permission=has_permission,
     normalize_region=normalize_station_region_value,region_scope=get_effective_station_region_scope_values,
     quality_table_ids=lambda cur: get_role_default_inspection_table_ids(cur, "quality_safety", include_inactive=True))

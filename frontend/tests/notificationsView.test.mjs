@@ -5,6 +5,15 @@ import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import * as vue from 'vue'
 import { businessNotificationPath, notificationMessageId } from '../src/utils/notificationTarget.js'
 
+test('feedback actions only link to a valid thread for feedback events', () => {
+  for (const source of ['feedback_accepted', 'feedback_comment']) {
+    const item = { source, kind: 'business', action_path: '/feedback', entity_id: 42 }
+    assert.deepEqual(businessNotificationPath(item), { path: '/feedback', query: { feedback_id: '42' } })
+    assert.equal(businessNotificationPath({ ...item, entity_id: '42&more' }), '')
+    assert.equal(businessNotificationPath({ ...item, action_path: 'https://example.test/' }), '')
+  }
+})
+
 test('quality handoff links target a single issue on the authorized review page', () => {
   const item = { kind: 'business', source: 'quality_review_handoff', action_path: '/inspection/my-reviews', entity_id: 44 }
   assert.deepEqual(businessNotificationPath(item), { path: '/inspection/my-reviews', query: { issue_id: '44' } })

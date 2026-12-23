@@ -183,7 +183,7 @@
               v-if="businessNotificationPath(item)"
               :to="businessNotificationPath(item)"
               class="notification-action-link"
-              >前往办理</RouterLink
+              >{{ item.action_path === '/feedback' ? '查看反馈' : '前往办理' }}</RouterLink
             >
             <button
               v-if="item.kind === 'test' && !item.confirmed_at"

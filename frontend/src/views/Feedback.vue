@@ -135,7 +135,7 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
           </button>
         </header>
-        <FeedbackThread v-if="panelId" ref="panelBody" :id="panelId" v-model:draft="replies[panelId]"
+        <FeedbackThread v-if="panelId" :key="panelId" ref="panelBody" :id="panelId" v-model:draft="replies[panelId]"
           @changed="load(page)" @deleted="deleted" />
         <FeedbackComposer v-else-if="panelId === 0" ref="panelBody" :feedback-types="feedbackTypes"
           :module-options="modules" @published="published" />
@@ -146,6 +146,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import { createLatestRequest } from '@/utils/latestRequest'
 import { loadLocalDraft } from '@/utils/localDraft'
@@ -256,16 +257,26 @@ function checkDraft() {
   try { hasDraft.value = Boolean(loadLocalDraft('system-feedback')) } catch { hasDraft.value = false }
 }
 
+const route = useRoute()
+const router = useRouter()
+
+function openNotifiedThread(value) {
+  if (typeof value === 'string' && /^[1-9][0-9]{0,9}$/.test(value)) openPanel(Number(value))
+}
+
+watch(() => route.query.feedback_id, openNotifiedThread)
+
 async function openPanel(id) {
   panelId.value = id
   await nextTick()
-  panel.value?.showModal()
+  if (!panel.value?.open) panel.value?.showModal()
 }
 
 async function closePanel() {
   if (panelBody.value?.busy) return
   panel.value.close()
   panelId.value = null
+  if (route.query.feedback_id) router.replace({ query: { ...route.query, feedback_id: undefined } })
   await nextTick()
   checkDraft()
 }
@@ -288,6 +299,7 @@ function deleted() {
 onMounted(() => {
   checkDraft()
   load(1)
+  openNotifiedThread(route.query.feedback_id)
 })
 onBeforeUnmount(() => {
   clearTimeout(searchTimer)
@@ -307,8 +319,8 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  max-width: 1540px;
-  margin: 0 auto;
+  width: 100%;
+  min-width: 0;
   font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   font-size: 14px;
   color: var(--ink);

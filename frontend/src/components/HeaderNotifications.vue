@@ -21,7 +21,7 @@
               <p>{{ item.body }}</p>
               <button v-if="item.source === 'daily_schedule'" type="button" class="inbox-action" @click="openAgenda">查看今日安排</button>
               <RouterLink v-else-if="businessNotificationPath(item)" :to="businessNotificationPath(item)"
-                class="inbox-action" @click="close">前往办理</RouterLink>
+                class="inbox-action" @click="close">{{ item.action_path === '/feedback' ? '查看反馈' : '前往办理' }}</RouterLink>
             </article>
           </li>
         </ul>
