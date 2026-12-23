@@ -9,7 +9,7 @@ const menu = PAGE_VISIBILITY_GROUPS.flatMap(section => {
 })
 
 const categoryAliases = {
-  '报告生成': 'AI报告生成', '亮点列表': '巡检问题列表',
+  '亮点列表': '巡检问题列表',
   '证照登记': '证照管理', '证照台账': '证照管理', '证照提醒': '证照管理',
 }
 const rootOnly = ['用户数据管理', '巡检封存管理', '质安流程时限管理', '数据备份管理']

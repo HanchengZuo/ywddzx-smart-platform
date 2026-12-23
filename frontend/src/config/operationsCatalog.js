@@ -1,3 +1,5 @@
+import { reportPerspective } from '../utils/reportAccess.js'
+
 export const operationsPages = [
   {
     key: 'overview',
@@ -28,4 +30,19 @@ export const operationsMenuPages = [
     description: '查看站点分布、站点状态和地图事件流。',
   },
   ...operationsPages.slice(1),
+  {
+    key: 'reports',
+    path: '/inspection/reports',
+    title: 'AI报告生成',
+    icon: '报',
+    description: '督导中心按权限配置和生成巡检报告，处室可查看、导出本部门成稿。',
+  },
 ]
+
+export function getVisibleOperationsPages(role, permissions, isPageVisible) {
+  return operationsMenuPages.filter(page => {
+    if (!isPageVisible(page.path)) return false
+    if (page.key === 'reports') return Boolean(reportPerspective(role, permissions))
+    return role === 'root' || Boolean(permissions[page.permission])
+  })
+}

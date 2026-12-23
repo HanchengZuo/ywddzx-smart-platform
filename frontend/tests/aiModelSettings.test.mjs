@@ -2,7 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
-import { routingKey, groupAiScenes, aiModelDisplayName } from '../src/utils/aiModelSettings.js'
+import { routingKey, groupAiScenes, aiModelDisplayName, aiModuleDisplayName } from '../src/utils/aiModelSettings.js'
+
+test('smart operations labels preserve the underlying usage module', () => {
+  const scene = { group: '运营系统', name: '专家问答', description: '' }
+  assert.equal(groupAiScenes([scene], '智能运营')[0].name, '智能运营系统')
+  assert.equal(scene.group, '运营系统')
+  assert.equal(aiModuleDisplayName('运营系统 · 专家问答'), '智能运营系统 · 专家问答')
+  assert.equal(aiModuleDisplayName('AI报告生成'), 'AI报告生成')
+})
 
 test('Flash current IDs and saved historical aliases use one version-independent display name', () => {
   for (const model of ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'DeepSeek-V4-Flash']) {

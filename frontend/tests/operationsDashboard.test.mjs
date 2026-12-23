@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse, compileTemplate, compileScript } from '@vue/compiler-sfc'
-import { operationsPages, operationsMenuPages } from '../src/config/operationsCatalog.js'
+import { operationsPages, operationsMenuPages, getVisibleOperationsPages } from '../src/config/operationsCatalog.js'
 import { PAGE_VISIBILITY_GROUPS } from '../src/config/pageVisibilityCatalog.js'
 import { auditProgress, intakeMetrics, intakeSignals } from '../src/utils/operationsIntake.js'
 import { operationsScopeLabel } from '../src/utils/operationsScope.js'
@@ -176,7 +176,7 @@ for (const component of ['OperationsDashboardView', 'RegionTable', 'OperationsSc
     assert.doesNotThrow(() => compileScript(descriptor, { id: component }))
   })
 }
-test('cockpit and expert share one permission with guarded redirects from retired menus', () => {
+test('cockpit and expert keep separate permissions with guarded redirects from retired menus', () => {
   assert.equal(operationsPages.length, 2)
   assert.notEqual(operationsPages[1].permission, operationsPages[0].permission)
   assert.equal(operationsPages[1].path, '/operations/expert')
@@ -200,10 +200,12 @@ test('cockpit and expert share one permission with guarded redirects from retire
   assert.ok(catalog.includes('operationsMenuPages.map'))
 })
 
-test('expert menu follows station map with unchanged independent access checks', () => {
+test('smart operations includes reports after expert without a separate AI group', () => {
+  assert.equal(PAGE_VISIBILITY_GROUPS[0].title, '智能运营系统')
+  assert.ok(!PAGE_VISIBILITY_GROUPS.some(group => group.key === 'ai'))
   assert.deepEqual(
     operationsMenuPages.map((page) => page.title),
-    ['运营驾驶舱', '站点地图', '专家问答'],
+    ['运营驾驶舱', '站点地图', '专家问答', 'AI报告生成'],
   )
   assert.equal(operationsMenuPages[1].permission, 'view_station_map')
   assert.equal(operationsMenuPages[2].permission, 'view_expert_qa')
@@ -212,9 +214,18 @@ test('expert menu follows station map with unchanged independent access checks',
     operationsMenuPages.map((page) => page.path),
   )
   const source = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
-  assert.match(
-    source,
-    /operationsMenuPages.filter\(page => hasPermissionKey\(page.permission\) && isPageVisible\(page.path\)\)/,
-  )
   assert.match(source, /v-for="page in visibleOperationsPages"/)
+})
+
+test('report-only users retain their independent access and global visibility applies even to root', () => {
+  const paths = (role, permissions, hidden = []) =>
+    getVisibleOperationsPages(role, permissions, path => !hidden.includes(path)).map(page => page.path)
+  const reports = ['/inspection/reports']
+  const department = { view_department_inspection_reports: true }
+  assert.deepEqual(paths('supervisor', { view_inspection_reports: true }), reports)
+  assert.deepEqual(paths('finance', department), reports)
+  assert.deepEqual(paths('station_manager', department), [])
+  assert.deepEqual(paths('finance', department, reports), [])
+  assert.deepEqual(paths('supervisor', { view_expert_qa: true }), ['/operations/expert'])
+  assert.deepEqual(paths('root', {}, reports), ['/operations/overview', '/inspection/station-map', '/operations/expert'])
 })

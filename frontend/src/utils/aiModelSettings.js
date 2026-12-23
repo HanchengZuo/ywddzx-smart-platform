@@ -1,3 +1,7 @@
+// Keep the stored module and filter value stable across the menu rename.
+export const aiModuleDisplayName = (label) =>
+  (label || '').replace(/^运营系统(?=$| · )/, '智能运营系统')
+
 export const aiModelDisplayName = (model) =>
   ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'DeepSeek-V4-Flash'].includes(model)
     ? 'DeepSeek-Flash'
@@ -12,9 +16,10 @@ export const routingKey = (config) => JSON.stringify([
 export const groupAiScenes = (scenarios, keyword = '') => {
   const groups = new Map()
   for (const scene of scenarios) {
-    if (keyword && !`${scene.group}${scene.name}${scene.description}`.includes(keyword)) continue
-    if (!groups.has(scene.group)) groups.set(scene.group, [])
-    groups.get(scene.group).push(scene)
+    const group = aiModuleDisplayName(scene.group)
+    if (keyword && !`${group}${scene.name}${scene.description}`.includes(keyword)) continue
+    if (!groups.has(group)) groups.set(group, [])
+    groups.get(group).push(scene)
   }
   return [...groups].map(([name, items]) => ({ name, items }))
 }

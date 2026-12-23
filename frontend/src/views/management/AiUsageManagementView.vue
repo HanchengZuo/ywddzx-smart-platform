@@ -68,7 +68,7 @@
             <span>使用位置</span>
             <select v-model="filters.usage_module">
               <option value="">全部位置</option>
-              <option v-for="item in options.modules" :key="item" :value="item">{{ item }}</option>
+              <option v-for="item in options.modules" :key="item" :value="item">{{ aiModuleDisplayName(item) }}</option>
             </select>
           </label>
           <label>
@@ -103,7 +103,7 @@
             <div v-if="!byContext.length" class="empty-cell">暂无调用数据。</div>
             <div v-for="item in byContext" :key="item.key" class="rank-item">
               <div>
-                <strong>{{ item.label }}</strong>
+                <strong>{{ aiModuleDisplayName(item.label) }}</strong>
                 <span>实测计价 {{ formatMoney(item.metered_cost) }} · 历史估算 {{ formatMoney(item.historical_cost) }}</span>
               </div>
               <em>{{ item.record_count }} 条</em>
@@ -194,7 +194,7 @@
                   <small>{{ roleLabel(item.role) }} · {{ item.username || '-' }}</small>
                 </td>
                 <td>
-                  <strong>{{ item.usage_module }} · {{ item.usage_action }}</strong>
+                  <strong>{{ aiModuleDisplayName(item.usage_module) }} · {{ item.usage_action }}</strong>
                   <small>{{ item.request_summary || '-' }}</small>
                 </td>
                 <td>{{ aiModelDisplayName(item.model) }}</td>
@@ -251,7 +251,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
-import { aiModelDisplayName } from '@/utils/aiModelSettings'
+import { aiModelDisplayName, aiModuleDisplayName } from '@/utils/aiModelSettings'
 import { AREA_ROLE_LABELS, isAreaRole, isSupervisorRole, SUPERVISOR_ROLE_LABELS } from '@/utils/roles'
 import DateRangePicker from '@/components/DateRangePicker.vue'
 

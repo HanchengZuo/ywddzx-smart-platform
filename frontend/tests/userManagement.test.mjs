@@ -79,7 +79,8 @@ test('shared menus expose the same keys without double counting or mixing regist
   const find = title => pages.find(page => page.title === title)
   assert.deepEqual(find('亮点列表').items, groups[0].items)
   assert.equal(find('亮点列表').category, '巡检问题列表')
-  assert.equal(find('报告生成').items[0].key, 'view_inspection_reports')
+  assert.equal(find('AI报告生成').section, '智能运营系统')
+  assert.equal(find('AI报告生成').items[0].key, 'view_inspection_reports')
   assert.equal(find('证照登记').items[0].key, 'register_all_certificates')
   assert.equal(find('证照台账').items[0].key, 'view_all_certificates')
   assert.equal(find('证照台账').items[0], find('证照提醒').items[0])
@@ -98,7 +99,7 @@ test('permission groups follow the main menu and keep unknown groups without mut
   const input = ['站点数据管理', '站点评分', '巡检信息显示', '专家问答', '站点地图', '运营驾驶舱', '申诉空间', 'AI报告生成', '巡检问题列表', '系统安全管理']
     .map(category => ({ category, items: [] }))
   assert.deepEqual(sortPermissionGroups(input).map(group => group.category), [
-    '运营驾驶舱', '站点地图', '专家问答', '巡检问题列表', '巡检信息显示', '申诉空间', 'AI报告生成', '站点评分', '系统安全管理', '站点数据管理',
+    '运营驾驶舱', '站点地图', '专家问答', 'AI报告生成', '巡检问题列表', '巡检信息显示', '申诉空间', '站点评分', '系统安全管理', '站点数据管理',
   ])
   assert.equal(input[0].category, '站点数据管理')
   assert.equal(sortPermissionGroups([{ category: 'future', items: [] }])[0].category, 'future')

@@ -14,7 +14,7 @@ import { isSupervisorRole } from '../src/utils/roles.js'
 const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
 const expression = app.match(/^const visibleSchedulingPages = (.+)$/m)[1]
 const resolvePages = new Function('computed', 'schedulingMenuPages', 'hasPermissionKey', 'isPageVisible', `return ${expression}`)
-const fragment = app.slice(app.indexOf('<div v-if="visibleSchedulingPages.length"'), app.indexOf('<div v-if="canViewInspectionReports"'))
+const fragment = app.slice(app.indexOf('<div v-if="visibleSchedulingPages.length"'), app.indexOf('<div v-if="canViewAssessmentSection"'))
 const render = new Function('Vue', compile(fragment, { mode: 'function', prefixIdentifiers: true }).code)(Vue)
 
 async function menu({ role = 'area_account', permissions = {}, hidden = [], collapsed = false } = {}) {
@@ -28,7 +28,7 @@ test('scheduling appears after inspection, with each existing URL listed exactly
   const index = PAGE_VISIBILITY_GROUPS.findIndex(group => group.key === 'inspection')
   const group = PAGE_VISIBILITY_GROUPS[index + 1]
   assert.equal(group.title, '排班系统')
-  assert.equal(PAGE_VISIBILITY_GROUPS[index + 2].key, 'ai')
+  assert.equal(PAGE_VISIBILITY_GROUPS[index + 2].key, 'assessment')
   assert.deepEqual(group.pages.map(page => page.path), schedulingMenuPages.map(page => page.path))
   assert.deepEqual(schedulingMenuPages.map(page => [page.title, page.permission]), [
     ['巡检进度地图', 'view_scheduling_map'], ['路网数据', 'view_driving_matrix'], ['人员档期', 'view_staff_availability'], ['巡检排班', 'view_inspection_schedule'],
@@ -39,7 +39,7 @@ test('scheduling appears after inspection, with each existing URL listed exactly
   assert.ok(!PAGE_VISIBILITY_GROUPS[index].pages.some(page => page.path === '/inspection/plan'))
   const inspection = app.indexOf('class="menu-section-title">巡检系统')
   const scheduling = app.indexOf('class="menu-section-title">排班系统')
-  assert.ok(scheduling > inspection && scheduling < app.indexOf('class="menu-section-title">AI系统'))
+  assert.ok(scheduling > inspection && scheduling < app.indexOf('class="menu-section-title">考核系统'))
 })
 
 test('real sidebar template renders only authorized pages and hides empty scheduling group', async () => {
@@ -80,7 +80,7 @@ test('page visibility still wins and collapsed navigation retains accessible tit
 test('user and role permission editors inherit the same new menu order', () => {
   const groups = ['AI报告生成', '巡检排班', '路网数据', '人员档期', '巡检进度地图', '证照管理'].map(category => ({ category, items: [] }))
   assert.deepEqual(sortPermissionGroups(groups).map(group => group.category), [
-    '巡检进度地图', '路网数据', '人员档期', '巡检排班', 'AI报告生成', '证照管理',
+    'AI报告生成', '巡检进度地图', '路网数据', '人员档期', '巡检排班', '证照管理',
   ])
 })
 

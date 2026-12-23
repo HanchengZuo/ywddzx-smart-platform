@@ -2,7 +2,7 @@
   <div class="page-shell expert-page">
     <header class="page-header card-surface">
       <div>
-        <div class="page-kicker">运营系统 / KNOWLEDGE DESK</div>
+        <div class="page-kicker">智能运营系统 / KNOWLEDGE DESK</div>
         <h2>专家问答</h2>
         <p>直接提问，连接全部系统业务数据与知识。回答有依据，追问有上下文。</p>
       </div>

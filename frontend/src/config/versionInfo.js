@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.1.1', date: '2026-12-23', title: '合并智能运营菜单',
+    summary: '运营系统和AI系统合并为智能运营系统。原“报告生成”更名为“AI报告生成”，位于专家问答下方。原有报告链接、访问权限和页面显示设置保持不变。' },
   { version: 'v16.1', date: '2026-12-23', title: '系统反馈布局与消息提醒',
     summary: '反馈列表与其他菜单使用统一的内容区宽度。反馈被采纳或有他人参与讨论时，提交人会收到站内通知，已订阅的设备同步接收推送。点击“查看反馈”可直接打开原帖。' },
   { version: 'v16.0', date: '2026-12-22', title: '系统反馈广场与分页浏览',

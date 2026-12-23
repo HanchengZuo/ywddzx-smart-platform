@@ -5,8 +5,8 @@ import { certificatePages } from './certificateCatalog.js'
 export const PAGE_VISIBILITY_GROUPS = [
   {
     key: 'map',
-    title: '运营系统',
-    description: '运营驾驶舱、站点地图和专家问答',
+    title: '智能运营系统',
+    description: '运营驾驶舱、站点地图、专家问答和AI报告生成',
     pages: operationsMenuPages.map(page => ({ key: page.path, path: page.path, title: page.title, description: page.description }))
   },
   {
@@ -75,19 +75,6 @@ export const PAGE_VISIBILITY_GROUPS = [
     title: '排班系统',
     description: '巡检进度地图、路网数据、人员档期、巡检排班与待办总览',
     pages: schedulingMenuPages.map(page => ({ key: page.path, path: page.path, title: page.title, description: page.description }))
-  },
-  {
-    key: 'ai',
-    title: 'AI系统',
-    description: 'AI报告生成相关页面',
-    pages: [
-      {
-        key: '/inspection/reports',
-        path: '/inspection/reports',
-        title: '报告生成',
-        description: '按月份汇总巡检数据并调用AI生成监督检查报告。'
-      }
-    ]
   },
   {
     key: 'assessment',

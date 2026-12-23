@@ -797,7 +797,7 @@ PERMISSION_CATALOG = [
         "key": "view_station_map",
         "name": "查看页面",
         "category": "站点地图",
-        "description": "访问运营系统的站点地图页面。",
+        "description": "访问智能运营系统的站点地图页面。",
         "defaults": {"root": True, "supervisor": True, "station_manager": False, "quality_safety": True},
     },
     {

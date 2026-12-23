@@ -26,7 +26,7 @@
         <div class="login-module-strip">
           <span class="active">巡检系统 已上线</span>
           <span class="active">排班系统 已上线</span>
-          <span class="active">AI系统 已上线</span>
+          <span class="active">智能运营系统 已上线</span>
           <span>考核系统 规划中</span>
         </div>
 
@@ -180,7 +180,7 @@
       </div>
 
       <div v-if="visibleOperationsPages.length" class="menu-section">
-        <div v-if="!sidebarCollapsed" class="menu-section-title">运营系统</div>
+        <div v-if="!sidebarCollapsed" class="menu-section-title">智能运营系统</div>
         <button v-for="page in visibleOperationsPages" :key="page.key" class="nav-item"
           :class="{ active: isActive(page.path), collapsed: sidebarCollapsed }" type="button"
           @click="go(page.path)" :title="sidebarCollapsed ? page.title : ''">
@@ -272,16 +272,6 @@
           :class="{ active: isActive(page.path), collapsed: sidebarCollapsed }" type="button"
           @click="go(page.path)" :title="sidebarCollapsed ? page.title : ''">
           <span class="nav-item-icon">{{ page.icon }}</span><span v-if="!sidebarCollapsed">{{ page.title }}</span>
-        </button>
-      </div>
-
-      <div v-if="canViewInspectionReports" class="menu-section">
-        <div v-if="!sidebarCollapsed" class="menu-section-title">AI系统</div>
-        <button class="nav-item"
-          :class="{ active: isActive('/inspection/reports'), collapsed: sidebarCollapsed }" type="button"
-          @click="go('/inspection/reports')" :title="sidebarCollapsed ? '报告生成' : ''">
-          <span class="nav-item-icon">报</span>
-          <span v-if="!sidebarCollapsed">报告生成</span>
         </button>
       </div>
 
@@ -678,7 +668,7 @@ import { createAdaptivePolling } from './utils/adaptivePolling'
 import { useRoute, useRouter } from 'vue-router'
 import { notificationTarget } from './utils/notificationTarget'
 import { appVersion, versionHistory } from './config/versionInfo'
-import { operationsPages, operationsMenuPages } from './config/operationsCatalog'
+import { operationsPages, getVisibleOperationsPages } from './config/operationsCatalog'
 import { schedulingMenuPages } from './config/schedulingCatalog'
 import { certificatePages, canAccessCertificates } from './config/certificateCatalog'
 import { reportPerspective } from './utils/reportAccess'
@@ -1008,7 +998,7 @@ const isFinance = computed(() => authState.role === 'finance')
 const isAreaAccount = computed(() => isAreaRole(authState.role))
 const hasPermissionKey = (key) => authState.role === 'root' || Boolean(localPermissions.value[key])
 const isPageVisible = (path) => pageVisibilitySettings.value[path] !== false
-const visibleOperationsPages = computed(() => operationsMenuPages.filter(page => hasPermissionKey(page.permission) && isPageVisible(page.path)))
+const visibleOperationsPages = computed(() => getVisibleOperationsPages(authState.role, localPermissions.value, isPageVisible))
 const visibleSchedulingPages = computed(() => schedulingMenuPages.filter(page => hasPermissionKey(page.permission) && isPageVisible(page.path)))
 const canSubmitInspections = computed(() => hasPermissionKey('submit_inspections') && isPageVisible('/inspection/register'))
 const canViewInspectionStandards = computed(() => hasPermissionKey('view_inspection_standards') && isPageVisible('/inspection/standards'))
@@ -1027,7 +1017,6 @@ const canViewRecords = computed(() => (
   Boolean(localPermissions.value.view_own_inspection_records)
 ) && isPageVisible('/inspection/records'))
 const canViewHighlights = computed(() => (isRoot.value || ['view_all_inspection_issues', 'limit_issue_station_region_scope', 'view_own_inspection_issues', 'submit_inspections'].some(key => localPermissions.value[key])) && isPageVisible('/inspection/highlights'))
-const canViewInspectionReports = computed(() => Boolean(reportPerspective(authState.role, localPermissions.value)) && isPageVisible('/inspection/reports'))
 const visibleCertificatePages = computed(() => certificatePages.filter(page => canAccessCertificates(authState.role, localPermissions.value, page.path) && isPageVisible(page.path)))
 const canViewStationMyIssues = computed(() => canAccessIssueQueue(authState.role, localPermissions.value, 'rectification') && isPageVisible(issueQueuePaths.rectification))
 const canViewSupervisorMyIssues = computed(() => canAccessIssueQueue(authState.role, localPermissions.value, 'review') && isPageVisible(issueQueuePaths.review))
@@ -1040,8 +1029,7 @@ const canViewInspectionSection = computed(() => (
   canViewMyIssues.value ||
   canViewIssues.value ||
   canViewHighlights.value ||
-  canViewRecords.value ||
-  canViewInspectionReports.value
+  canViewRecords.value
 ))
 const canViewAssessmentHome = computed(() => hasPermissionKey('view_assessment') && isPageVisible('/assessment'))
 const canViewAttendance = computed(() => hasPermissionKey('view_attendance') && isPageVisible('/assessment/attendance'))

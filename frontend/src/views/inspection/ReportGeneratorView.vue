@@ -2,8 +2,8 @@
   <div class="report-page report-studio" :class="{ 'department-view': isDepartmentView }">
     <section class="report-hero card-surface">
       <div class="studio-hero-copy">
-        <div class="page-kicker">AI REPORT STUDIO</div>
-        <h2>报告生成</h2>
+        <div class="page-kicker">智能运营系统 / AI REPORT STUDIO</div>
+        <h2>AI报告生成</h2>
         <p>{{ isDepartmentView ? '查看本处室业务报告，阅读与导出均使用最后成功生成的成稿。' : '从巡检数据到正式报告，在一个工作台完成。查看成稿不会自动生成报告。' }}</p>
         <div class="studio-hero-meta"><span>{{ isDepartmentView ? '处室部门视角 · 只读' : '督导中心视角 · 报告与配置全局共享' }}</span><span>保留最后一次成功成稿</span></div>
       </div>
