@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.5', date: '2026-12-24', title: '巡检规范库管理与关联操作优化',
+    summary: '支持按外部规范反查共用关系，关联面板可跨页选择、对照已选内容、撤销解除操作，并展示本次新增与待解除数量。' },
   { version: 'v16.4', date: '2026-12-24', title: '巡检规范库查阅与表格导出优化',
     summary: '规范库整合搜索、标签筛选与导出操作，清单和详情联动。管理页和查询页的 Excel 导出均增加完整框线、交替底色与打印表头。' },
   { version: 'v16.3', date: '2026-12-24', title: '巡检规范库批量维护与多对多关联',
