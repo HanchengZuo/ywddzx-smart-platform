@@ -64,11 +64,13 @@ def require_active(cur, table_id):
 
 def standard_metadata(cur, identifiers=None):
     cur.execute('''SELECT r.standard_id,r.inspection_table_id,r.checklist_version_id,r.is_deleted,
-        v.version_number,v.version_name,v.fields,
+        v.version_number,v.version_name,v.fields, t.is_active AS table_active,
+        current_version.version_number AS active_version_number,
         (NOT r.is_deleted AND t.is_active AND t.active_version_id=v.id AND COALESCE(s.is_active,TRUE)) AS is_active,
         COALESCE(s.is_active,TRUE) AS standard_enabled
         FROM checklist_standard_registry r JOIN inspection_checklist_versions v ON v.id=r.checklist_version_id
         JOIN inspection_tables t ON t.id=r.inspection_table_id
+        LEFT JOIN inspection_checklist_versions current_version ON current_version.id=t.active_version_id
         LEFT JOIN external_standard_status s ON s.standard_id=r.standard_id
         WHERE (%s::bigint[] IS NULL OR r.standard_id=ANY(%s))''', (identifiers, identifiers))
     return {int(r['standard_id']):dict(r) for r in cur.fetchall()}

@@ -16994,7 +16994,7 @@ def generate_internal_standard_id(cur, first_field_value):
     return f"{prefix}{max_number + 1}"
 
 
-def fetch_external_standard_map(cur, external_standard_ids=None):
+def fetch_external_standard_map(cur, external_standard_ids=None, *, include_original=False):
     cur.execute("SELECT to_regclass('public.inspection_tables') AS table_name;")
     row = cur.fetchone()
     if not row or not row.get("table_name"):
@@ -17035,6 +17035,14 @@ def fetch_external_standard_map(cur, external_standard_ids=None):
             item = serialize_standard_row([(f['field_key'],f['field_label']) for f in row_fields], row, build_register_display_field_meta(row_fields))
             if edition:
                 item.update({key:edition[key] for key in ('checklist_version_id','version_number','version_name','is_active','standard_enabled')})
+            if include_original:
+                item['original_fields'] = [
+                    {'label': f['field_label'], 'value': row.get(f['field_key'])}
+                    for f in row_fields
+                ]
+                if edition:
+                    item['active_version_number'] = edition['active_version_number']
+                    item['table_active'] = edition['table_active']
             standard_id = int(item["standard_id"])
             result[standard_id] = {
                 **item,
@@ -17045,6 +17053,25 @@ def fetch_external_standard_map(cur, external_standard_ids=None):
                 "inspection_table_code": table["table_code"],
             }
     return result
+
+
+def library_links(cur, rows, include_unbound):
+    internal_ids = [row['id'] for row in rows]
+    if not include_unbound:
+        return fetch_internal_standard_links(cur, internal_ids), {}
+
+    # Check the entire link table, not just the filtered or active internal standards.
+    # An archived binding still documents an association with its original version.
+    external = fetch_external_standard_map(cur, include_original=True)
+    links = fetch_internal_standard_links(cur, internal_ids, external)
+    cur.execute('SELECT DISTINCT external_standard_id FROM inspection_internal_standard_links')
+    bound = {int(row['external_standard_id']) for row in cur.fetchall()}
+    keys = ('external_standard_id', 'inspection_table_id', 'inspection_table_name',
+            'checklist_version_id', 'version_number', 'version_name', 'active_version_number',
+            'is_active', 'standard_enabled', 'table_active', 'original_fields')
+    unbound = [{key: item.get(key) for key in keys}
+               for identifier, item in external.items() if identifier not in bound]
+    return links, {'unbound_externals': unbound}
 
 
 def fetch_internal_links_by_external_ids(cur, external_standard_ids, *, include_archived=False):
@@ -25414,7 +25441,10 @@ def get_inspection_internal_standards():
         rows = cur.fetchall()
         fields = [dict(field) for field in get_internal_standard_fields(cur)]
         conn.commit()
-        link_map = fetch_internal_standard_links(cur, [row["id"] for row in rows])
+        link_map, coverage = library_links(
+            cur, rows, request.args.get('include_unbound') == '1'
+            and request.args.get('active_only') != '1' and can_view_inspection_standards(cur, user)
+        )
         tag_map = fetch_internal_standard_custom_tags(cur, [row["id"] for row in rows])
         tag_groups = get_internal_standard_tag_groups(cur)
         disabled = disabled_standard_ids(cur) if request.args.get('active_only') == '1' else set()
@@ -25440,7 +25470,7 @@ def get_inspection_internal_standards():
             if keyword and keyword not in haystack:
                 continue
             items.append(item)
-        return jsonify({"success": True, "fields": fields, "tag_groups": tag_groups, "items": items})
+        return jsonify({"success": True, "fields": fields, "tag_groups": tag_groups, "items": items, **coverage})
     except PermissionError as exc:
         return jsonify({"success": False, "error": str(exc)}), 401
     except Exception as e:
@@ -25501,7 +25531,7 @@ def get_management_internal_standards():
         rows = cur.fetchall()
         fields = [dict(field) for field in get_internal_standard_fields(cur)]
         conn.commit()
-        link_map = fetch_internal_standard_links(cur, [row["id"] for row in rows])
+        link_map, coverage = library_links(cur, rows, request.args.get('include_unbound') == '1')
         tag_map = fetch_internal_standard_custom_tags(cur, [row["id"] for row in rows])
         tag_groups = get_internal_standard_tag_groups(cur)
         usage_mode = get_inspection_standard_usage_mode(cur)
@@ -25509,6 +25539,7 @@ def get_management_internal_standards():
             {
                 "success": True,
                 "usage_mode": usage_mode,
+                **coverage,
                 "fields": fields,
                 "tag_groups": tag_groups,
                 "items": [

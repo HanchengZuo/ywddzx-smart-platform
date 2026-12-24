@@ -28,6 +28,7 @@
           </button>
         </div>
       </div>
+      <UnboundExternalStandards :items="unbound" :busy="loading" />
       <div class="query">
         <label class="search-box">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -141,6 +142,7 @@
 
 <script setup>
 import axios from 'axios'
+import UnboundExternalStandards from '../../components/UnboundExternalStandards.vue'
 import { downloadStandardFile } from '../../utils/standardDownload.js'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
@@ -158,6 +160,7 @@ const loading = ref(false)
 const exporting = ref(false)
 const exportFormat = ref('pdf')
 const standards = ref([])
+const unbound = ref(null)
 const tagGroups = ref([])
 const selectedId = ref(null)
 const reader = ref(null)
@@ -626,11 +629,12 @@ const fetchStandards = async () => {
   try {
     loading.value = true
     const response = await axios.get('/api/inspection-internal-standards', {
-      params: { _ts: Date.now(), include_archived: '1' }
+      params: { _ts: Date.now(), include_archived: '1', include_unbound: '1' }
     })
     tagGroups.value = response.data?.tag_groups || []
     ensureTagFilters()
     standards.value = response.data?.items || []
+    unbound.value = response.data.unbound_externals
   } catch {
     loadError.value = standards.value.length ? '刷新失败，仍显示上次加载的规范。' : '规范加载失败，请检查网络后重试。'
   } finally {

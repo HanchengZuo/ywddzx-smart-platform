@@ -27,6 +27,7 @@
           </button>
         </div>
       </header>
+      <UnboundExternalStandards :items="unbound" :busy="busy" manage @create="createForExternal" />
       <InternalStandardExchange ref="exchange" :user-id="currentUserId" :has-archives="archivedCount > 0" @imported="afterImport"
         @download="exportBackup" @restore="triggerImportBackup" />
       <input ref="importFileInput" hidden type="file" accept="application/json,.json"
@@ -262,6 +263,7 @@
 
 <script setup>
 import axios from 'axios'
+import UnboundExternalStandards from '../../components/UnboundExternalStandards.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import ExternalStandardPicker from './ExternalStandardPicker.vue'
 import StandardPager from './StandardPager.vue'
@@ -297,6 +299,7 @@ const savingUsageMode = ref(false)
 const keyword = ref('')
 const tagGroups = ref([])
 const internalStandards = ref([])
+const unbound = ref(null)
 const externalStandards = ref([])
 const importFileInput = ref(null)
 const exchange = ref(null)
@@ -475,8 +478,9 @@ const getVisibleTagRows = (group) => {
 
 const fetchInternalStandards = async () => {
   const response = await axios.get('/api/management/internal-standards', {
-    params: { user_id: currentUserId, _ts: Date.now() }
+    params: { user_id: currentUserId, _ts: Date.now(), include_unbound: '1' }
   })
+  unbound.value = response.data.unbound_externals
   tagGroups.value = response.data?.tag_groups || []
   internalStandards.value = response.data?.items || []
   Object.assign(usageMode, response.data?.usage_mode || {})
@@ -652,6 +656,19 @@ const openStandardDialog = (item = null, step = 1) => {
         }))
       }
     : createEmptyStandardForm()
+}
+
+const createForExternal = (row) => {
+  const target = externalStandards.value.find(item => item.external_standard_id === row.external_standard_id)
+  if (!target || !row.is_active) {
+    setMessage('无法选择该外部规范，请刷新后重试。', 'error')
+    return
+  }
+  openStandardDialog()
+  standardDialog.form.external_links.push({
+    external_standard_id: row.external_standard_id,
+    external_inspection_table_id: row.inspection_table_id
+  })
 }
 
 const closeStandardDialog = () => {
