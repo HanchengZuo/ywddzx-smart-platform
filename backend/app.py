@@ -29,6 +29,7 @@ from issue_description_filter import (
 )
 import fcntl
 import hashlib
+import gzip
 import json
 import logging
 import os
@@ -435,6 +436,15 @@ def sanitize_json_display_text(response):
         return response
 
     sanitized_payload = sanitize_display_payload(payload)
+    if (request.path in ('/api/inspection-internal-standards', '/api/management/internal-standards')
+            and isinstance(payload, dict) and payload.get('wire') == 'library-v1'):
+        data = json.dumps(sanitized_payload, ensure_ascii=False, separators=(',', ':')).encode()
+        response.vary.add('Accept-Encoding')
+        if len(data) >= 2048 and request.accept_encodings['gzip'] > 0:
+            data = gzip.compress(data, compresslevel=4)
+            response.headers['Content-Encoding'] = 'gzip'
+        response.set_data(data)
+        return response
     response.set_data(json.dumps(sanitized_payload, ensure_ascii=False, default=str))
     response.headers["Content-Length"] = str(len(response.get_data()))
     return response
@@ -17014,9 +17024,8 @@ def fetch_external_standard_map(cur, external_standard_ids=None, *, include_orig
         physical_table_name = get_physical_table_name_by_code(table["table_code"])
         if not physical_table_name or not checklist_physical_table_exists(cur, physical_table_name):
             continue
-        fields = [dict(field) for field in get_management_checklist_fields(cur, table["id"])]
-        field_meta = [(field["field_key"], field["field_label"]) for field in fields]
-        register_field_meta = build_register_display_field_meta(fields)
+        # Versioned rows already carry their own field definitions.
+        fields = None
         where_sql = sql.SQL("")
         params = []
         if filter_ids:
@@ -17031,6 +17040,8 @@ def fetch_external_standard_map(cur, external_standard_ids=None, *, include_orig
         )
         for row in cur.fetchall():
             edition = edition_meta.get(int(row['standard_id']))
+            if not edition and fields is None:
+                fields = [dict(field) for field in get_management_checklist_fields(cur, table["id"])]
             row_fields = edition['fields'] if edition else fields
             item = serialize_standard_row([(f['field_key'],f['field_label']) for f in row_fields], row, build_register_display_field_meta(row_fields))
             if edition:
@@ -17055,14 +17066,15 @@ def fetch_external_standard_map(cur, external_standard_ids=None, *, include_orig
     return result
 
 
-def library_links(cur, rows, include_unbound):
+def library_links(cur, rows, include_unbound, external=None):
     internal_ids = [row['id'] for row in rows]
     if not include_unbound:
         return fetch_internal_standard_links(cur, internal_ids), {}
 
     # Check the entire link table, not just the filtered or active internal standards.
     # An archived binding still documents an association with its original version.
-    external = fetch_external_standard_map(cur, include_original=True)
+    if external is None:
+        external = fetch_external_standard_map(cur, include_original=True)
     links = fetch_internal_standard_links(cur, internal_ids, external)
     cur.execute('SELECT DISTINCT external_standard_id FROM inspection_internal_standard_links')
     bound = {int(row['external_standard_id']) for row in cur.fetchall()}
@@ -17072,6 +17084,44 @@ def library_links(cur, rows, include_unbound):
     unbound = [{key: item.get(key) for key in keys}
                for identifier, item in external.items() if identifier not in bound]
     return links, {'unbound_externals': unbound}
+
+
+def library_catalog_response(cur, rows, fields, *, management=False):
+    """Full-library views only: transfer each tag and external detail once."""
+    external = fetch_external_standard_map(cur, include_original=True)
+    links, coverage = library_links(cur, rows, True, external)
+    groups = get_internal_standard_tag_groups(cur)
+    cur.execute("""
+        SELECT l.internal_standard_id, array_agg(l.tag_id ORDER BY g.sort_order, t.sort_order, t.id) AS ids
+        FROM inspection_internal_standard_tag_links l
+        JOIN inspection_internal_standard_tags t ON t.id = l.tag_id
+        JOIN inspection_internal_standard_tag_groups g ON g.id = t.group_id
+        WHERE l.internal_standard_id = ANY(%s)
+        GROUP BY l.internal_standard_id
+    """, ([row['id'] for row in rows],))
+    tag_ids = {r['internal_standard_id']: r['ids'] for r in cur.fetchall()}
+    system_tags = {}
+    items = []
+    for row in rows:
+        pk = row['id']
+        item = serialize_internal_standard(row, links[pk], fields)
+        system_tags.update((tag['id'], tag) for tag in item['system_tags'])
+        items.append({
+            'id': pk, 'internal_standard_id': item['internal_standard_id'],
+            'content': item['content'], 'is_active': item['is_active'],
+            'custom_tag_ids': tag_ids.get(pk, []),
+            'system_tag_ids': [tag['id'] for tag in item['system_tags']],
+            'external_ids': [link['external_standard_id'] for link in links[pk]],
+        })
+    keys = ['external_standard_id', 'inspection_table_id', 'inspection_table_name', 'standard_detail_text']
+    if management:
+        keys.extend(['register_display_text', 'version_number', 'is_active', 'standard_enabled'])
+        coverage['usage_mode'] = get_inspection_standard_usage_mode(cur)
+    return jsonify({
+        'success': True, 'wire': 'library-v1', 'items': items, 'tag_groups': groups,
+        'system_tags': system_tags, **coverage,
+        'externals': [{k: e.get(k) for k in keys} for e in external.values()],
+    })
 
 
 def fetch_internal_links_by_external_ids(cur, external_standard_ids, *, include_archived=False):
@@ -25441,10 +25491,11 @@ def get_inspection_internal_standards():
         rows = cur.fetchall()
         fields = [dict(field) for field in get_internal_standard_fields(cur)]
         conn.commit()
-        link_map, coverage = library_links(
-            cur, rows, request.args.get('include_unbound') == '1'
-            and request.args.get('active_only') != '1' and can_view_inspection_standards(cur, user)
-        )
+        include_unbound = (request.args.get('include_unbound') == '1'
+                           and request.args.get('active_only') != '1' and can_view_inspection_standards(cur, user))
+        if include_archived and include_unbound and not keyword and request.args.get('wire') == 'library-v1':
+            return library_catalog_response(cur, rows, fields)
+        link_map, coverage = library_links(cur, rows, include_unbound)
         tag_map = fetch_internal_standard_custom_tags(cur, [row["id"] for row in rows])
         tag_groups = get_internal_standard_tag_groups(cur)
         disabled = disabled_standard_ids(cur) if request.args.get('active_only') == '1' else set()
@@ -25531,6 +25582,8 @@ def get_management_internal_standards():
         rows = cur.fetchall()
         fields = [dict(field) for field in get_internal_standard_fields(cur)]
         conn.commit()
+        if request.args.get('include_unbound') == '1' and request.args.get('wire') == 'library-v1':
+            return library_catalog_response(cur, rows, fields, management=True)
         link_map, coverage = library_links(cur, rows, request.args.get('include_unbound') == '1')
         tag_map = fetch_internal_standard_custom_tags(cur, [row["id"] for row in rows])
         tag_groups = get_internal_standard_tag_groups(cur)

@@ -144,7 +144,8 @@
 import axios from 'axios'
 import UnboundExternalStandards from '../../components/UnboundExternalStandards.vue'
 import { downloadStandardFile } from '../../utils/standardDownload.js'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { groupKey as getTagGroupFilterKey, libraryFilterOptions, librarySearchIndex, libraryWire, unpackLibrary } from '../../utils/standardLibrary.js'
 
 const currentRole = localStorage.getItem('user_role') || ''
 let localPermissions
@@ -159,9 +160,9 @@ const FILTER_ALL_VALUE = '__ALL__'
 const loading = ref(false)
 const exporting = ref(false)
 const exportFormat = ref('pdf')
-const standards = ref([])
-const unbound = ref(null)
-const tagGroups = ref([])
+const standards = shallowRef([])
+const unbound = shallowRef(null)
+const tagGroups = shallowRef([])
 const selectedId = ref(null)
 const reader = ref(null)
 const catalog = ref(null)
@@ -191,43 +192,19 @@ const detailFields = (text) => text.split('\n').map(line => {
 
 const getStandardContent = (item) => String(item?.content || item?.standard_detail_text || '').trim()
 
-const getTagGroupFilterKey = (group) => String(group.id || group.group_type || group.group_name)
+const searchIndex = computed(() => librarySearchIndex(standards.value, true))
 
 const filteredStandards = computed(() => {
   const text = keyword.value.toLowerCase()
-  return standards.value.filter((item) => {
+  if (!text && !activeFilterCount.value) return standards.value
+  const groups = filterableTagGroups.value.filter(group => tagFilters[getTagGroupFilterKey(group)] !== FILTER_ALL_VALUE)
+  return standards.value.filter((item, index) => {
     if (status.value && item.is_active !== (status.value === 'on')) return false
-    const tagText = (item.tags || []).map((tag) => `${tag.group_name} ${tag.tag_name}`).join(' ')
-    const keywordMatched = !text || [
-      item.internal_standard_id,
-      getStandardContent(item),
-      tagText,
-      ...(item.linked_externals || []).map((link) => `${link.external_standard_id} ${link.inspection_table_name} ${link.standard_detail_text}`)
-    ].join(' ').toLowerCase().includes(text)
-    if (!keywordMatched) return false
-
-    return filterableTagGroups.value.every((group) => {
-      const filterValue = String(tagFilters[getTagGroupFilterKey(group)] || FILTER_ALL_VALUE).trim()
-      if (filterValue === FILTER_ALL_VALUE) return true
-      return (item.tags || []).some((tag) => tag.group_name === group.group_name && tag.tag_name === filterValue)
-    })
+    if (text && !searchIndex.value[index].includes(text)) return false
+    return groups.every(group => item.tags.some(tag =>
+      tag.group_name === group.group_name && tag.tag_name === tagFilters[getTagGroupFilterKey(group)]))
   })
 })
-
-const getTagFilterOptions = (group) => {
-  const values = []
-  const seen = new Set()
-  standards.value.forEach((item) => {
-    ;(item.tags || []).forEach((tag) => {
-      if (tag.group_name !== group.group_name) return
-      const key = tag.tag_key || tag.tag_name
-      if (!key || seen.has(key)) return
-      seen.add(key)
-      values.push(tag)
-    })
-  })
-  return values.sort((a, b) => String(a.tag_name).localeCompare(String(b.tag_name), 'zh-Hans-CN'))
-}
 
 const ensureTagFilters = () => {
   const keys = new Set(filterableTagGroups.value.map((group) => getTagGroupFilterKey(group)))
@@ -241,9 +218,7 @@ const ensureTagFilters = () => {
   })
 }
 
-const filterOptions = computed(() => Object.fromEntries(
-  filterableTagGroups.value.map(group => [getTagGroupFilterKey(group), getTagFilterOptions(group)])
-))
+const filterOptions = computed(() => libraryFilterOptions(standards.value, filterableTagGroups.value, true))
 
 const resetFilters = () => {
   status.value = ''
@@ -629,12 +604,13 @@ const fetchStandards = async () => {
   try {
     loading.value = true
     const response = await axios.get('/api/inspection-internal-standards', {
-      params: { _ts: Date.now(), include_archived: '1', include_unbound: '1' }
+      params: { wire: libraryWire, include_archived: '1', include_unbound: '1' }
     })
-    tagGroups.value = response.data?.tag_groups || []
+    const data = unpackLibrary(response.data)
+    tagGroups.value = data.tag_groups
     ensureTagFilters()
-    standards.value = response.data?.items || []
-    unbound.value = response.data.unbound_externals
+    standards.value = data.items
+    unbound.value = data.unbound_externals
   } catch {
     loadError.value = standards.value.length ? '刷新失败，仍显示上次加载的规范。' : '规范加载失败，请检查网络后重试。'
   } finally {

@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.8', date: '2026-12-24', title: '巡检规范库加载提速',
+    summary: '规范库和数据管理页合并加载规范、标签及关联信息，减少重复传输，加快首屏显示和多条件筛选。' },
   { version: 'v16.7', date: '2026-12-24', title: '跨版本查阅未绑定外部规范',
     summary: '规范库和管理页新增未绑定外部规范清单，支持按检查表、版本和启停状态筛选并查看原始字段。管理页可带入启用中的 ID 新建内部规范。' },
   { version: 'v16.6', date: '2026-12-24', title: '内部规范停用封存',

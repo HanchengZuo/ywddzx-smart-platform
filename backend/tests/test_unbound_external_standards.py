@@ -1,3 +1,5 @@
+import gzip
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -5,6 +7,39 @@ import app as api
 
 
 class UnboundStandardsTests(unittest.TestCase):
+    def test_catalog_shares_details_and_respects_compression_negotiation(self):
+        detail = '原始评分说明' * 500
+        external = {i: dict(external_standard_id=i, inspection_table_id=3,
+                            inspection_table_name='检查表', is_active=i != 12,
+                            standard_detail_text=detail if i == 11 else '未绑定',
+                            original_fields=[{'label': '分值', 'value': 0}]) for i in (11, 12)}
+        rows = [dict(id=i, internal_standard_id=f'CS{i}', content='正文', is_active=i == 1)
+                for i in (1, 2)]
+        for accept, compress in [('gzip', True), ('gzip;q=0', False)]:
+            cur = MagicMock()
+            cur.fetchall.side_effect = [
+                [dict(internal_standard_id=i, external_standard_id=11, external_inspection_table_id=3)
+                 for i in (1, 2)],
+                [{'external_standard_id': 11}],
+                [{'internal_standard_id': 1, 'ids': [9]}],
+            ]
+            with api.app.test_request_context('/api/inspection-internal-standards',
+                                              headers={'Accept-Encoding': accept}), \
+                 patch.object(api, 'fetch_external_standard_map', return_value=external) as fetch, \
+                 patch.object(api, 'get_internal_standard_tag_groups', return_value=[]):
+                response = api.sanitize_json_display_text(api.library_catalog_response(cur, rows, []))
+            fetch.assert_called_once()
+            self.assertEqual(response.headers.get('Content-Encoding'), 'gzip' if compress else None)
+            self.assertIn('Accept-Encoding', response.vary)
+            data = json.loads(gzip.decompress(response.data) if compress else response.data)
+            self.assertEqual([item['external_ids'] for item in data['items']], [[11], [11]])
+            self.assertEqual(data['items'][0]['custom_tag_ids'], [9])
+            self.assertFalse(data['items'][1]['is_active'])
+            self.assertEqual(len(data['externals']), 2)
+            self.assertEqual(data['externals'][0]['standard_detail_text'], detail)
+            self.assertEqual(data['unbound_externals'][0]['original_fields'][0]['value'], 0)
+            self.assertNotIn('usage_mode', data)
+
     def test_unbound_is_independent_of_filtered_internal_rows(self):
         cur = MagicMock()
         cur.fetchall.return_value = [{'external_standard_id': 11}, {'external_standard_id': 12}]

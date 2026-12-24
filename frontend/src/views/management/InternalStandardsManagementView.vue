@@ -264,7 +264,8 @@
 <script setup>
 import axios from 'axios'
 import UnboundExternalStandards from '../../components/UnboundExternalStandards.vue'
-import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { groupKey as getTagGroupFilterKey, libraryFilterOptions, librarySearchIndex, libraryWire, pickerCandidates, unpackLibrary } from '../../utils/standardLibrary.js'
 import ExternalStandardPicker from './ExternalStandardPicker.vue'
 import StandardPager from './StandardPager.vue'
 import InternalStandardExchange from './InternalStandardExchange.vue'
@@ -297,10 +298,11 @@ const loading = ref(false)
 const saving = ref(false)
 const savingUsageMode = ref(false)
 const keyword = ref('')
-const tagGroups = ref([])
-const internalStandards = ref([])
-const unbound = ref(null)
-const externalStandards = ref([])
+const tagGroups = shallowRef([])
+const internalStandards = shallowRef([])
+const unbound = shallowRef(null)
+const externalCatalog = shallowRef([])
+const externalStandards = computed(() => pickerCandidates(externalCatalog.value, internalStandards.value))
 const importFileInput = ref(null)
 const exchange = ref(null)
 const tagFilters = reactive({})
@@ -383,35 +385,21 @@ const usageModeDescription = computed(() => usageMode.mode === 'external'
   ? '巡检登记会直接搜索和引用检查表原件库中的外部规范ID，问题仍会挂到对应检查表规范下。'
   : '巡检登记会搜索和引用内部规范ID，并按挂载关系自动写入对应外部规范问题。')
 
+const searchIndex = computed(() => librarySearchIndex(internalStandards.value))
 const filteredInternalStandards = computed(() => {
   const text = keyword.value.toLowerCase()
-  return internalStandards.value.filter((item) => {
+  if (!text && !filterCount.value && !focusLink.value) return internalStandards.value
+  const groups = filterableTagGroups.value.filter(group => tagFilters[getTagGroupFilterKey(group)])
+  return internalStandards.value.filter((item, index) => {
     const links = item.linked_externals
     if (status.value && item.is_active !== (status.value === 'on')) return false
     if (focusLink.value && !links.some(link => link.external_standard_id === focusLink.value)) return false
     if (linkScope.value === 'empty' && links.length) return false
     if (linkScope.value === 'multiple' && links.length < 2) return false
     if (linkScope.value === 'shared' && !links.some(link => owners.value.get(link.external_standard_id).length > 1)) return false
-    if (!text && !filterCount.value) return true
-    const tagText = (item.tags || []).map((tag) => `${tag.group_name} ${tag.tag_name}`).join(' ')
-    const externalText = (item.linked_externals || [])
-      .map(link => [link.external_standard_id, link.inspection_table_name].join(' '))
-      .join(' ')
-    const keywordMatched = !text || [
-      item.internal_standard_id,
-      item.content,
-      tagText,
-      externalText
-    ].join(' ').toLowerCase().includes(text)
-    if (!keywordMatched) return false
-
-    return filterableTagGroups.value.every((group) => {
-      const filterValue = String(tagFilters[getTagGroupFilterKey(group)] || '').trim()
-      if (!filterValue) return true
-      return (item.tags || []).some((tag) => {
-        return tag.group_name === group.group_name && tag.tag_name === filterValue
-      })
-    })
+    if (text && !searchIndex.value[index].includes(text)) return false
+    return groups.every(group => item.tags.some(tag =>
+      tag.group_name === group.group_name && tag.tag_name === tagFilters[getTagGroupFilterKey(group)]))
   })
 })
 
@@ -427,26 +415,7 @@ const trace = id => {
   scrollToList()
 }
 
-const getTagGroupFilterKey = (group) => String(group.id || group.group_type || group.group_name)
-
-const getTagFilterOptions = (group) => {
-  const values = []
-  const seen = new Set()
-  internalStandards.value.forEach((item) => {
-    ;(item.tags || []).forEach((tag) => {
-      if (tag.group_name !== group.group_name) return
-      const key = tag.tag_key || tag.tag_name
-      if (!key || seen.has(key)) return
-      seen.add(key)
-      values.push(tag)
-    })
-  })
-  return values
-}
-
-const filterOptions = computed(() => Object.fromEntries(
-  filterableTagGroups.value.map(group => [getTagGroupFilterKey(group), getTagFilterOptions(group)])
-))
+const filterOptions = computed(() => libraryFilterOptions(internalStandards.value, filterableTagGroups.value))
 
 const clearFilters = () => {
   keyword.value = status.value = linkScope.value = focusLink.value = ''
@@ -478,12 +447,15 @@ const getVisibleTagRows = (group) => {
 
 const fetchInternalStandards = async () => {
   const response = await axios.get('/api/management/internal-standards', {
-    params: { user_id: currentUserId, _ts: Date.now(), include_unbound: '1' }
+    params: { user_id: currentUserId, wire: libraryWire, include_unbound: '1' }
   })
-  unbound.value = response.data.unbound_externals
-  tagGroups.value = response.data?.tag_groups || []
-  internalStandards.value = response.data?.items || []
-  Object.assign(usageMode, response.data?.usage_mode || {})
+  const data = unpackLibrary(response.data)
+  // During a rolling deployment only pre-16.8 servers need the second request.
+  externalCatalog.value = data.externals ?? (await axios.get('/api/external-standards')).data.items
+  unbound.value = data.unbound_externals
+  tagGroups.value = data.tag_groups
+  internalStandards.value = data.items
+  Object.assign(usageMode, data.usage_mode)
   const prev = { ...tagFilters }
   for (const key of Object.keys(tagFilters)) delete tagFilters[key]
   for (const group of filterableTagGroups.value) {
@@ -492,28 +464,11 @@ const fetchInternalStandards = async () => {
   }
 }
 
-const fetchExternalStandards = async () => {
-  const response = await axios.get('/api/external-standards', {
-    params: { _ts: Date.now() }
-  })
-  externalStandards.value = (response.data?.items || []).filter(item => item.is_active !== false && item.standard_enabled !== false)
-}
-
 const fetchAll = async () => {
-  if (!hasPermission) return
+  if (!hasPermission || loading.value) return
   try {
     loading.value = true
-    const [internalResult, externalResult] = await Promise.allSettled([
-      fetchInternalStandards(),
-      fetchExternalStandards()
-    ])
-    if (internalResult.status === 'rejected') {
-      throw internalResult.reason
-    }
-    if (externalResult.status === 'rejected') {
-      externalStandards.value = []
-      setMessage(externalResult.reason?.response?.data?.error || '外部规范数据加载失败，内部规范清单已刷新。', 'error')
-    }
+    await fetchInternalStandards()
   } catch (error) {
     setMessage(error?.response?.data?.error || '规范数据加载失败。', 'error')
   } finally {
