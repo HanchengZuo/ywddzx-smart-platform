@@ -8,7 +8,7 @@
           </span>
           <div>
             <h2>巡检规范库数据管理</h2>
-            <p>内部规范 <b>{{ internalStandards.length }}</b> 条　共用外部规范 <b>{{ sharedCount }}</b> 条</p>
+            <p>内部规范 <b>{{ internalStandards.length }}</b> 条　已封存 <b>{{ archivedCount }}</b> 条　共用外部规范 <b>{{ sharedCount }}</b> 条</p>
           </div>
         </div>
         <div class="tools">
@@ -27,7 +27,7 @@
           </button>
         </div>
       </header>
-      <InternalStandardExchange ref="exchange" :user-id="currentUserId" @imported="afterImport"
+      <InternalStandardExchange ref="exchange" :user-id="currentUserId" :has-archives="archivedCount > 0" @imported="afterImport"
         @download="exportBackup" @restore="triggerImportBackup" />
       <input ref="importFileInput" hidden type="file" accept="application/json,.json"
         :disabled="busy" @change="handleImportBackup" />
@@ -69,13 +69,13 @@
           </select>
         </label>
         <label>规范状态
-          <select v-model="status"><option value="">全部</option><option value="on">启用</option><option value="off">停用</option></select>
+          <select v-model="status"><option value="">全部</option><option value="on">启用</option><option value="off">停用 · 已封存</option></select>
         </label>
         <label v-for="group in filterableTagGroups" :key="getTagGroupFilterKey(group)">
           {{ group.group_name }}
           <select v-model="tagFilters[getTagGroupFilterKey(group)]">
             <option value="">全部</option>
-            <option v-for="tag in getTagFilterOptions(group)" :key="tag.tag_key || tag.tag_name" :value="tag.tag_name">{{ tag.tag_name }}</option>
+            <option v-for="tag in filterOptions[getTagGroupFilterKey(group)]" :key="tag.tag_key || tag.tag_name" :value="tag.tag_name">{{ tag.tag_name }}</option>
           </select>
         </label>
       </div>
@@ -86,8 +86,9 @@
       </div>
       <article v-for="item in rows" :key="item.id">
         <div class="row-head">
-          <h4>{{ item.internal_standard_id }} <small class="badge" :class="{ off: !item.is_active }">{{ item.is_active ? '启用' : '停用' }}</small></h4>
-          <div class="row-actions">
+          <h4>{{ item.internal_standard_id }} <small class="badge" :class="{ off: !item.is_active }">{{ item.is_active ? '启用' : '停用 · 已封存' }}</small></h4>
+          <small v-if="!item.is_active">仅供查阅，使用新版外部规范请新增内部规范。</small>
+          <div v-else class="row-actions">
             <button type="button" :disabled="busy" class="accent" @click="openStandardDialog(item, 2)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>管理关联
             </button>
@@ -229,6 +230,7 @@
           <label for="standard-content"><b>内部规范内容</b>　{{ standardDialog.form.content.length }} / 3000</label>
           <textarea id="standard-content" v-model.trim="standardDialog.form.content" maxlength="3000" rows="6" placeholder="填写内部规范内容" />
           <label><input v-model="standardDialog.form.is_active" type="checkbox" /> 启用这条内部规范</label>
+          <p v-if="!standardDialog.form.is_active" class="dialog-message">停用后永久封存，不能再编辑、删除或重新启用。</p>
           <section v-for="group in customTagGroups" :key="group.id">
             <strong><i :style="{ backgroundColor:group.color }" />{{ group.group_name }}</strong>
             <div class="chips">
@@ -354,6 +356,7 @@ const owners = computed(() => {
   }
   return map
 })
+const archivedCount = computed(() => internalStandards.value.filter(item => !item.is_active).length)
 const sharedCount = computed(() => [...owners.value.values()].filter(codes => codes.length > 1).length)
 const filterCount = computed(() => [status.value, linkScope.value, ...Object.values(tagFilters)].filter(Boolean).length)
 
@@ -438,6 +441,10 @@ const getTagFilterOptions = (group) => {
   return values
 }
 
+const filterOptions = computed(() => Object.fromEntries(
+  filterableTagGroups.value.map(group => [getTagGroupFilterKey(group), getTagFilterOptions(group)])
+))
+
 const clearFilters = () => {
   keyword.value = status.value = linkScope.value = focusLink.value = ''
   Object.keys(tagFilters).forEach((key) => {
@@ -477,7 +484,7 @@ const fetchInternalStandards = async () => {
   for (const key of Object.keys(tagFilters)) delete tagFilters[key]
   for (const group of filterableTagGroups.value) {
     const key = getTagGroupFilterKey(group)
-    tagFilters[key] = prev[key] && getTagFilterOptions(group).some(tag => tag.tag_name === prev[key]) ? prev[key] : ''
+    tagFilters[key] = prev[key] && filterOptions.value[key].some(tag => tag.tag_name === prev[key]) ? prev[key] : ''
   }
 }
 
@@ -485,7 +492,7 @@ const fetchExternalStandards = async () => {
   const response = await axios.get('/api/external-standards', {
     params: { _ts: Date.now() }
   })
-  externalStandards.value = response.data?.items || []
+  externalStandards.value = (response.data?.items || []).filter(item => item.is_active !== false && item.standard_enabled !== false)
 }
 
 const fetchAll = async () => {
@@ -627,6 +634,7 @@ const saveTagGroups = async () => {
 }
 
 const openStandardDialog = (item = null, step = 1) => {
+  if (item && !item.is_active) return
   standardDialog.visible = true
   standardDialog.step = step
   standardDialog.error = ''
@@ -679,6 +687,7 @@ const saveStandard = async () => {
     return
   }
 
+  if (!standardDialog.form.is_active && !window.confirm('确认永久封存这条规范？封存后仅可查阅，不可编辑、删除或重新启用。')) return
   const payload = {
     user_id: currentUserId,
     content: standardDialog.form.content,

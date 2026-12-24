@@ -91,6 +91,7 @@ def workbook(items, groups, *, editable):
     sheet.auto_filter.ref = sheet.dimensions
     if editable:
         guide = [
+            ('停用与封存', '停用后永久封存，不可修改、删除或重新启用。已封存行请原样保留或从文件中移除。新版请另起一行，绑定已启用的外部规范。'),
             ('更新规范', '保留内部规范ID，修改整行。删除行不会删除库内规范；仅清空标签会解除该组关联。'),
             ('新增规范', '内部规范ID留空，系统自动编号。规范内容必填，最多 3000 字；状态填启用或停用，新增留空默认启用。'),
             ('外部规范ID', '至少填写一个有效 ID，多个用顿号或换行分隔。不同内部规范可共用外部 ID。'),
@@ -110,7 +111,7 @@ def _split(value):
     return [part.strip() for part in re.split(r'[,，、;；\s]+', value) if part.strip()]
 
 
-def _parse(cells, groups, existing, external, seen_codes, seen_new):
+def _parse(cells, groups, existing, seen_codes, seen_new):
     labels = headers(groups)
     if any(c.value is not None for c in cells[len(labels):]):
         raise ValueError('模板列之外存在数据。')
@@ -139,9 +140,6 @@ def _parse(cells, groups, existing, external, seen_codes, seen_new):
     ids = sorted(map(int, ids))
     if len(ids) != len(set(ids)):
         raise ValueError('同一行不能重复绑定相同外部规范。')
-    for number in ids:
-        if number not in external:
-            raise ValueError(f'外部规范 ID「{number}」不存在。')
     tag_ids, normalized = [], []
     for group, value in zip(groups, tag_cells):
         options = {t['tag_name']: t['id'] for t in group['tags']}
@@ -188,7 +186,19 @@ def plan_import(data, items, groups, external):
                 if all(c.value is None for c in cells):
                     continue
                 try:
-                    row, ids, tags = _parse(cells, groups, existing, external, seen_codes, seen_new)
+                    row, ids, tags = _parse(cells, groups, existing, seen_codes, seen_new)
+                    code = row[0]
+                    # Archived dependencies may no longer exist. Allow an unchanged
+                    # export to round-trip, but never let it replace an archived row.
+                    if code and not existing[code]['is_active']:
+                        if row != previous[code]:
+                            raise ValueError(f'内部规范「{code}」已封存，不可修改或重新启用。')
+                    else:
+                        for identifier in ids:
+                            if identifier not in external:
+                                raise ValueError(f'外部规范 ID「{identifier}」不存在。')
+                            if external[identifier].get('is_active') is False or external[identifier].get('standard_enabled') is False:
+                                raise ValueError(f'外部规范 ID「{identifier}」或所属版本已停用，请选择启用中的规范。')
                 except ValueError as exc:
                     counts['errors'] += 1
                     errors.append({'row': number, 'message': str(exc)})

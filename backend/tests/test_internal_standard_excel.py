@@ -25,6 +25,25 @@ def edited(rows):
 
 
 class ExchangeTests(unittest.TestCase):
+    def test_archive_is_read_only_even_when_external_disappears(self):
+        items = [dict(ITEMS[0], content='历史内容', is_active=False)]
+        original = excel.workbook(items, GROUPS, editable=True).getvalue()
+        preview, writes = excel.plan_import(original, items, GROUPS, {})
+        self.assertEqual(preview['counts']['unchanged'], 1)
+        self.assertFalse(writes)
+        for row in (['A1', '历史内容', '12', '启用', '设备'],
+                    ['A1', '改动', '13', '停用', '现场']):
+            preview, writes = excel.plan_import(edited([row]), items, GROUPS, EXTERNAL)
+            self.assertIn('已封存', preview['errors'][0]['message'])
+            self.assertFalse(writes)
+
+    def test_no_new_binding_to_inactive_version(self):
+        for flag in ('standard_enabled', 'is_active'):
+            data = edited([['', '新内容', '12、13', '启用']])
+            preview, writes = excel.plan_import(data, ITEMS, GROUPS, {12: {}, 13: {flag: False}})
+            self.assertIn('停用', preview['errors'][0]['message'])
+            self.assertFalse(writes)
+
     def test_full_grid_including_empty_tags_and_instructions(self):
         items = [*ITEMS, dict(ITEMS[0], internal_standard_id='A2', custom_tags=[], is_active=False)]
         for editable in (True, False):

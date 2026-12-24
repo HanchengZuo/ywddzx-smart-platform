@@ -10,6 +10,7 @@
           <strong>先导出当前规范，再在 Excel 中编辑</strong>
           <p>保留内部规范 ID 即更新，留空则新增。文件中未列出的规范不会被删除。</p>
           <p>每行至少填写一个外部规范 ID，多个 ID 用顿号分隔，允许多条内部规范共用。标签按群组填写，多选请换行；清空标签会解除该组关联。</p>
+          <p>停用后永久封存。已封存行请保持原样，使用新版外部规范时请另起一行。</p>
           <button :disabled="busy" @click="download('xlsx')">下载当前 Excel</button>
         </div>
         <button class="upload" :disabled="busy" @click="picker.click()">
@@ -20,7 +21,8 @@
           <summary>整库备份与恢复（JSON）</summary>
           <p>恢复将覆盖全部内部规范、标签群组和挂载关系。日常增改请使用上方 Excel。</p>
           <button :disabled="busy" @click="download('json')">导出 JSON 备份</button>
-          <button :disabled="busy" @click="restore">恢复 JSON 备份</button>
+          <p v-if="hasArchives">已有封存记录，禁止整库覆盖。请改用 Excel 增改启用中的规范。</p>
+          <button v-else :disabled="busy" @click="restore">恢复 JSON 备份</button>
         </details>
       </template>
       <template v-else>
@@ -72,7 +74,7 @@
 import { computed, ref } from 'vue'
 import axios from 'axios'
 
-const props = defineProps({ userId: { type: String, required: true } })
+const props = defineProps({ userId: { type: String, required: true }, hasArchives: Boolean })
 const emit = defineEmits(['imported', 'download', 'restore'])
 const labels = { created: '新增', updated: '更新', unchanged: '无变化', errors: '错误' }
 const modal = ref(null)

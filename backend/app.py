@@ -16377,7 +16377,7 @@ def upsert_internal_standard_fields(cur, fields):
             UPDATE inspection_internal_standards
             SET field_values = field_values - %s,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE field_values ? %s;
+            WHERE is_active AND field_values ? %s;
             """,
             (field_key, field_key),
         )
@@ -17047,7 +17047,7 @@ def fetch_external_standard_map(cur, external_standard_ids=None):
     return result
 
 
-def fetch_internal_links_by_external_ids(cur, external_standard_ids):
+def fetch_internal_links_by_external_ids(cur, external_standard_ids, *, include_archived=False):
     ids = [int(item) for item in external_standard_ids if str(item).strip()]
     if not ids:
         return {}
@@ -17066,10 +17066,10 @@ def fetch_internal_links_by_external_ids(cur, external_standard_ids):
             s.content
         FROM inspection_internal_standard_links l
         JOIN inspection_internal_standards s ON s.id = l.internal_standard_id
-        WHERE l.external_standard_id = ANY(%s)
+        WHERE l.external_standard_id = ANY(%s) AND (s.is_active OR %s)
         ORDER BY l.external_standard_id, s.internal_standard_id;
         """,
-        (ids,),
+        (ids, include_archived),
     )
     result = {}
     for row in cur.fetchall():
@@ -25350,7 +25350,9 @@ def get_external_standards():
             disabled = disabled_standard_ids(cur)
             external_map = {key: value for key, value in external_map.items() if key not in disabled}
         conn.commit()
-        internal_links = fetch_internal_links_by_external_ids(cur, external_map.keys())
+        internal_links = fetch_internal_links_by_external_ids(
+            cur, external_map.keys(), include_archived=request.args.get('active_only') != '1'
+        )
         items = []
         for item in external_map.values():
             if table_id and str(item.get("inspection_table_id")) != table_id:
@@ -25389,6 +25391,9 @@ def get_inspection_internal_standards():
         ):
             return jsonify({"success": False, "error": "当前账号无权访问巡检规范库。"}), 403
 
+        include_archived = (request.args.get('include_archived') == '1'
+                            and request.args.get('active_only') != '1'
+                            and can_view_inspection_standards(cur, user))
         cur.execute(
             """
             SELECT
@@ -25402,9 +25407,9 @@ def get_inspection_internal_standards():
                 TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') AS created_at,
                 TO_CHAR(updated_at, 'YYYY-MM-DD HH24:MI') AS updated_at
             FROM inspection_internal_standards
-            WHERE is_active = TRUE
+            WHERE is_active OR %s
             ORDER BY internal_standard_id ASC;
-            """
+            """, (include_archived,)
         )
         rows = cur.fetchall()
         fields = [dict(field) for field in get_internal_standard_fields(cur)]
@@ -25692,6 +25697,18 @@ def get_management_internal_standard_tag_groups():
         close_db_resources(cur, conn)
 
 
+def archived_tag_bindings(cur):
+    cur.execute("""
+        SELECT l.internal_standard_id, t.id, t.tag_name, g.id AS group_id, g.group_name
+        FROM inspection_internal_standard_tag_links l
+        JOIN inspection_internal_standards i ON i.id=l.internal_standard_id
+        JOIN inspection_internal_standard_tags t ON t.id=l.tag_id
+        JOIN inspection_internal_standard_tag_groups g ON g.id=t.group_id
+        WHERE NOT i.is_active ORDER BY l.internal_standard_id,t.id
+    """)
+    return cur.fetchall()
+
+
 @app.route("/api/management/internal-standards/tag-groups", methods=["PUT"])
 def update_management_internal_standard_tag_groups():
     data = request.get_json(silent=True) or {}
@@ -25705,7 +25722,11 @@ def update_management_internal_standard_tag_groups():
         ensure_internal_standard_schema(cur)
         conn.commit()
         require_management_user(cur, user_id, "manage_internal_standards")
+        cur.execute("LOCK TABLE inspection_internal_standards IN SHARE MODE")
+        before = archived_tag_bindings(cur)
         upsert_internal_standard_tag_groups(cur, groups)
+        if archived_tag_bindings(cur) != before:
+            raise ValueError("已封存规范使用的标签或群组不能改名、删除，请新增标签。")
         conn.commit()
         return jsonify(
             {
@@ -25757,6 +25778,7 @@ def create_management_internal_standard():
         ensure_internal_standard_schema(cur)
         conn.commit()
         require_management_user(cur, user_id, "manage_internal_standards")
+        require_active_standards(cur, [link["external_standard_id"] for link in links])
         path_values = [content]
         field_values = {}
         internal_standard_id = generate_internal_standard_id(cur, content)
@@ -25833,15 +25855,18 @@ def update_management_internal_standard(standard_id):
         ensure_internal_standard_schema(cur)
         conn.commit()
         require_management_user(cur, user_id, "manage_internal_standards")
+        require_active_standards(cur, [link["external_standard_id"] for link in links])
         path_values = [content]
         field_values = {}
         cur.execute(
-            "SELECT id, internal_standard_id FROM inspection_internal_standards WHERE id = %s LIMIT 1;",
+            "SELECT id, internal_standard_id, is_active FROM inspection_internal_standards WHERE id = %s FOR UPDATE;",
             (standard_id,),
         )
         existing_standard = cur.fetchone()
         if not existing_standard:
             return jsonify({"success": False, "error": "内部规范不存在。"}), 404
+        if not existing_standard["is_active"]:
+            raise ValueError("该内部规范已封存，不可修改或重新启用，请新增内部规范。")
         cur.execute(
             """
             UPDATE inspection_internal_standards
@@ -25895,12 +25920,12 @@ def delete_management_internal_standard(standard_id):
         conn.commit()
         require_management_user(cur, user_id, "manage_internal_standards")
         cur.execute(
-            "DELETE FROM inspection_internal_standards WHERE id = %s RETURNING internal_standard_id;",
+            "DELETE FROM inspection_internal_standards WHERE id = %s AND is_active RETURNING internal_standard_id;",
             (standard_id,),
         )
         row = cur.fetchone()
         if not row:
-            return jsonify({"success": False, "error": "内部规范不存在。"}), 404
+            return jsonify({"success": False, "error": "内部规范不存在或已封存，不可删除。"}), 404
         conn.commit()
         return jsonify({"success": True, "message": f"内部规范 {row['internal_standard_id']} 已删除。"})
     except PermissionError as exc:
@@ -25916,16 +25941,16 @@ def delete_management_internal_standard(standard_id):
 
 
 def internal_excel_state(cur, ids=None, external_map=None):
-    # Only the public filtered export passes IDs. It must never include disabled rows.
+    # Library exports include archived rows with their status; registration is active-only.
     cur.execute("""
         SELECT id, internal_standard_id, path_values, field_values, content, is_active, updated_at
         FROM inspection_internal_standards
-        WHERE %s OR (is_active AND id = ANY(%s))
+        WHERE %s OR id = ANY(%s)
         ORDER BY internal_standard_id
     """, (ids is None, ids or []))
     rows = cur.fetchall()
     if ids is not None and len(rows) != len(ids):
-        raise ValueError("部分规范已停用或删除，请刷新后再导出。")
+        raise ValueError("部分规范已删除，请刷新后再导出。")
     row_ids = [r["id"] for r in rows]
     links = fetch_internal_standard_links(cur, row_ids, external_map)
     tags = fetch_internal_standard_custom_tags(cur, row_ids)
@@ -26012,6 +26037,7 @@ def import_internal_excel(action):
             if not token:
                 raise ValueError("请先上传预览，再确认导入。")
             cur.execute("SET LOCAL lock_timeout = '5s'")
+            cur.execute("LOCK TABLE inspection_tables, checklist_standard_registry, external_standard_status IN SHARE MODE")
             cur.execute("""LOCK TABLE inspection_internal_standards, inspection_internal_standard_links,
                            inspection_internal_standard_tag_groups, inspection_internal_standard_tags,
                            inspection_internal_standard_tag_links IN SHARE ROW EXCLUSIVE MODE""")
@@ -26149,12 +26175,21 @@ def import_management_internal_standards():
         conn.commit()
         require_management_user(cur, user_id, "manage_internal_standards")
 
+        cur.execute("LOCK TABLE inspection_tables, checklist_standard_registry, external_standard_status IN SHARE MODE")
+        cur.execute("LOCK TABLE inspection_internal_standards IN SHARE ROW EXCLUSIVE MODE")
+        cur.execute("SELECT 1 FROM inspection_internal_standards WHERE NOT is_active LIMIT 1")
+        if cur.fetchone():
+            raise ValueError("规范库含已封存记录，不能整库覆盖。请通过 Excel 增改启用中的规范。")
         external_ids = [
             link["external_standard_id"]
             for item in standards
             for link in item["external_links"]
         ]
         external_map = fetch_external_standard_map(cur, external_ids)
+        disabled = disabled_standard_ids(cur)
+        for item in standards:
+            if any(int(link["external_standard_id"]) in disabled for link in item["external_links"]):
+                item["is_active"] = False
         for external_id in external_ids:
             if int(external_id) not in external_map:
                 raise ValueError(f"外部规范ID【{external_id}】不存在，无法导入。")

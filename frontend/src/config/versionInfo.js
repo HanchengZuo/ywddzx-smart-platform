@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.6', date: '2026-12-24', title: '内部规范停用封存',
+    summary: '关联外部规范或所属检查表版本停用时，内部规范永久封存。历史记录可筛选、查阅和导出，不再参与新登记，不能修改或删除。' },
   { version: 'v16.5', date: '2026-12-24', title: '巡检规范库管理与关联操作优化',
     summary: '支持按外部规范反查共用关系，关联面板可跨页选择、对照已选内容、撤销解除操作，并展示本次新增与待解除数量。' },
   { version: 'v16.4', date: '2026-12-24', title: '巡检规范库查阅与表格导出优化',

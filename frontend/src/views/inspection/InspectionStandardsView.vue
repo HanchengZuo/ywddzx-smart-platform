@@ -33,14 +33,20 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <input v-model.trim="keyword" type="search" aria-label="搜索规范" placeholder="搜索规范 ID、正文、标签或检查表" />
         </label>
-        <button v-if="filterableTagGroups.length" type="button" class="toggle" aria-controls="standard-filters"
+        <button type="button" class="toggle" aria-controls="standard-filters"
           :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="17" r="2"/></svg>
           {{ filtersOpen ? '收起' : '筛选' }}<b v-if="activeFilterCount">{{ activeFilterCount }}</b>
         </button>
         <button class="reset" type="button" :disabled="!keyword && !activeFilterCount" @click="resetFilters">重置</button>
       </div>
-      <div v-if="filterableTagGroups.length" v-show="filtersOpen" id="standard-filters" class="filters">
+      <div v-show="filtersOpen" id="standard-filters" class="filters">
+        <label>
+          <span>规范状态</span>
+          <select v-model="status" :class="{ applied: status }">
+            <option value="">全部</option><option value="on">启用</option><option value="off">停用 · 已封存</option>
+          </select>
+        </label>
         <label v-for="group in filterableTagGroups" :key="getTagGroupFilterKey(group)">
           <span>{{ group.group_name }}</span>
           <select v-model="tagFilters[getTagGroupFilterKey(group)]"
@@ -71,7 +77,7 @@
         <div ref="results" class="results">
           <button v-for="item in paginatedStandards" :key="item.id" type="button" class="entry"
             :aria-current="activeStandard.id === item.id && !isMobile" @click="selectStandard(item)">
-            <span class="entry-head"><b>{{ item.internal_standard_id }}</b>
+            <span class="entry-head"><b>{{ item.internal_standard_id }}<span v-if="!item.is_active" class="archived">已封存</span></b>
               <small>{{ item.linked_externals?.length ? '关联 ' + item.linked_externals.length + ' 条' : '未关联' }}
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
               </small>
@@ -100,7 +106,7 @@
 
       <component :is="isMobile ? 'dialog' : 'section'" ref="reader" class="reader panel" aria-labelledby="standard-title">
         <div class="pane-head">
-          <h3 id="standard-title">内部规范 <span class="id">{{ activeStandard.internal_standard_id }}</span></h3>
+          <h3 id="standard-title">内部规范 <span class="id">{{ activeStandard.internal_standard_id }}</span><span v-if="!activeStandard.is_active" class="archived">已封存</span></h3>
           <button v-if="isMobile" type="button" aria-label="关闭详情" @click="reader.close()">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg>
           </button>
@@ -160,6 +166,7 @@ const results = ref(null)
 const loadError = ref('')
 const formats = [{ label: 'PDF', value: 'pdf' }, { label: 'Excel', value: 'xlsx' }]
 const keyword = ref('')
+const status = ref('')
 const page = ref(1)
 const pageSize = ref(8)
 const isMobile = ref(window.matchMedia('(max-width: 768px)').matches)
@@ -169,7 +176,7 @@ const tagFilters = reactive({})
 const linkedCount = computed(() => standards.value.filter((item) => item.linked_externals?.length).length)
 const filterableTagGroups = computed(() => tagGroups.value.filter((group) => group.is_filterable))
 const activeFilterCount = computed(() =>
-  Object.values(tagFilters).filter(value => value !== FILTER_ALL_VALUE).length
+  Number(Boolean(status.value)) + Object.values(tagFilters).filter(value => value !== FILTER_ALL_VALUE).length
 )
 
 const detailFields = (text) => text.split('\n').map(line => {
@@ -186,6 +193,7 @@ const getTagGroupFilterKey = (group) => String(group.id || group.group_type || g
 const filteredStandards = computed(() => {
   const text = keyword.value.toLowerCase()
   return standards.value.filter((item) => {
+    if (status.value && item.is_active !== (status.value === 'on')) return false
     const tagText = (item.tags || []).map((tag) => `${tag.group_name} ${tag.tag_name}`).join(' ')
     const keywordMatched = !text || [
       item.internal_standard_id,
@@ -235,6 +243,7 @@ const filterOptions = computed(() => Object.fromEntries(
 ))
 
 const resetFilters = () => {
+  status.value = ''
   keyword.value = ''
   Object.keys(tagFilters).forEach((key) => {
     tagFilters[key] = FILTER_ALL_VALUE
@@ -263,6 +272,7 @@ const formatExportDateTime = (date = new Date()) => {
 const buildExportFilterSummary = () => {
   const parts = []
   const text = keyword.value.trim()
+  if (status.value) parts.push(status.value === 'on' ? '启用' : '已封存')
   if (text) parts.push(`关键词：${text}`)
   filterableTagGroups.value.forEach((group) => {
     const value = String(tagFilters[getTagGroupFilterKey(group)] || FILTER_ALL_VALUE).trim()
@@ -299,7 +309,7 @@ const buildStandardsExportDocument = () => {
           <span class="row-index">${index + 1}</span>
           <strong>${escapeHtml(item.internal_standard_id || '-')}</strong>
         </div>
-        <span>关联外部规范 ${item.linked_externals?.length || 0} 条</span>
+        <span>${item.is_active ? '' : '已封存 · '}关联外部规范 ${item.linked_externals?.length || 0} 条</span>
       </div>
       <div class="field-grid">
         ${buildExportFieldItems(item)}
@@ -616,7 +626,7 @@ const fetchStandards = async () => {
   try {
     loading.value = true
     const response = await axios.get('/api/inspection-internal-standards', {
-      params: { _ts: Date.now() }
+      params: { _ts: Date.now(), include_archived: '1' }
     })
     tagGroups.value = response.data?.tag_groups || []
     ensureTagFilters()
@@ -628,7 +638,7 @@ const fetchStandards = async () => {
   }
 }
 
-watch([keyword, tagFilters, pageSize], () => {
+watch([keyword, status, tagFilters, pageSize], () => {
   page.value = 1
 })
 
@@ -823,6 +833,7 @@ h3, h4 { font-size: 16px; }
   border-color: #9cdad1;
   box-shadow: inset 3px 0 var(--teal);
 }
+.archived { display: inline-block; padding: 3px 7px; color: #576e84; background: #edf1f5; font-size: 12px; border-radius: 6px; margin-left: 6px; }
 .entry-head b { color: var(--teal); font-size: 15px; }
 .entry small { flex-shrink: 0; color: var(--muted); font-size: 12px; gap: 3px; }
 .entry svg, .pages svg { height: 15px; width: 15px; }
