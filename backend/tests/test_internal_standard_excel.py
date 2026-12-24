@@ -25,6 +25,18 @@ def edited(rows):
 
 
 class ExchangeTests(unittest.TestCase):
+    def test_full_grid_including_empty_tags_and_instructions(self):
+        items = [*ITEMS, dict(ITEMS[0], internal_standard_id='A2', custom_tags=[], is_active=False)]
+        for editable in (True, False):
+            book = load_workbook(excel.workbook(items, GROUPS, editable=editable))
+            self.assertIsNone(book.active['E3'].value)
+            for sheet in book:
+                for row in sheet:
+                    for cell in row:
+                        for edge in ('left', 'right', 'top', 'bottom'):
+                            self.assertEqual(getattr(cell.border, edge).style, 'thin',
+                                             f'{sheet.title} {cell.coordinate} {edge}')
+
     def test_unchanged_round_trip_and_formula_text(self):
         data = excel.workbook(ITEMS, GROUPS, editable=True).getvalue()
         self.assertEqual(load_workbook(BytesIO(data)).active['B2'].data_type, 's')

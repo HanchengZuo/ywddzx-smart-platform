@@ -1,205 +1,136 @@
 <template>
-  <div v-if="hasPermission" class="page-shell standards-page">
-    <div class="page-header card-surface">
-      <div>
-        <div class="page-kicker">巡检系统</div>
-        <h2>巡检规范库（内部）</h2>
-        <p class="page-desc">业务督导中心部门通过整理归纳外部规范库，从而自建形成的内部巡检规范库。</p>
-      </div>
-      <div class="header-badges">
-        <span class="status-pill info">内部规范 {{ filteredStandards.length }}</span>
-        <span class="status-pill success">已挂载 {{ linkedCount }}</span>
-      </div>
-    </div>
-
-    <div class="filter-card card-surface">
-      <div class="filter-card-head">
-        <div>
-          <strong>筛选规范</strong>
-          <span>导出会使用当前筛选后的全部内部规范</span>
-        </div>
-        <div class="filter-result-chip">当前 {{ filteredStandards.length }} 条</div>
-      </div>
-
-      <div class="filter-layout">
-        <label class="filter-item keyword-filter">
-          <span>关键词搜索</span>
-          <input v-model.trim="keyword" type="search" placeholder="搜索内部规范ID、规范内容、标签或外部规范ID" />
-        </label>
-
-        <div v-if="filterableTagGroups.length" class="filter-fields">
-          <label v-for="group in filterableTagGroups" :key="getTagGroupFilterKey(group)" class="filter-item">
-            <span>{{ group.group_name }}</span>
-            <select v-model="tagFilters[getTagGroupFilterKey(group)]">
-              <option :value="FILTER_ALL_VALUE">全部</option>
-              <option v-for="tag in getTagFilterOptions(group)" :key="tag.tag_key || tag.tag_name" :value="tag.tag_name">
-                {{ tag.tag_name }}
-              </option>
-            </select>
-          </label>
-        </div>
-
-        <div class="filter-actions">
-          <button v-if="hasActiveTagFilters" class="btn btn-light" type="button" @click="clearTagFilters">
-            清空筛选
-          </button>
-          <select v-model="exportFormat" class="export-format" aria-label="导出格式" :disabled="exporting">
-            <option value="pdf">PDF 文档</option>
-            <option value="xlsx">Excel 表格</option>
-          </select>
-          <button class="btn btn-primary" type="button" :disabled="loading || exporting || !filteredStandards.length"
-            @click="exportFilteredStandards">
-            {{ exporting ? '生成中...' : '导出数据' }}
-          </button>
-          <button class="btn btn-secondary" type="button" :disabled="loading" @click="fetchStandards">
-            {{ loading ? '刷新中...' : '刷新数据' }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <div class="content-grid">
-      <section class="list-card card-surface">
-        <div class="list-toolbar">
+  <div v-if="hasPermission" class="library">
+    <section class="library-tools panel" aria-label="规范查询与导出">
+      <div class="masthead">
+        <div class="identity">
+          <span class="book-mark">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Zm0 0v14M5 9l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1"/>
+            </svg>
+          </span>
           <div>
-            <div class="list-count">共 {{ filteredStandards.length }} 条内部规范</div>
-            <div class="list-page-info">第 {{ page }} / {{ totalPages }} 页</div>
+            <h2>巡检规范库 <span>内部</span></h2>
+            <div class="stats">共 <b>{{ standards.length }}</b> 条规范<span></span>已关联外部规范 <b>{{ linkedCount }}</b> 条</div>
           </div>
         </div>
-
-        <div class="standard-list">
-          <button v-for="item in paginatedStandards" :key="item.id" type="button" class="standard-card"
-            :class="{ active: activeStandard?.id === item.id }" @click="selectStandard(item)">
-            <div class="standard-card-top">
-              <span class="internal-code">{{ item.internal_standard_id }}</span>
-              <span :class="['status-pill', item.linked_externals?.length ? 'success' : 'neutral']">
-                {{ item.linked_externals?.length ? `关联 ${item.linked_externals.length}` : '未关联外部规范' }}
-              </span>
-            </div>
-            <p class="standard-content-preview">{{ getStandardContent(item) || '暂无规范内容' }}</p>
-            <div class="standard-tag-cloud">
-              <span v-for="tag in item.tags || []" :key="`${item.id}-${tag.group_type}-${tag.tag_name}`"
-                class="standard-tag-chip" :style="{ '--tag-color': tag.color || '#2563eb' }">
-                <em>{{ tag.group_name }}</em>{{ tag.tag_name }}
-              </span>
-              <span v-if="!(item.tags || []).length" class="empty-inline">暂无标签</span>
-            </div>
+        <div class="actions">
+          <button class="refresh" type="button" :disabled="loading" @click="fetchStandards" aria-label="刷新数据" title="刷新数据">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-1.6 5M20 5v6h-6"/></svg>
           </button>
-
-          <div v-if="!loading && !filteredStandards.length" class="empty-block">
-            暂无内部巡检规范。
+          <div class="formats" role="group" aria-label="导出格式">
+            <button v-for="format in formats" :key="format.value" type="button" :disabled="exporting"
+              :aria-pressed="exportFormat === format.value" @click="exportFormat = format.value">{{ format.label }}</button>
           </div>
-          <div v-if="loading" class="empty-block">正在加载内部巡检规范...</div>
-        </div>
-
-        <div v-if="filteredStandards.length" class="pagination-bar">
-          <button class="btn btn-secondary btn-sm" type="button" :disabled="page <= 1" @click="goToPage(1)">首页</button>
-          <button class="btn btn-secondary btn-sm" type="button" :disabled="page <= 1"
-            @click="goToPage(page - 1)">上一页</button>
-          <button v-for="item in visiblePageItems" :key="item.key" type="button" class="page-btn"
-            :class="{ active: item.value === page }" :disabled="item.type === 'ellipsis'" @click="goToPage(item.value)">
-            {{ item.type === 'ellipsis' ? '...' : item.value }}
+          <button class="download" type="button" :disabled="loading || exporting || !filteredStandards.length"
+            title="导出全部符合筛选条件的规范，包含其他页" @click="exportFilteredStandards">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+            {{ exporting ? '生成中…' : '导出 ' + filteredStandards.length + ' 条' }}
           </button>
-          <button class="btn btn-secondary btn-sm" type="button" :disabled="page >= totalPages"
-            @click="goToPage(page + 1)">下一页</button>
-          <button class="btn btn-secondary btn-sm" type="button" :disabled="page >= totalPages"
-            @click="goToPage(totalPages)">末页</button>
         </div>
-      </section>
-
-      <section class="detail-card card-surface">
-        <template v-if="activeStandard">
-          <div class="detail-head">
-            <div>
-              <div class="section-kicker">内部规范详情</div>
-              <h3>{{ activeStandard.internal_standard_id }}</h3>
-              <p>{{ getStandardContent(activeStandard) || '暂无规范内容' }}</p>
-            </div>
-          </div>
-
-          <div class="detail-block">
-            <strong>内部规范内容</strong>
-            <div class="internal-content-block">{{ getStandardContent(activeStandard) || '-' }}</div>
-          </div>
-
-          <div class="detail-block">
-            <strong>规范标签</strong>
-            <div class="standard-tag-cloud detail-tags">
-              <span v-for="tag in activeStandard.tags || []" :key="`${activeStandard.id}-detail-${tag.group_type}-${tag.tag_name}`"
-                class="standard-tag-chip" :style="{ '--tag-color': tag.color || '#2563eb' }">
-                <em>{{ tag.group_name }}</em>{{ tag.tag_name }}
-              </span>
-              <span v-if="!(activeStandard.tags || []).length" class="empty-inline">暂无标签</span>
-            </div>
-          </div>
-
-          <div class="detail-block">
-            <strong>关联外部规范</strong>
-            <div v-if="activeStandard.linked_externals?.length" class="external-link-list">
-              <article v-for="link in activeStandard.linked_externals" :key="link.external_standard_id"
-                class="external-link-card">
-                <div>
-                  <span>外部规范ID {{ link.external_standard_id }}</span>
-                  <strong>{{ link.inspection_table_name || '未知检查表' }}</strong>
-                </div>
-                <p>{{ link.standard_detail_text || '暂无外部规范详情。' }}</p>
-              </article>
-            </div>
-            <div v-else class="empty-inline">这条内部规范暂未挂载外部规范。</div>
-          </div>
-        </template>
-
-        <div v-else class="empty-block detail-empty">
-          请选择一条内部巡检规范查看详情。
-        </div>
-      </section>
-    </div>
-
-    <Teleport to="body">
-      <div v-if="mobileDialogVisible && activeStandard" class="mobile-detail-modal"
-        @click.self="mobileDialogVisible = false">
-        <section class="mobile-detail-sheet card-surface">
-          <div class="modal-handle"></div>
-          <button class="modal-close" type="button" @click="mobileDialogVisible = false">×</button>
-          <div class="section-kicker">内部规范详情</div>
-          <h3>{{ activeStandard.internal_standard_id }}</h3>
-          <p class="path-line">{{ getStandardContent(activeStandard) || '暂无规范内容' }}</p>
-          <div class="detail-block">
-            <strong>内部规范内容</strong>
-            <div class="internal-content-block">{{ getStandardContent(activeStandard) || '-' }}</div>
-          </div>
-          <div class="detail-block">
-            <strong>规范标签</strong>
-            <div class="standard-tag-cloud detail-tags">
-              <span v-for="tag in activeStandard.tags || []" :key="`${activeStandard.id}-mobile-${tag.group_type}-${tag.tag_name}`"
-                class="standard-tag-chip" :style="{ '--tag-color': tag.color || '#2563eb' }">
-                <em>{{ tag.group_name }}</em>{{ tag.tag_name }}
-              </span>
-              <span v-if="!(activeStandard.tags || []).length" class="empty-inline">暂无标签</span>
-            </div>
-          </div>
-          <div class="detail-block">
-            <strong>关联外部规范</strong>
-            <div v-if="activeStandard.linked_externals?.length" class="external-link-list">
-              <article v-for="link in activeStandard.linked_externals" :key="link.external_standard_id"
-                class="external-link-card">
-                <span>外部规范ID {{ link.external_standard_id }}</span>
-                <strong>{{ link.inspection_table_name || '未知检查表' }}</strong>
-                <p>{{ link.standard_detail_text || '暂无外部规范详情。' }}</p>
-              </article>
-            </div>
-            <div v-else class="empty-inline">这条内部规范暂未挂载外部规范。</div>
-          </div>
-        </section>
       </div>
-    </Teleport>
-  </div>
+      <div class="query">
+        <label class="search-box">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input v-model.trim="keyword" type="search" aria-label="搜索规范" placeholder="搜索规范 ID、正文、标签或检查表" />
+        </label>
+        <button v-if="filterableTagGroups.length" type="button" class="toggle" aria-controls="standard-filters"
+          :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+          {{ filtersOpen ? '收起' : '筛选' }}<b v-if="activeFilterCount">{{ activeFilterCount }}</b>
+        </button>
+        <button class="reset" type="button" :disabled="!keyword && !activeFilterCount" @click="resetFilters">重置</button>
+      </div>
+      <div v-if="filterableTagGroups.length" v-show="filtersOpen" id="standard-filters" class="filters">
+        <label v-for="group in filterableTagGroups" :key="getTagGroupFilterKey(group)">
+          <span>{{ group.group_name }}</span>
+          <select v-model="tagFilters[getTagGroupFilterKey(group)]"
+            :class="{ applied: tagFilters[getTagGroupFilterKey(group)] !== FILTER_ALL_VALUE }">
+            <option :value="FILTER_ALL_VALUE">全部</option>
+            <option v-for="tag in filterOptions[getTagGroupFilterKey(group)]" :key="tag.tag_key || tag.tag_name" :value="tag.tag_name">
+              {{ tag.tag_name }}
+            </option>
+          </select>
+        </label>
+      </div>
+    </section>
 
-  <div v-else class="card-surface permission-card">
-    <div class="permission-icon">!</div>
-    <div class="permission-title">无权限访问</div>
-    <div class="permission-desc">当前账号无权访问巡检规范库。</div>
+    <div v-if="loadError" role="alert" class="notice panel">{{ loadError }} <button type="button" @click="fetchStandards">重试</button></div>
+    <div v-if="loading && !standards.length" class="notice panel" role="status">正在加载规范…</div>
+    <div v-else-if="!filteredStandards.length && !loadError" class="notice panel" role="status">
+      {{ standards.length ? '未找到符合条件的规范' : '暂无内部规范' }}
+      <button v-if="standards.length" type="button" @click="resetFilters">清空筛选</button>
+    </div>
+    <div v-else-if="activeStandard" class="workspace-grid" :class="{ compact: !filtersOpen || !filterableTagGroups.length }">
+      <section ref="catalog" class="catalog panel" aria-label="规范清单">
+        <div class="pane-head">
+          <h3>规范清单 <span class="count" aria-live="polite">{{ filteredStandards.length }}</span></h3>
+          <select v-model.number="pageSize" aria-label="每页条数">
+            <option v-for="size in [8, 16, 32]" :key="size" :value="size">{{ size }} 条 / 页</option>
+          </select>
+        </div>
+        <div ref="results" class="results">
+          <button v-for="item in paginatedStandards" :key="item.id" type="button" class="entry"
+            :aria-current="activeStandard.id === item.id && !isMobile" @click="selectStandard(item)">
+            <span class="entry-head"><b>{{ item.internal_standard_id }}</b>
+              <small>{{ item.linked_externals?.length ? '关联 ' + item.linked_externals.length + ' 条' : '未关联' }}
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+              </small>
+            </span>
+            <span class="preview">{{ getStandardContent(item) || '暂无规范内容' }}</span>
+            <span v-if="item.custom_tags?.length" class="mini-tags">
+              <span v-for="tag in item.custom_tags.slice(0, 2)" :key="tag.id">{{ tag.tag_name }}</span>
+              <small v-if="item.custom_tags.length > 2">+{{ item.custom_tags.length - 2 }}</small>
+            </span>
+          </button>
+        </div>
+        <nav v-if="totalPages > 1" class="pages" aria-label="规范翻页">
+          <button type="button" aria-label="上一页" :disabled="page === 1" @click="goToPage(page - 1)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+          </button>
+          <template v-for="item in visiblePageItems" :key="item.key">
+            <span v-if="item.type === 'ellipsis'">…</span>
+            <button v-else type="button" :aria-current="page === item.value ? 'page' : undefined"
+              @click="goToPage(item.value)">{{ item.value }}</button>
+          </template>
+          <button type="button" aria-label="下一页" :disabled="page === totalPages" @click="goToPage(page + 1)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+          </button>
+        </nav>
+      </section>
+
+      <component :is="isMobile ? 'dialog' : 'section'" ref="reader" class="reader panel" aria-labelledby="standard-title">
+        <div class="pane-head">
+          <h3 id="standard-title">内部规范 <span class="id">{{ activeStandard.internal_standard_id }}</span></h3>
+          <button v-if="isMobile" type="button" aria-label="关闭详情" @click="reader.close()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg>
+          </button>
+        </div>
+        <div :key="activeStandard.id" class="reading">
+          <p class="body-text">{{ getStandardContent(activeStandard) || '暂无规范内容' }}</p>
+          <div v-if="activeStandard.custom_tags?.length" class="tags">
+            <span v-for="tag in activeStandard.custom_tags" :key="tag.id">
+              <i :style="{ backgroundColor: tag.color || '#108579' }"></i>{{ tag.group_name }}<b>{{ tag.tag_name }}</b>
+            </span>
+          </div>
+          <h4>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>
+            关联外部规范 <span class="count">{{ activeStandard.linked_externals?.length || 0 }}</span>
+          </h4>
+          <article v-for="link in activeStandard.linked_externals" :key="link.external_standard_id" class="reference">
+            <h5><span>外部 ID {{ link.external_standard_id }}</span>{{ link.inspection_table_name || '未知检查表' }}</h5>
+            <dl v-if="link.standard_detail_text">
+              <div v-for="(field, index) in detailFields(link.standard_detail_text)" :key="index">
+                <dt v-if="field.label">{{ field.label }}</dt><dd>{{ field.value }}</dd>
+              </div>
+            </dl>
+            <p v-else>暂无外部规范详情</p>
+          </article>
+          <p v-if="!activeStandard.linked_externals?.length">暂无关联的外部规范</p>
+        </div>
+      </component>
+    </div>
   </div>
+  <div v-else role="alert">当前账号无权访问巡检规范库。</div>
 </template>
 
 <script setup>
@@ -208,10 +139,10 @@ import { downloadStandardFile } from '../../utils/standardDownload.js'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 const currentRole = localStorage.getItem('user_role') || ''
-let localPermissions = {}
+let localPermissions
 try {
-  localPermissions = JSON.parse(localStorage.getItem('permissions') || '{}')
-} catch (error) {
+  localPermissions = JSON.parse(localStorage.getItem('permissions') || '{}') || {}
+} catch {
   localPermissions = {}
 }
 
@@ -222,20 +153,30 @@ const exporting = ref(false)
 const exportFormat = ref('pdf')
 const standards = ref([])
 const tagGroups = ref([])
-const activeStandard = ref(null)
+const selectedId = ref(null)
+const reader = ref(null)
+const catalog = ref(null)
+const results = ref(null)
+const loadError = ref('')
+const formats = [{ label: 'PDF', value: 'pdf' }, { label: 'Excel', value: 'xlsx' }]
 const keyword = ref('')
 const page = ref(1)
-const pageSize = 8
-const mobileDialogVisible = ref(false)
-const isMobile = ref(false)
+const pageSize = ref(8)
+const isMobile = ref(window.matchMedia('(max-width: 768px)').matches)
+const filtersOpen = ref(!isMobile.value)
 const tagFilters = reactive({})
 
 const linkedCount = computed(() => standards.value.filter((item) => item.linked_externals?.length).length)
 const filterableTagGroups = computed(() => tagGroups.value.filter((group) => group.is_filterable))
-const hasActiveTagFilters = computed(() => {
-  return filterableTagGroups.value.some((group) => {
-    return String(tagFilters[getTagGroupFilterKey(group)] || FILTER_ALL_VALUE).trim() !== FILTER_ALL_VALUE
-  })
+const activeFilterCount = computed(() =>
+  Object.values(tagFilters).filter(value => value !== FILTER_ALL_VALUE).length
+)
+
+const detailFields = (text) => text.split('\n').map(line => {
+  const split = line.indexOf('：')
+  return split > 0
+    ? { label: line.slice(0, split), value: line.slice(split + 1) }
+    : { label: '', value: line }
 })
 
 const getStandardContent = (item) => String(item?.content || item?.standard_detail_text || '').trim()
@@ -289,7 +230,12 @@ const ensureTagFilters = () => {
   })
 }
 
-const clearTagFilters = () => {
+const filterOptions = computed(() => Object.fromEntries(
+  filterableTagGroups.value.map(group => [getTagGroupFilterKey(group), getTagFilterOptions(group)])
+))
+
+const resetFilters = () => {
+  keyword.value = ''
   Object.keys(tagFilters).forEach((key) => {
     tagFilters[key] = FILTER_ALL_VALUE
   })
@@ -620,7 +566,7 @@ const exportFilteredStandards = async () => {
   }
 }
 
-const totalPages = computed(() => Math.max(1, Math.ceil(filteredStandards.value.length / pageSize)))
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredStandards.value.length / pageSize.value)))
 
 const visiblePageItems = computed(() => {
   const total = totalPages.value
@@ -640,19 +586,24 @@ const visiblePageItems = computed(() => {
 })
 
 const paginatedStandards = computed(() => {
-  const start = (page.value - 1) * pageSize
-  return filteredStandards.value.slice(start, start + pageSize)
+  const start = (page.value - 1) * pageSize.value
+  return filteredStandards.value.slice(start, start + pageSize.value)
 })
+
+const activeStandard = computed(() =>
+  paginatedStandards.value.find(item => item.id === selectedId.value) || paginatedStandards.value[0]
+)
 
 const goToPage = (target) => {
   const next = Number.parseInt(target, 10)
   if (!Number.isFinite(next)) return
   page.value = Math.min(Math.max(next, 1), totalPages.value)
+  if (isMobile.value) catalog.value?.scrollIntoView({ block: 'start' })
 }
 
 const selectStandard = (item) => {
-  activeStandard.value = item
-  if (isMobile.value) mobileDialogVisible.value = true
+  selectedId.value = item.id
+  if (isMobile.value) reader.value.showModal()
 }
 
 const syncViewport = () => {
@@ -660,7 +611,8 @@ const syncViewport = () => {
 }
 
 const fetchStandards = async () => {
-  if (!hasPermission) return
+  if (!hasPermission || loading.value) return
+  loadError.value = ''
   try {
     loading.value = true
     const response = await axios.get('/api/inspection-internal-standards', {
@@ -669,25 +621,25 @@ const fetchStandards = async () => {
     tagGroups.value = response.data?.tag_groups || []
     ensureTagFilters()
     standards.value = response.data?.items || []
-    if (!activeStandard.value || !standards.value.some((item) => item.id === activeStandard.value.id)) {
-      activeStandard.value = standards.value[0] || null
-    }
+  } catch {
+    loadError.value = standards.value.length ? '刷新失败，仍显示上次加载的规范。' : '规范加载失败，请检查网络后重试。'
   } finally {
     loading.value = false
   }
 }
 
-watch(keyword, () => {
+watch([keyword, tagFilters, pageSize], () => {
   page.value = 1
 })
-
-watch(tagFilters, () => {
-  page.value = 1
-}, { deep: true })
 
 watch(filteredStandards, () => {
   if (page.value > totalPages.value) page.value = totalPages.value
 })
+
+watch(paginatedStandards, () => {
+  selectedId.value = activeStandard.value?.id
+  if (results.value) results.value.scrollTop = 0
+}, { flush: 'post' })
 
 onMounted(() => {
   syncViewport()
@@ -701,593 +653,248 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.page-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.card-surface {
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #dbe4ee;
-  border-radius: 24px;
-  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.06);
-}
-
-.page-header,
-.filter-card,
-.list-card,
-.detail-card {
-  padding: 22px;
-}
-
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 18px;
-}
-
-.page-kicker,
-.section-kicker {
-  display: inline-flex;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: #ecfeff;
-  color: #0f766e;
-  font-size: 12px;
-  font-weight: 900;
-  margin-bottom: 12px;
-}
-
-.page-header h2,
-.detail-head h3 {
-  margin: 0;
-  color: #0f172a;
-}
-
-.page-header h2 {
-  font-size: 34px;
-}
-
-.page-desc,
-.detail-head p,
-.standard-card p,
-.detail-block p,
-.external-link-card p {
-  color: #64748b;
-  line-height: 1.8;
-  white-space: pre-line;
-}
-
-.header-badges,
-.pagination-bar {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.list-card .pagination-bar {
-  margin-top: 22px;
-  padding-top: 16px;
-  border-top: 1px solid #e5edf5;
-  align-items: center;
-}
-
-.filter-card {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  background:
-    radial-gradient(circle at top right, rgba(20, 184, 166, 0.1), transparent 34%),
-    rgba(255, 255, 255, 0.96);
-}
-
-.filter-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #e5edf5;
-}
-
-.filter-card-head strong {
-  display: block;
-  color: #0f172a;
-  font-size: 18px;
-  font-weight: 900;
-  margin-bottom: 4px;
-}
-
-.filter-card-head span {
-  color: #64748b;
-  font-size: 13px;
-}
-
-.filter-result-chip {
-  flex: 0 0 auto;
-  padding: 8px 12px;
-  border-radius: 999px;
-  background: #ecfeff;
-  color: #0f766e;
-  font-size: 13px;
-  font-weight: 900;
-}
-
-.filter-layout {
+.library {
+  --ink: #142e46;
+  --muted: #576e84;
+  --edge: #dae5ec;
+  --teal: #08756e;
+  --wash: #e9f8f5;
   display: grid;
-  grid-template-columns: minmax(260px, 1.35fr) minmax(320px, 2fr) auto;
-  gap: 14px;
-  align-items: end;
-}
-
-.filter-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-}
-
-.filter-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.export-format {
-  min-height: 42px;
-  padding: 0 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  color: var(--ink);
   font-size: 14px;
-  font-weight: 700;
-  border-radius: 12px;
-  border: 1px solid #cddce7;
-  color: #134e4a;
-  background: white;
+  overflow-wrap: anywhere;
 }
-
-.filter-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.keyword-filter input {
+.library * { box-sizing: border-box; }
+.panel {
   min-width: 0;
-}
-
-.filter-item span,
-.detail-block strong {
-  color: #374151;
-  font-size: 14px;
-  font-weight: 900;
-}
-
-.filter-item input,
-.filter-item select {
-  height: 44px;
-  border: 1px solid #d1d5db;
-  border-radius: 12px;
-  padding: 0 14px;
-  background: #fff;
-  color: #0f172a;
-  font-size: 14px;
-}
-
-.content-grid {
-  display: grid;
-  grid-template-columns: minmax(320px, 430px) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.list-toolbar {
-  margin-bottom: 14px;
-}
-
-.list-count {
-  color: #0f172a;
-  font-weight: 900;
-}
-
-.list-page-info,
-.path-line,
-.empty-inline {
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.standard-list,
-.external-link-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.standard-card {
-  width: 100%;
-  border: 1px solid #e5edf5;
+  border: 1px solid var(--edge);
   border-radius: 18px;
   background: #fff;
-  padding: 15px;
-  text-align: left;
-  cursor: pointer;
-  transition: all 0.18s ease;
+  box-shadow: 0 4px 16px #16395206;
 }
-
-.standard-card:hover,
-.standard-card.active {
-  border-color: #5eead4;
-  background: #f0fdfa;
-  box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.12);
+h2, h3, h4, h5, dl, dd, p { margin: 0; }
+svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-
-.standard-card-top,
-.detail-head,
-.external-link-card div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+button, input, select {
+  font: inherit;
+  min-width: 0;
+  color: inherit;
+  background: white;
+  border: 1px solid #d0dfe7;
+  border-radius: 10px;
+  height: 40px;
+  padding: 0 13px;
 }
-
-.standard-content-preview,
-.internal-content-block {
-  margin: 12px 0 0;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 13px;
-  line-height: 1.75;
-  white-space: pre-line;
-  word-break: break-word;
-}
-
-.standard-content-preview {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.internal-content-block {
-  margin: 0;
-  background: #fff;
-  color: #0f172a;
-}
-
-.standard-tag-cloud {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.detail-tags {
-  margin-top: 0;
-}
-
-.standard-tag-chip {
+button, select { cursor: pointer; }
+button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  max-width: 100%;
-  padding: 6px 9px;
-  border: 1px solid color-mix(in srgb, var(--tag-color, #2563eb) 35%, #ffffff);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--tag-color, #2563eb) 10%, #ffffff);
-  color: color-mix(in srgb, var(--tag-color, #2563eb) 72%, #0f172a);
-  font-size: 12px;
-  font-weight: 900;
-  line-height: 1.25;
+  font-weight: 600;
+  transition: background .16s, border-color .16s;
 }
+button:hover:not(:disabled), select:hover { background: #f2faf9; border-color: #81b9b4; }
+button:disabled { opacity: .5; cursor: default; }
+:is(button, input, select):focus-visible { outline: 2px solid #168e88; outline-offset: 1px; }
 
-.standard-tag-chip em {
-  max-width: 92px;
-  padding-right: 6px;
-  border-right: 1px solid color-mix(in srgb, var(--tag-color, #2563eb) 28%, transparent);
-  color: #64748b;
-  font-style: normal;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.internal-code {
-  color: #0f766e;
-  font-size: 16px;
-  font-weight: 900;
-}
-
-.detail-block {
-  padding: 16px;
-  border: 1px solid #e5edf5;
-  border-radius: 18px;
-  background: #f8fafc;
-  margin-top: 14px;
-}
-
-.detail-block>strong {
-  display: block;
-  margin-bottom: 13px;
-}
-
-.internal-field-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.internal-field-item {
-  padding: 11px 12px;
-  border: 1px solid #e5edf5;
-  border-radius: 14px;
-  background: #fff;
-}
-
-.internal-field-item.long {
-  grid-column: 1 / -1;
-}
-
-.internal-field-item span {
-  display: block;
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 900;
-  margin-bottom: 5px;
-}
-
-.internal-field-item strong {
-  color: #0f172a;
-  font-size: 13px;
-  line-height: 1.65;
-  white-space: pre-line;
-  word-break: break-word;
-}
-
-.external-link-card {
-  padding: 14px;
-  border: 1px solid #dbe4ee;
-  border-radius: 16px;
-  background: #fff;
-}
-
-.external-link-list {
-  gap: 14px;
-}
-
-.external-link-card span {
-  color: #0f766e;
-  font-weight: 900;
-}
-
-.external-link-card strong {
-  color: #0f172a;
-}
-
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 900;
-}
-
-.status-pill.info {
-  background: #ecfeff;
-  color: #0f766e;
-}
-
-.status-pill.success {
-  background: #ecfdf5;
-  color: #15803d;
-}
-
-.status-pill.neutral {
-  background: #f1f5f9;
-  color: #475569;
-}
-
-.btn,
-.page-btn {
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: 12px;
-  border: 1px solid #d7e0ea;
-  background: #fff;
-  color: #0f172a;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.btn-secondary:hover:not(:disabled),
-.btn-light:hover:not(:disabled),
-.page-btn:hover:not(:disabled),
-.page-btn.active {
-  border-color: #0f766e;
-  background: #f0fdfa;
-  color: #0f766e;
-}
-
-.btn-light {
-  background: #f8fafc;
-}
-
-.btn-primary {
-  border-color: #0f766e;
-  background: linear-gradient(135deg, #0f766e, #14b8a6);
-  color: #fff;
-  box-shadow: 0 10px 22px rgba(20, 184, 166, 0.18);
-}
-
-.btn-primary:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 14px 26px rgba(20, 184, 166, 0.24);
-}
-
-.btn-primary:disabled {
-  opacity: 0.58;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-
-.btn-sm {
-  min-height: 34px;
-  padding: 0 11px;
-  font-size: 12px;
-}
-
-.empty-block {
-  min-height: 180px;
+.library-tools { overflow: hidden; }
+.masthead, .identity, h2, .stats, .actions, .formats, .query, .pane-head, h3, .entry-head,
+.entry small, .mini-tags, .tags, .tags span, h4, h5, .pages, .notice {
   display: flex;
   align-items: center;
-  justify-content: center;
-  color: #64748b;
-  text-align: center;
+  gap: 10px;
 }
+.masthead, .pane-head, .entry-head { justify-content: space-between; }
+.masthead {
+  padding: 20px 22px;
+  flex-wrap: wrap;
+  gap: 16px;
+  background: radial-gradient(ellipse at top left, #d7f5ed, transparent 56%), linear-gradient(115deg, #f6fcfa, #eef6ff);
+  border-bottom: 1px solid var(--edge);
+}
+.identity { gap: 14px; }
+.book-mark {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  background: linear-gradient(135deg, #159c8c, #08565b);
+  color: white;
+  border-radius: 15px;
+  box-shadow: 0 4px 10px #106e6826;
+}
+.book-mark svg { width: 29px; height: 29px; stroke-width: 1.55; }
+h2 { font-size: 22px; line-height: 1.35; }
+h2 span, .count, .id, h5 span {
+  font-size: 13px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  color: var(--teal);
+  background: var(--wash);
+  font-weight: 650;
+}
+h2 span { background: #ffffffb3; font-size: 12px; border: 1px solid #bee6da; }
+.stats { color: var(--muted); margin-top: 5px; gap: 4px; font-size: 13px; }
+.stats b { color: var(--ink); }
+.stats span { background: #b5ccce; height: 12px; width: 1px; margin: 0 6px; }
+.refresh, .reader button { width: 40px; padding: 0; flex-shrink: 0; }
+.formats { gap: 2px; background: #e0ebf4; padding: 4px; border-radius: 11px; }
+.formats button {
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+.formats button[aria-pressed=true] { background: white; color: var(--teal); box-shadow: 0 1px 4px #20495620; }
+.download, .pages button[aria-current] { background: var(--teal); border-color: var(--teal); color: white; }
+.download:hover:not(:disabled), .pages button[aria-current]:hover { background: #075c58; }
+.query { padding: 16px 22px; }
+.search-box { position: relative; min-width: 0; flex: 1; }
+.search-box svg { position: absolute; left: 13px; top: 11px; color: var(--muted); }
+.search-box input { width: 100%; padding-left: 40px; background: #f8fafc; }
+.search-box input:focus { background: white; }
+.toggle[aria-expanded=true], .toggle b, .filters select.applied {
+  color: var(--teal);
+  background: var(--wash);
+  border-color: #9ad4cc;
+}
+.filters {
+  padding: 0 22px 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 12px;
+}
+.filters label { display: grid; gap: 6px; min-width: 0; }
+.filters span { font-size: 13px; color: var(--muted); font-weight: 600; }
+.filters select { width: 100%; text-overflow: ellipsis; padding: 0 8px; }
+.notice { padding: 44px 16px; justify-content: center; color: var(--muted); flex-wrap: wrap; }
 
-.permission-card {
-  min-height: 320px;
-  margin: 24px;
+.workspace-grid {
+  --pane-height: max(470px, calc(100dvh - 405px));
+  display: grid;
+  grid-template-columns: minmax(min(330px, 43%), 35%) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.workspace-grid.compact { --pane-height: max(470px, calc(100dvh - 320px)); }
+.catalog, section.reader, dialog[open] {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 32px;
+  max-height: var(--pane-height);
+  overflow: hidden;
 }
-
-.permission-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #ecfeff;
-  color: #0f766e;
-  font-size: 28px;
-  font-weight: 900;
-  margin-bottom: 14px;
+.pane-head {
+  min-height: 60px;
+  flex: none;
+  border-bottom: 1px solid var(--edge);
+  padding: 12px 18px;
 }
-
-.permission-title {
-  color: #0f172a;
-  font-size: 22px;
-  font-weight: 900;
-}
-
-.permission-desc {
-  color: #64748b;
-}
-
-.mobile-detail-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 1800;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 14px;
-  background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: blur(10px);
-}
-
-.mobile-detail-sheet {
-  position: relative;
+h3, h4 { font-size: 16px; }
+.pane-head select { height: 32px; padding: 0 6px; font-size: 13px; color: var(--muted); }
+.results, .reading { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #b9cdd8 transparent; }
+.results { padding: 8px; }
+.entry {
+  display: grid;
   width: 100%;
-  max-width: 560px;
-  max-height: 86vh;
-  overflow: auto;
-  padding: 18px;
-  border-radius: 26px;
+  height: auto;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: left;
+  padding: 13px 14px;
+  border-color: transparent;
+  font-weight: 400;
+  gap: 8px;
 }
-
-.modal-handle {
-  width: 44px;
-  height: 5px;
-  border-radius: 999px;
-  margin: 0 auto 14px;
-  background: #cbd5e1;
+.entry + .entry { margin-top: 3px; }
+.entry[aria-current=true] {
+  background: #effaf7;
+  border-color: #9cdad1;
+  box-shadow: inset 3px 0 var(--teal);
 }
-
-.modal-close {
-  position: absolute;
-  right: 16px;
-  top: 14px;
-  width: 38px;
-  height: 38px;
-  border: 0;
-  border-radius: 14px;
-  background: #f1f5f9;
-  color: #334155;
-  font-size: 26px;
+.entry-head b { color: var(--teal); font-size: 15px; }
+.entry small { flex-shrink: 0; color: var(--muted); font-size: 12px; gap: 3px; }
+.entry svg, .pages svg { height: 15px; width: 15px; }
+.preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.65; }
+.mini-tags { gap: 6px; }
+.mini-tags span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  background: #eff3f8;
+  color: #425b76;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 12px;
 }
-
-@media (max-width: 1080px) {
-  .content-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .filter-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .filter-actions {
-    justify-content: flex-start;
-  }
+.entry[aria-current=true] .mini-tags span { background: #d9f1eb; color: #14675e; }
+.pages { padding: 12px 6px; gap: 4px; flex-wrap: wrap; justify-content: center; border-top: 1px solid var(--edge); }
+.pages button { height: 31px; min-width: 29px; padding: 0 6px; border-radius: 7px; font-size: 13px; }
+.reader { color: var(--ink); }
+.reader .pane-head { padding-inline: 22px; }
+.id { font-size: 15px; font-variant-numeric: tabular-nums; }
+.reading { padding: 20px 22px 24px; }
+.body-text { white-space: pre-wrap; font-size: 17px; line-height: 1.9; }
+.tags { margin-top: 16px; flex-wrap: wrap; gap: 8px; }
+.tags span { background: #f6f9fc; border: 1px solid #e3edf4; padding: 5px 9px; color: var(--muted); font-size: 12px; gap: 7px; border-radius: 7px; }
+.tags b { color: var(--ink); }
+.tags i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+h4 { margin: 20px 0 14px; border-top: 1px solid var(--edge); padding-top: 20px; }
+h4 svg { color: var(--teal); }
+.reference { border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; }
+.reference + .reference { margin-top: 14px; }
+h5 { flex-wrap: wrap; padding: 12px 16px; font-size: 14px; background: #f3f7fb; }
+h5 span { color: #295986; background: #e0ecfa; }
+dl { padding: 2px 16px; }
+dl div { display: flex; gap: 15px; line-height: 1.8; padding: 10px 0; }
+dl div + div { border-top: 1px solid #edf2f6; }
+dt { flex: 0 0 7em; color: var(--muted); }
+dd { white-space: pre-wrap; min-width: 0; }
+.reference p { padding: 16px; color: var(--muted); }
+@media (max-width: 1000px) {
+  dl div { flex-direction: column; gap: 2px; }
+  dt { flex-basis: auto; font-size: 13px; }
 }
-
 @media (max-width: 768px) {
-
-  .page-header,
-  .filter-card,
-  .standard-card-top,
-  .detail-head,
-  .external-link-card div {
-    grid-template-columns: 1fr;
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .internal-field-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .detail-card {
-    display: none;
-  }
-
-  .mobile-detail-modal {
-    display: flex;
-  }
-
-  .page-header h2 {
-    font-size: 29px;
-  }
-
-  .filter-card-head {
-    flex-direction: column;
-  }
-
-  .filter-result-chip {
-    width: fit-content;
-  }
-
-  .filter-fields {
-    grid-template-columns: 1fr;
-  }
-
-  .filter-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+  .library, .workspace-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .masthead, .query, .pane-head, .reading, .reader .pane-head { padding: 14px; }
+  .actions { width: 100%; gap: 8px; }
+  .formats button { padding: 0 9px; }
+  .download { flex: 1; padding: 0 6px; font-size: 13px; }
+  .query { flex-wrap: wrap; gap: 8px; }
+  .search-box { flex-basis: 100%; }
+  .search-box input, .filters select { font-size: 16px; }
+  .search-box input::placeholder { font-size: 13px; }
+  .reset, .toggle { flex: 1; height: 36px; }
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 14px 14px; }
+  .catalog { max-height: none; scroll-margin-top: 74px; }
+  .results { overflow: visible; }
+  dialog[open] {
+    position: fixed;
+    inset: auto 0 0;
+    margin: auto;
     width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    border: none;
+    border-radius: 20px 20px 0 0;
+    padding: 0 0 env(safe-area-inset-bottom);
+    overscroll-behavior: contain;
   }
-
-  .filter-actions .btn {
-    width: 100%;
-  }
+  dialog::backdrop { background: #0c203466; }
+  .reading { overscroll-behavior: contain; }
+  .body-text { font-size: 16px; }
+  .pages button { height: 36px; }
 }
 </style>

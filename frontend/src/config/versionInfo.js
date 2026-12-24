@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.4', date: '2026-12-24', title: '巡检规范库查阅与表格导出优化',
+    summary: '规范库整合搜索、标签筛选与导出操作，清单和详情联动。管理页和查询页的 Excel 导出均增加完整框线、交替底色与打印表头。' },
   { version: 'v16.3', date: '2026-12-24', title: '巡检规范库批量维护与多对多关联',
     summary: '规范来源切换独立授权，默认仅 root 可用。内部规范可共享外部规范 ID，管理页支持 Excel 导出、导入校验与变更预览；查询页按筛选结果导出 PDF 或 Excel。' },
   { version: 'v16.2.1', date: '2026-12-23', title: '站点驾驶舱自适应布局',

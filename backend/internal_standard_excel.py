@@ -6,7 +6,7 @@ import re
 
 from itsdangerous import BadData, URLSafeTimedSerializer
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from checklist_standard_excel import check_archive, InvalidTemplate
@@ -35,6 +35,18 @@ def format_row(item, groups):
 def _write_sheet(sheet, labels, widths, rows):
     sheet.freeze_panes = 'B2'
     sheet.sheet_view.showGridLines = False
+    sheet.print_title_rows = '1:1'
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.orientation = 'landscape'
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    line = Side(style='thin', color='A6BDCB')
+    grid = Border(left=line, right=line, top=line, bottom=line)
+    centered = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    prose = Alignment(horizontal='left', vertical='center', wrap_text=True, indent=1)
+    heading = Font(name='微软雅黑', size=11, bold=True, color='FFFFFF')
+    identifier = Font(name='微软雅黑', size=11, bold=True, color='125969')
+    body = Font(name='微软雅黑', size=11, color='193752')
     for index, width in enumerate(widths, 1):
         column = sheet.column_dimensions[get_column_letter(index)]
         column.width = width
@@ -48,13 +60,18 @@ def _write_sheet(sheet, labels, widths, rows):
             # Untrusted user content must never become executable spreadsheet formulas.
             cell.data_type = 's'
             cell.number_format = '@'
-            cell.alignment = Alignment(vertical='center', wrap_text=True, indent=1)
-            cell.font = Font(name='微软雅黑', size=11, bold=number == 1,
-                             color='FFFFFF' if number == 1 else '193752')
-            cell.fill = PatternFill('solid', fgColor='125969' if number == 1 else
-                                    ('EFF7F8' if number % 2 == 0 else 'FFFFFF'))
-            lines = max(lines, sum(1 + len(line) * 2 // widths[col - 1] for line in value.split('\n')))
-        sheet.row_dimensions[number].height = min(240, 16 + lines * 17)
+            cell.border = grid
+            cell.alignment = centered if number == 1 or col in (1, 4) else prose
+            cell.font = heading if number == 1 else identifier if col == 1 else body
+            fill = 'F1F7FA' if number % 2 else 'FFFFFF'
+            if number == 1:
+                fill = '125969'
+            elif col == 4:
+                fill = 'DCF5EC' if value == '启用' else 'F0F1F4'
+            cell.fill = PatternFill('solid', fgColor=fill)
+            capacity = widths[col - 1] - 5
+            lines = max(lines, sum(1 + len(line) * 2 // capacity for line in value.split('\n')))
+        sheet.row_dimensions[number].height = min(409, 17 + lines * 19)
 
 
 def workbook(items, groups, *, editable):

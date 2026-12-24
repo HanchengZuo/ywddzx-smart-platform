@@ -200,8 +200,12 @@
 
         <button v-if="canViewInspectionStandards" class="nav-item"
           :class="{ active: isActive('/inspection/standards'), collapsed: sidebarCollapsed }" type="button"
-          @click="go('/inspection/standards')" :title="sidebarCollapsed ? '巡检规范库' : ''">
-          <span class="nav-item-icon">规</span>
+          @click="go('/inspection/standards')" aria-label="巡检规范库" :title="sidebarCollapsed ? '巡检规范库' : ''">
+          <span class="nav-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+              <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Zm0 0v14"/>
+            </svg>
+          </span>
           <span v-if="!sidebarCollapsed">巡检规范库</span>
         </button>
 
@@ -366,8 +370,12 @@
         </button>
         <button v-if="canManageInternalStandards" class="nav-item"
           :class="{ active: isActive('/management/internal-standards'), collapsed: sidebarCollapsed }" type="button"
-          @click="go('/management/internal-standards')" :title="sidebarCollapsed ? '巡检规范库数据管理' : ''">
-          <span class="nav-item-icon">范</span>
+          @click="go('/management/internal-standards')" aria-label="巡检规范库数据管理" :title="sidebarCollapsed ? '巡检规范库数据管理' : ''">
+          <span class="nav-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 7V3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h3M3 18a3 3 0 0 1 3-3h4M8 8h5m-1 13 1-4 7-7 3 3-7 7Z"/>
+            </svg>
+          </span>
           <span v-if="!sidebarCollapsed">巡检规范库数据管理</span>
         </button>
         <button v-if="canManageInspectionCompletion" class="nav-item"
