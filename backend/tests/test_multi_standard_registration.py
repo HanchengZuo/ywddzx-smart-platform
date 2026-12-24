@@ -100,7 +100,10 @@ class RegistrationDatabaseTests(unittest.TestCase):
         self.cur = self.conn.cursor()
         self.cur.execute('''CREATE TEMP TABLE users(id integer, username text, role text, real_name text, station_id integer);
             CREATE TEMP TABLE stations(id integer, station_name text);
+            CREATE TEMP TABLE inspection_tables(id integer PRIMARY KEY, active_version_id integer, is_active boolean DEFAULT TRUE);
+            INSERT INTO inspection_tables VALUES (2,1),(4,1);
             CREATE TEMP TABLE inspections(id serial PRIMARY KEY, station_id integer, inspector_id integer,
+              checklist_version_id integer DEFAULT 1,
               inspection_table_id integer, batch_id integer, inspection_date date, inspector_completion_status text, inspector_completed_at timestamp);
             CREATE TEMP TABLE issues(id serial PRIMARY KEY, inspection_id integer, inspector_id integer, station_id integer,
               inspection_table_id integer, standard_id bigint, standard_detail_text text, internal_standard_id text,
@@ -259,6 +262,18 @@ class RegistrationDatabaseTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.json)
         self.cur.execute('SELECT standard_id,internal_standard_id,internal_standard_detail_text FROM issues ORDER BY standard_id')
         self.assertEqual([(row['standard_id'], row['internal_standard_id']) for row in self.cur.fetchall()], [(1, 'N1'), (3, 'N2'), (5, 'N1')])
+
+    def test_shared_external_creates_one_issue_with_both_sources(self):
+        def internal(cur, code):
+            return {'internal_standard_id': code, 'content': code+'内容'}, [], [{'external_standard_id': 1}]
+        with patch.object(api, 'get_inspection_standard_usage_mode', return_value={'mode': 'internal'}), \
+             patch.object(api, 'fetch_internal_standard_by_code', side_effect=internal):
+            response = self.post([{'internal_standard_id': 'N2'}, {'internal_standard_id': 'N1'}])
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json['created_count'], 1)
+        self.cur.execute('SELECT internal_standard_id,internal_standard_detail_text FROM issues')
+        self.assertEqual(self.cur.fetchall(), [{'internal_standard_id': 'N1、N2',
+                                                'internal_standard_detail_text': '【N1】N1内容\n【N2】N2内容'}])
 
     def test_no_issue_submission_does_not_generate_issues(self):
         with patch.object(api, 'get_physical_table_name_by_code', return_value='test'), \

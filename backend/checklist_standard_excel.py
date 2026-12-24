@@ -90,7 +90,7 @@ def make_template(version, secret):
     return output
 
 
-def _check_archive(data):
+def check_archive(data):
     if not data or len(data) > MAX_UPLOAD:
         raise InvalidTemplate('请上传非空且不超过 5 MB 的 .xlsx 模板。')
     with ZipFile(BytesIO(data)) as archive:
@@ -155,7 +155,7 @@ def _parse_rows(sheet, fields):
 def read_template(data, version, secret):
     expected = schema_id(version, secret)
     try:
-        _check_archive(data)
+        check_archive(data)
         book = load_workbook(BytesIO(data), read_only=True, data_only=False, keep_links=False)
         try:
             if sorted(book.sheetnames) != sorted([DATA_SHEET, GUIDE_SHEET]):

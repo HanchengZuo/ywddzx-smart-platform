@@ -41,16 +41,17 @@ ADD COLUMN IF NOT EXISTS is_long_text BOOLEAN DEFAULT FALSE;
 ALTER TABLE inspection_internal_standard_fields
 ADD COLUMN IF NOT EXISTS is_register_visible BOOLEAN DEFAULT TRUE;
 
--- inspection_internal_standard_links 表：内部规范与外部规范唯一挂载关系
+-- inspection_internal_standard_links 表：内部规范与外部规范多对多挂载关系
 -- 说明：
 -- 1. 一条内部规范可挂载多个外部规范ID
--- 2. 一个外部规范ID只能归属于一条内部规范，external_standard_id 全局唯一
+-- 2. 同一外部规范可关联多条内部规范，同一对关系不能重复
 -- 3. external_inspection_table_id 用于追溯外部规范来自哪张检查表
 
 CREATE TABLE inspection_internal_standard_links (
     id SERIAL PRIMARY KEY,
     internal_standard_id INTEGER NOT NULL REFERENCES inspection_internal_standards(id) ON DELETE CASCADE,
-    external_standard_id BIGINT NOT NULL UNIQUE,
+    external_standard_id BIGINT NOT NULL,
+    CONSTRAINT uq_internal_external_standard UNIQUE (external_standard_id, internal_standard_id),
     external_inspection_table_id INTEGER REFERENCES inspection_tables(id) ON DELETE SET NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

@@ -10,12 +10,14 @@
         <button class="btn btn-secondary" type="button" :disabled="loading" @click="fetchAll">
           {{ loading ? '刷新中...' : '刷新数据' }}
         </button>
-        <button class="btn btn-secondary" type="button" :disabled="loading || saving" @click="exportBackup">
-          导出备份
+        <button class="btn btn-secondary" type="button" :disabled="loading || saving" @click="exportBackup('xlsx')">
+          导出 Excel
         </button>
-        <button class="btn btn-secondary" type="button" :disabled="loading || saving" @click="triggerImportBackup">
-          导入备份
+        <button class="btn btn-secondary" type="button" :disabled="loading || saving" @click="exchange.open()">
+          批量导入
         </button>
+        <InternalStandardExchange ref="exchange" :user-id="currentUserId" @imported="afterImport"
+          @download="exportBackup" @restore="triggerImportBackup" />
         <input ref="importFileInput" class="visually-hidden-file" type="file" accept="application/json,.json"
           :disabled="loading || saving" @change="handleImportBackup" />
         <button class="btn btn-secondary" type="button" :disabled="loading || saving" @click="openTagDialog">
@@ -45,7 +47,7 @@
             最近调整：{{ usageMode.updated_at }} · {{ usageMode.updated_by_name || usageMode.updated_by_username || '系统' }}
           </span>
         </div>
-        <div class="usage-mode-options" role="radiogroup" aria-label="巡检登记规范来源">
+        <div v-if="canSwitchSource" class="usage-mode-options" role="radiogroup" aria-label="巡检登记规范来源">
           <button type="button" class="usage-mode-option" :class="{ active: usageMode.mode === 'internal' }"
             :disabled="savingUsageMode" @click="updateUsageMode('internal')">
             <strong>内部规范库</strong>
@@ -54,9 +56,10 @@
           <button type="button" class="usage-mode-option" :class="{ active: usageMode.mode === 'external' }"
             :disabled="savingUsageMode" @click="updateUsageMode('external')">
             <strong>外部规范库</strong>
-            <span>临时使用检查表原件库里的外部规范ID，适合内部规范整理期过渡。</span>
+            <span>直接引用检查表原件库中的外部规范，保留全部关联的内部规范。</span>
           </button>
         </div>
+        <span v-else class="usage-mode-meta">仅查看来源 · 切换需单独授权</span>
       </section>
 
       <section class="card-surface list-card">
@@ -219,7 +222,7 @@
           <div>
             <div class="section-kicker">{{ standardDialog.form.id ? '编辑内部规范' : '新增内部规范' }}</div>
             <h3>{{ standardDialog.form.id ? standardDialog.form.internal_standard_id : '系统自动生成内部规范ID' }}</h3>
-            <p>填写内部规范内容，再为它绑定外部规范ID并选择标签。</p>
+            <p>一条内部规范可绑定多个外部 ID，同一外部 ID 也可由多条内部规范共用。</p>
           </div>
           <button class="modal-close" type="button" @click="closeStandardDialog">×</button>
         </div>
@@ -290,8 +293,8 @@
 
           <div class="external-list">
             <button v-for="item in filteredExternalStandards" :key="item.external_standard_id" type="button"
-              class="external-card" :class="{ selected: isExternalSelected(item), disabled: isExternalLocked(item) }"
-              :disabled="isExternalLocked(item)" @click="toggleExternal(item)">
+              class="external-card" :class="{ selected: isExternalSelected(item) }"
+              :aria-pressed="isExternalSelected(item)" @click="toggleExternal(item)">
               <div>
                 <strong>外部规范ID {{ item.external_standard_id }}</strong>
                 <span>{{ item.inspection_table_name }}</span>
@@ -330,6 +333,8 @@
 <script setup>
 import axios from 'axios'
 import { computed, onMounted, reactive, ref } from 'vue'
+import InternalStandardExchange from './InternalStandardExchange.vue'
+import { downloadStandardFile } from '../../utils/standardDownload.js'
 
 const currentUserId = localStorage.getItem('user_id') || ''
 const currentRole = localStorage.getItem('user_role') || ''
@@ -341,6 +346,7 @@ try {
 }
 
 const hasPermission = currentRole === 'root' || Boolean(localPermissions.manage_internal_standards)
+const canSwitchSource = currentRole === 'root' || Boolean(localPermissions.switch_inspection_standard_source)
 const TAG_COLOR_PALETTE = [
   '#2563EB',
   '#0F766E',
@@ -361,6 +367,7 @@ const tagGroups = ref([])
 const internalStandards = ref([])
 const externalStandards = ref([])
 const importFileInput = ref(null)
+const exchange = ref(null)
 const tagFilters = reactive({})
 const message = reactive({ text: '', type: 'info' })
 const usageMode = reactive({
@@ -550,7 +557,8 @@ const fetchAll = async () => {
 }
 
 const updateUsageMode = async (mode) => {
-  if (savingUsageMode.value || usageMode.mode === mode) return
+  if (!canSwitchSource || savingUsageMode.value || usageMode.mode === mode) return
+  if (!window.confirm(`确认将全平台巡检登记切换为${mode === 'external' ? '外部' : '内部'}规范库？`)) return
   try {
     savingUsageMode.value = true
     const response = await axios.put('/api/management/internal-standards/usage-mode', {
@@ -705,13 +713,7 @@ const isExternalSelected = (item) => {
   })
 }
 
-const isExternalLocked = (item) => {
-  return Boolean(item.linked_internal_standard_id) &&
-    item.linked_internal_standard_id !== standardDialog.form.internal_standard_id
-}
-
 const toggleExternal = (item) => {
-  if (isExternalLocked(item)) return
   standardDialog.error = ''
   if (isExternalSelected(item)) {
     removeExternalLink(item.external_standard_id)
@@ -783,27 +785,23 @@ const deleteStandard = async (item) => {
   }
 }
 
-const exportBackup = async () => {
+const afterImport = async (message) => {
+  clearFilters()
+  keyword.value = ''
+  await fetchAll()
+  setMessage(message, 'success')
+}
+
+const exportBackup = async (format) => {
   try {
     loading.value = true
-    const response = await axios.get('/api/management/internal-standards/export', {
-      params: { user_id: currentUserId, _ts: Date.now() },
-      responseType: 'blob'
+    await downloadStandardFile({
+      url: '/api/management/internal-standards/export',
+      params: { user_id: currentUserId, format, _ts: Date.now() }
     })
-    const disposition = response.headers?.['content-disposition'] || ''
-    const match = disposition.match(/filename=([^;]+)/i)
-    const filename = match?.[1]?.replace(/"/g, '') || `ywddzx_internal_standards_backup_${Date.now()}.json`
-    const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
-    setMessage('巡检规范库备份已导出。', 'success')
+    setMessage(format === 'xlsx' ? 'Excel 已导出。按「填写说明」修改后，可通过「批量导入」预览变更。' : 'JSON 备份已导出。', 'success')
   } catch (error) {
-    setMessage(error?.response?.data?.error || '导出备份失败。', 'error')
+    setMessage(error.message, 'error')
   } finally {
     loading.value = false
   }
@@ -1007,6 +1005,8 @@ onMounted(fetchAll)
 }
 
 .usage-mode-meta {
+  align-self: center;
+  justify-self: end;
   display: inline-flex;
   padding: 6px 10px;
   border-radius: 999px;
@@ -1839,12 +1839,7 @@ onMounted(fetchAll)
   background: #f0fdfa;
 }
 
-.external-card.disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-  background: #f8fafc;
-}
-
+.external-card em { overflow-wrap: anywhere; }
 .external-card div {
   display: flex;
   justify-content: space-between;

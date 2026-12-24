@@ -18,6 +18,7 @@ import issue_export_download
 from external_standard_status import disabled_standard_ids, require_active_standards
 import checklist_versions as checklist_editions
 import checklist_standard_excel as standard_excel
+import internal_standard_excel
 from inspection_registration import parse_standard_selections
 from pending_review_search import pending_review_keyword_clause
 from issue_description_filter import (
@@ -48,7 +49,7 @@ from zoneinfo import ZoneInfo
 from io import BytesIO
 import psycopg2
 from psycopg2 import sql
-from psycopg2.extras import Json, RealDictCursor
+from psycopg2.extras import Json, RealDictCursor, execute_values
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from backups import archive_validation as backup_archive_validation
@@ -1092,6 +1093,13 @@ PERMISSION_CATALOG = [
         "category": "巡检规范库数据管理",
         "description": "访问巡检规范库数据管理页面，并维护内部规范字段配置和外部规范挂载关系。",
         "defaults": {"root": True, "supervisor": False, "station_manager": False, "quality_safety": False},
+    },
+    {
+        "key": "switch_inspection_standard_source",
+        "name": "切换巡检登记规范来源",
+        "category": "巡检规范库数据管理",
+        "description": "需同时具备管理内部巡检规范权限。可为全平台切换内部规范库与外部规范库，关闭不影响规范维护和导入导出。",
+        "defaults": {"root": True},
     },
     {
         "key": "manage_auto_audit_rules",
@@ -3900,14 +3908,21 @@ def sync_referenced_standard_detail_text(cur, inspection_table_id, standard_id, 
     return cur.rowcount
 
 
-def sync_referenced_internal_standard_detail_text(cur, internal_standard_id, detail_text):
+def sync_internal_standard_snapshots(cur, codes):
+    # Update each affected issue once, preserving historical text if a reference was removed.
     cur.execute(
         """
-        UPDATE issues
-        SET internal_standard_detail_text = %s
-        WHERE UPPER(COALESCE(internal_standard_id, '')) = %s;
+        UPDATE issues i
+        SET internal_standard_detail_text = COALESCE((
+            SELECT CASE WHEN count(*) = 1 THEN max(s.content)
+                        ELSE string_agg('【' || code || '】' || s.content, E'\\n' ORDER BY code) END
+            FROM unnest(string_to_array(UPPER(i.internal_standard_id), '、')) code
+            LEFT JOIN inspection_internal_standards s ON s.internal_standard_id = code
+            HAVING count(*) = count(s.id)
+        ), i.internal_standard_detail_text)
+        WHERE string_to_array(UPPER(i.internal_standard_id), '、') && %s::text[];
         """,
-        (detail_text, str(internal_standard_id or "").upper()),
+        (codes,),
     )
     return cur.rowcount
 
@@ -16156,7 +16171,8 @@ def ensure_internal_standard_schema(cur):
         CREATE TABLE IF NOT EXISTS inspection_internal_standard_links (
             id SERIAL PRIMARY KEY,
             internal_standard_id INTEGER NOT NULL REFERENCES inspection_internal_standards(id) ON DELETE CASCADE,
-            external_standard_id BIGINT NOT NULL UNIQUE,
+            external_standard_id BIGINT NOT NULL,
+            CONSTRAINT uq_internal_external_standard UNIQUE (external_standard_id, internal_standard_id),
             external_inspection_table_id INTEGER REFERENCES inspection_tables(id) ON DELETE SET NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
@@ -16797,7 +16813,8 @@ def build_internal_system_tags_from_links(linked_externals):
 
 
 def fetch_internal_standard_tags_by_codes(cur, internal_standard_ids):
-    codes = sorted({str(item or "").strip().upper() for item in internal_standard_ids if str(item or "").strip()})
+    codes = sorted({code for item in internal_standard_ids
+                    for code in str(item or "").strip().upper().split("、") if code})
     if not codes:
         return {}
     cur.execute(
@@ -16847,7 +16864,8 @@ def attach_internal_standard_tags_to_issue_rows(cur, rows, user=None):
     )
     for row in rows:
         code = str(row.get("internal_standard_id") or "").strip().upper()
-        row["standard_tags"] = tag_map.get(code, [])
+        row["standard_tags"] = list({tag["id"]: tag for part in code.split("、")
+                                     for tag in tag_map.get(part, [])}.values())
     return rows
 
 
@@ -16959,7 +16977,7 @@ def get_pinyin_initial_prefix(value):
 
 
 def generate_internal_standard_id(cur, first_field_value):
-    prefix = get_pinyin_initial_prefix(first_field_value)
+    prefix = get_pinyin_initial_prefix(first_field_value)[:80]
     cur.execute(
         """
         SELECT internal_standard_id
@@ -17048,11 +17066,35 @@ def fetch_internal_links_by_external_ids(cur, external_standard_ids):
             s.content
         FROM inspection_internal_standard_links l
         JOIN inspection_internal_standards s ON s.id = l.internal_standard_id
-        WHERE l.external_standard_id = ANY(%s);
+        WHERE l.external_standard_id = ANY(%s)
+        ORDER BY l.external_standard_id, s.internal_standard_id;
         """,
         (ids,),
     )
-    return {int(row["external_standard_id"]): dict(row) for row in cur.fetchall()}
+    result = {}
+    for row in cur.fetchall():
+        result.setdefault(int(row["external_standard_id"]), []).append(dict(row))
+    return result
+
+
+def internal_reference_snapshot(rows):
+    # Issue columns are text snapshots. Codes are alphanumeric, so the separator is unambiguous.
+    by_code = {row["internal_standard_id"]: row.get("content") or "" for row in rows}
+    if not by_code:
+        return {"internal_standard_id": None, "internal_standard_detail_text": None}
+    codes = sorted(by_code)
+    detail = by_code[codes[0]] if len(codes) == 1 else "\n".join(
+        f"【{code}】{by_code[code]}" for code in codes
+    )
+    return {"internal_standard_id": "、".join(codes), "internal_standard_detail_text": detail}
+
+
+def external_link_info(links):
+    return {
+        "linked_internals": links,
+        "linked_internal": links[0] if len(links) == 1 else None,
+        "linked_internal_standard_id": "、".join(row["internal_standard_id"] for row in links),
+    }
 
 
 def serialize_internal_standard(row, linked_externals=None, fields=None, custom_tags=None):
@@ -17097,7 +17139,7 @@ def serialize_internal_standard(row, linked_externals=None, fields=None, custom_
     }
 
 
-def fetch_internal_standard_links(cur, internal_ids):
+def fetch_internal_standard_links(cur, internal_ids, external_map=None):
     ids = [int(item) for item in internal_ids if item]
     if not ids:
         return {}
@@ -17114,7 +17156,8 @@ def fetch_internal_standard_links(cur, internal_ids):
         (ids,),
     )
     link_rows = cur.fetchall()
-    external_map = fetch_external_standard_map(cur, [row["external_standard_id"] for row in link_rows])
+    if external_map is None:
+        external_map = fetch_external_standard_map(cur, [row["external_standard_id"] for row in link_rows]) if link_rows else {}
     result = {item: [] for item in ids}
     for row in link_rows:
         external = external_map.get(int(row["external_standard_id"]))
@@ -17129,29 +17172,10 @@ def fetch_internal_standard_links(cur, internal_ids):
     return result
 
 
-def replace_internal_standard_links(cur, internal_id, links):
+def replace_internal_standard_links(cur, internal_id, links, external_map=None):
     external_ids = [item["external_standard_id"] for item in links]
-    if external_ids:
-        cur.execute(
-            """
-            SELECT
-                l.external_standard_id,
-                s.internal_standard_id
-            FROM inspection_internal_standard_links l
-            JOIN inspection_internal_standards s ON s.id = l.internal_standard_id
-            WHERE l.external_standard_id = ANY(%s)
-              AND l.internal_standard_id <> %s
-            LIMIT 1;
-            """,
-            (external_ids, internal_id),
-        )
-        conflict = cur.fetchone()
-        if conflict:
-            raise ValueError(
-                f"外部规范ID【{conflict['external_standard_id']}】已挂载到内部规范【{conflict['internal_standard_id']}】，不能重复挂载。"
-            )
-
-    external_map = fetch_external_standard_map(cur, external_ids)
+    if external_map is None:
+        external_map = fetch_external_standard_map(cur, external_ids) if external_ids else {}
     missing = [item for item in external_ids if int(item) not in external_map]
     if missing:
         raise ValueError(f"外部规范ID【{missing[0]}】不存在。")
@@ -17159,7 +17183,7 @@ def replace_internal_standard_links(cur, internal_id, links):
     cur.execute("DELETE FROM inspection_internal_standard_links WHERE internal_standard_id = %s;", (internal_id,))
     for item in links:
         external = external_map[int(item["external_standard_id"])]
-        table_id = item.get("external_inspection_table_id") or external["inspection_table_id"]
+        table_id = external["inspection_table_id"]
         cur.execute(
             """
             INSERT INTO inspection_internal_standard_links (
@@ -17287,7 +17311,7 @@ def resolve_registration_standards(cur, selections, usage_mode):
         for link in links:
             external_id = int(link["external_standard_id"])
             external_ids.append(external_id)
-            internal_by_external[external_id] = internal
+            internal_by_external.setdefault(external_id, []).append(internal)
     external_ids = list(dict.fromkeys(external_ids))
     external_map = fetch_external_standard_map(cur, external_ids)
     linked_internal = fetch_internal_links_by_external_ids(cur, external_ids) if usage_mode == "external" else internal_by_external
@@ -17303,9 +17327,7 @@ def resolve_registration_standards(cur, selections, usage_mode):
             raise ValueError(f"外部规范【{external_id}】与所选检查表不一致，请重新选择。")
         if not external.get("standard_detail_text"):
             raise ValueError(f"外部规范【{external_id}】详情不完整，请联系管理员。")
-        internal = linked_internal.get(external_id) or {}
-        results.append({**external, "internal_standard_id": internal.get("internal_standard_id"),
-                        "internal_standard_detail_text": internal.get("content")})
+        results.append({**external, **internal_reference_snapshot(linked_internal.get(external_id, []))})
     return results
 
 
@@ -17373,13 +17395,12 @@ def resolve_issue_standard_edit_target(
     if not external:
         raise ValueError("所选外部规范不存在或对应检查表未启用。")
 
-    linked_internal = fetch_internal_links_by_external_ids(cur, [external_id]).get(external_id)
+    linked_internal = fetch_internal_links_by_external_ids(cur, [external_id]).get(external_id, [])
     return {
         "inspection_table_id": int(external["inspection_table_id"]),
         "standard_id": external_id,
         "standard_detail_text": external.get("standard_detail_text") or "",
-        "internal_standard_id": linked_internal.get("internal_standard_id") if linked_internal else None,
-        "internal_standard_detail_text": linked_internal.get("content") if linked_internal else None,
+        **internal_reference_snapshot(linked_internal),
     }
 
 
@@ -17551,7 +17572,6 @@ def normalize_internal_standards_backup_payload(payload):
                     }
     normalized = []
     seen_internal_ids = set()
-    seen_external_ids = set()
     for index, item in enumerate(standards, start=1):
         if not isinstance(item, dict):
             raise ValueError(f"第 {index} 条内部规范数据格式不正确。")
@@ -17587,13 +17607,6 @@ def normalize_internal_standards_backup_payload(payload):
         links = normalize_external_link_rows(
             item.get("external_links") or item.get("linked_externals") or []
         )
-        for link in links:
-            external_standard_id = int(link["external_standard_id"])
-            if external_standard_id in seen_external_ids:
-                raise ValueError(
-                    f"备份文件内外部规范ID【{external_standard_id}】被多条内部规范重复挂载。"
-                )
-            seen_external_ids.add(external_standard_id)
 
         custom_tag_refs = []
         seen_tag_refs = set()
@@ -17672,7 +17685,7 @@ def build_external_inspection_standard_ai_catalog(cur):
         detail_text = str(standard.get("standard_detail_text") or "").strip()
         if not standard_id or not detail_text:
             continue
-        linked_internal = internal_links.get(int(standard["external_standard_id"]))
+        linked_internal = internal_links.get(int(standard["external_standard_id"]), [])
         enriched_standard = {
             **standard,
             "standard_id": standard_id,
@@ -17680,8 +17693,7 @@ def build_external_inspection_standard_ai_catalog(cur):
             "inspection_table_id": standard.get("inspection_table_id") or "",
             "inspection_table_name": standard.get("inspection_table_name") or "",
             "standard_detail_text": detail_text,
-            "linked_internal": linked_internal,
-            "linked_internal_standard_id": linked_internal.get("internal_standard_id") if linked_internal else "",
+            **external_link_info(linked_internal),
         }
         full_standards.append(enriched_standard)
         ai_catalog.append(
@@ -25304,11 +25316,7 @@ def get_inspection_table_standards():
             [item["standard_id"] for item in result],
         )
         for item in result:
-            linked_internal = internal_links.get(int(item["standard_id"]))
-            item["linked_internal"] = linked_internal
-            item["linked_internal_standard_id"] = (
-                linked_internal.get("internal_standard_id") if linked_internal else ""
-            )
+            item.update(external_link_info(internal_links.get(int(item["standard_id"]), [])))
 
         return jsonify(result)
     except Exception as e:
@@ -25356,14 +25364,7 @@ def get_external_standards():
             ).lower()
             if keyword and keyword not in haystack:
                 continue
-            linked_internal = internal_links.get(int(item["external_standard_id"]))
-            items.append(
-                {
-                    **item,
-                    "linked_internal": linked_internal,
-                    "linked_internal_standard_id": linked_internal.get("internal_standard_id") if linked_internal else "",
-                }
-            )
+            items.append({**item, **external_link_info(internal_links.get(int(item["external_standard_id"]), []))})
         return jsonify({"success": True, "items": items})
     except PermissionError as exc:
         return jsonify({"success": False, "error": str(exc)}), 401
@@ -25563,9 +25564,10 @@ def update_management_internal_standard_usage_mode():
             return jsonify({"success": False, "error": "巡检登记规范来源参数不合法。"}), 400
         conn = get_db_connection()
         cur = conn.cursor()
+        actor = require_management_user(cur, user_id, "manage_internal_standards")
+        if not has_permission(cur, actor, "switch_inspection_standard_source"):
+            raise PermissionError("当前账号无权切换巡检登记规范来源。")
         ensure_inspection_standard_usage_settings_schema(cur)
-        conn.commit()
-        require_management_user(cur, user_id, "manage_internal_standards")
         if mode == "internal" and not has_active_internal_inspection_standards(cur):
             return jsonify(
                 {
@@ -25573,7 +25575,7 @@ def update_management_internal_standard_usage_mode():
                     "error": "内部规范库暂无启用规范，请先新增并启用内部规范后再切换。",
                 }
             ), 400
-        usage_mode = save_inspection_standard_usage_mode(cur, mode, user_id)
+        usage_mode = save_inspection_standard_usage_mode(cur, mode, actor["id"])
         conn.commit()
         return jsonify(
             {
@@ -25862,11 +25864,7 @@ def update_management_internal_standard(standard_id):
         )
         replace_internal_standard_links(cur, standard_id, links)
         replace_internal_standard_custom_tags(cur, standard_id, tag_ids)
-        sync_referenced_internal_standard_detail_text(
-            cur,
-            existing_standard["internal_standard_id"],
-            content,
-        )
+        sync_internal_standard_snapshots(cur, [existing_standard["internal_standard_id"]])
         conn.commit()
         return jsonify({"success": True, "message": "内部规范已保存。"})
     except PermissionError as exc:
@@ -25917,6 +25915,134 @@ def delete_management_internal_standard(standard_id):
         close_db_resources(cur, conn)
 
 
+def internal_excel_state(cur, ids=None, external_map=None):
+    # Only the public filtered export passes IDs. It must never include disabled rows.
+    cur.execute("""
+        SELECT id, internal_standard_id, path_values, field_values, content, is_active, updated_at
+        FROM inspection_internal_standards
+        WHERE %s OR (is_active AND id = ANY(%s))
+        ORDER BY internal_standard_id
+    """, (ids is None, ids or []))
+    rows = cur.fetchall()
+    if ids is not None and len(rows) != len(ids):
+        raise ValueError("部分规范已停用或删除，请刷新后再导出。")
+    row_ids = [r["id"] for r in rows]
+    links = fetch_internal_standard_links(cur, row_ids, external_map)
+    tags = fetch_internal_standard_custom_tags(cur, row_ids)
+    fields = get_internal_standard_fields(cur)
+    items = [serialize_internal_standard(row, links[row["id"]], fields, tags[row["id"]]) for row in rows]
+    return items, get_internal_standard_tag_groups(cur, include_system=False)
+
+
+def send_internal_excel(cur, ids=None):
+    items, groups = internal_excel_state(cur, ids)
+    output = internal_standard_excel.workbook(items, groups, editable=ids is None)
+    prefix = "internal_standards_backup" if ids is None else "internal_standards"
+    response = send_file(output, mimetype=standard_excel.MIME, as_attachment=True,
+                         download_name=f"{prefix}_{beijing_now():%Y%m%d_%H%M%S}.xlsx")
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/inspection-internal-standards/export")
+def export_filtered_internal_standards():
+    conn = cur = None
+    try:
+        user = get_current_request_user()
+        conn = get_db_connection()
+        cur = conn.cursor()
+        if not can_view_inspection_standards(cur, user):
+            raise PermissionError("无权导出巡检规范库。")
+        data = request.get_json(silent=True)
+        ids = data.get("ids") if isinstance(data, dict) else None
+        if not isinstance(ids, list) or not ids or not all(type(i) is int and 0 < i <= 2147483647 for i in ids):
+            raise ValueError("请选择需要导出的规范。")
+        return send_internal_excel(cur, list(dict.fromkeys(ids)))
+    except PermissionError as exc:
+        return jsonify(error=str(exc)), 403
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    finally:
+        close_db_resources(cur, conn)
+
+
+def apply_internal_excel(cur, writes, items, external):
+    existing = {i["internal_standard_id"]: i for i in items}
+    changed_content = [w["code"] for w in writes if w["code"] and existing[w["code"]]["content"] != w["content"]]
+    codes = internal_standard_excel.assign_codes(writes, existing, get_pinyin_initial_prefix)
+    values = [(code, w["content"], Json([w["content"]]), w["active"]) for code, w in zip(codes, writes)]
+    saved = execute_values(cur, """
+        INSERT INTO inspection_internal_standards (internal_standard_id,content,path_values,is_active)
+        VALUES %s ON CONFLICT (internal_standard_id) DO UPDATE
+        SET content=EXCLUDED.content, path_values=EXCLUDED.path_values,
+            is_active=EXCLUDED.is_active, updated_at=CURRENT_TIMESTAMP
+        RETURNING id, internal_standard_id
+    """, values, fetch=True)
+    ids = {row["internal_standard_id"]: row["id"] for row in saved}
+    affected = list(ids.values())
+    cur.execute("DELETE FROM inspection_internal_standard_links WHERE internal_standard_id=ANY(%s)", (affected,))
+    cur.execute("DELETE FROM inspection_internal_standard_tag_links WHERE internal_standard_id=ANY(%s)", (affected,))
+    execute_values(cur, """
+        INSERT INTO inspection_internal_standard_links
+            (internal_standard_id,external_standard_id,external_inspection_table_id) VALUES %s
+    """, [(ids[code], n, external[n]["inspection_table_id"])
+          for code, w in zip(codes, writes) for n in w["external_ids"]])
+    execute_values(cur, """
+        INSERT INTO inspection_internal_standard_tag_links(internal_standard_id,tag_id) VALUES %s
+    """, [(ids[code], t) for code, w in zip(codes, writes) for t in w["tag_ids"]])
+    if changed_content:
+        sync_internal_standard_snapshots(cur, changed_content)
+
+
+@app.post("/api/management/internal-standards/excel/<action>")
+def import_internal_excel(action):
+    if action not in ("preview", "confirm"):
+        abort(404)
+    conn = cur = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        actor = require_management_user(cur, request.form.get("user_id"), "manage_internal_standards")
+        file = request.files.get("file")
+        if not file or not file.filename.lower().endswith(".xlsx"):
+            raise ValueError("请选择管理页导出的 .xlsx 文件。")
+        data = file.read(standard_excel.MAX_UPLOAD + 1)
+        token = request.form.get("token", "")
+        if action == "confirm":
+            if not token:
+                raise ValueError("请先上传预览，再确认导入。")
+            cur.execute("SET LOCAL lock_timeout = '5s'")
+            cur.execute("""LOCK TABLE inspection_internal_standards, inspection_internal_standard_links,
+                           inspection_internal_standard_tag_groups, inspection_internal_standard_tags,
+                           inspection_internal_standard_tag_links IN SHARE ROW EXCLUSIVE MODE""")
+        external = fetch_external_standard_map(cur)
+        items, groups = internal_excel_state(cur, external_map=external)
+        preview, writes = internal_standard_excel.plan_import(data, items, groups, external)
+        args = (app.config["SECRET_KEY"], actor["id"], data, items, groups, writes)
+        if action == "preview":
+            if writes and not preview["errors"]:
+                preview["token"] = internal_standard_excel.verify_preview(*args)
+            return jsonify(preview)
+        if not writes or preview["errors"]:
+            raise ValueError("文件未通过当前校验或没有可写入的变更，请重新预览。")
+        internal_standard_excel.verify_preview(*args, token=token)
+        apply_internal_excel(cur, writes, items, external)
+        conn.commit()
+        counts = preview["counts"]
+        return jsonify(success=True, message=f"导入完成：新增 {counts['created']} 条，更新 {counts['updated']} 条。")
+    except PermissionError as exc:
+        return jsonify(error=str(exc)), 403
+    except (ValueError, LookupError) as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception:
+        app.logger.exception("Internal standards import failed")
+        return jsonify(error="导入失败，未写入变更。请刷新后重新预览。"), 500
+    finally:
+        if conn:
+            conn.rollback()
+        close_db_resources(cur, conn)
+
+
 @app.route("/api/management/internal-standards/export", methods=["GET"])
 def export_management_internal_standards():
     user_id = str(request.args.get("user_id", "")).strip()
@@ -25925,10 +26051,9 @@ def export_management_internal_standards():
     try:
         conn = get_db_connection()
         cur = conn.cursor()
-        ensure_inspection_checklist_management_schema(cur)
-        ensure_internal_standard_schema(cur)
-        conn.commit()
         require_management_user(cur, user_id, "manage_internal_standards")
+        if request.args.get("format") == "xlsx":
+            return send_internal_excel(cur)
         cur.execute(
             """
             SELECT
@@ -26069,7 +26194,7 @@ def import_management_internal_standards():
                 ),
             )
             row = cur.fetchone()
-            replace_internal_standard_links(cur, row["id"], item["external_links"])
+            replace_internal_standard_links(cur, row["id"], item["external_links"], external_map)
             restored_tag_ids = [
                 restored_tag_id_map.get((
                     normalize_internal_tag_key(tag_ref.get("group_name")),
@@ -26082,11 +26207,7 @@ def import_management_internal_standards():
                 row["id"],
                 [tag_id for tag_id in restored_tag_ids if tag_id],
             )
-            sync_referenced_internal_standard_detail_text(
-                cur,
-                item["internal_standard_id"],
-                item["content"],
-            )
+        sync_internal_standard_snapshots(cur, [item["internal_standard_id"] for item in standards])
 
         conn.commit()
         return jsonify(
@@ -27029,7 +27150,7 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
                   ON filter_tag.id = filter_tag_link.tag_id
                 LEFT JOIN inspection_internal_standard_tag_groups filter_group
                   ON filter_group.id = filter_tag.group_id
-                WHERE UPPER(filter_internal.internal_standard_id) = UPPER(COALESCE(i.internal_standard_id, ''))
+                WHERE UPPER(filter_internal.internal_standard_id) = ANY(string_to_array(UPPER(i.internal_standard_id), '、'))
                   AND (
                       CONCAT('外部规范ID：', COALESCE(filter_external_link.external_standard_id::text, '')) = ANY(%s)
                       OR CONCAT('检查表：', COALESCE(filter_linked_table.table_name, '')) = ANY(%s)
@@ -31256,24 +31377,25 @@ def update_issue(issue_id):
         if not can_edit_issue_content:
             target_standard = current_standard
         elif usage_mode["mode"] == "internal":
-            if internal_standard_id or issue.get("internal_standard_id"):
+            if not internal_standard_id or internal_standard_id == issue.get("internal_standard_id"):
+                target_standard = current_standard
+            else:
                 target_standard = resolve_issue_standard_edit_target(
                     cur,
                     "internal",
-                    internal_standard_id=internal_standard_id or issue.get("internal_standard_id"),
+                    internal_standard_id=internal_standard_id,
                     preferred_external_standard_id=issue.get("standard_id"),
                 )
-            else:
-                target_standard = current_standard
         else:
             target_standard = resolve_issue_standard_edit_target(
                 cur,
                 "external",
                 standard_id=standard_id or issue.get("standard_id"),
             )
-        if (target_standard['inspection_table_id'], target_standard['standard_id']) == (current_standard['inspection_table_id'], current_standard['standard_id']):
+        same_external = (target_standard['inspection_table_id'], target_standard['standard_id']) == (current_standard['inspection_table_id'], current_standard['standard_id'])
+        if same_external and (usage_mode["mode"] != "internal" or target_standard["internal_standard_id"] == current_standard["internal_standard_id"]):
             target_standard = current_standard
-        elif checklist_editions.available(cur):
+        elif not same_external and checklist_editions.available(cur):
             cur.execute('SELECT checklist_version_id FROM issues WHERE id=%s', (issue_id,))
             original_version = cur.fetchone()['checklist_version_id']
             target_meta = checklist_editions.standard_metadata(cur, [target_standard['standard_id']]).get(target_standard['standard_id'])

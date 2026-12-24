@@ -14,9 +14,11 @@ class RetiredMigrationCompatibilityTests(unittest.TestCase):
     def test_database_with_retired_revision_can_reach_the_current_single_head(self):
         revision = self.scripts.get_revision('20261024_001')
         self.assertEqual(revision.down_revision, '20261023_001')
-        self.assertEqual(self.scripts.get_heads(), ['20261025_001'])
+        heads = self.scripts.get_heads()
+        self.assertEqual(len(heads), 1)
         steps = list(self.scripts.iterate_revisions('heads', '20261024_001'))
-        self.assertEqual([step.revision for step in steps], ['20261025_001'])
+        self.assertEqual(steps[0].revision, heads[0])
+        self.assertEqual(steps[-1].revision, '20261025_001')
 
     def test_compatibility_marker_never_recreates_or_deletes_retired_tables(self):
         migration = self.scripts.get_revision('20261024_001').module

@@ -43,9 +43,13 @@
           <button v-if="hasActiveTagFilters" class="btn btn-light" type="button" @click="clearTagFilters">
             清空筛选
           </button>
+          <select v-model="exportFormat" class="export-format" aria-label="导出格式" :disabled="exporting">
+            <option value="pdf">PDF 文档</option>
+            <option value="xlsx">Excel 表格</option>
+          </select>
           <button class="btn btn-primary" type="button" :disabled="loading || exporting || !filteredStandards.length"
             @click="exportFilteredStandards">
-            {{ exporting ? '生成PDF中...' : '导出数据' }}
+            {{ exporting ? '生成中...' : '导出数据' }}
           </button>
           <button class="btn btn-secondary" type="button" :disabled="loading" @click="fetchStandards">
             {{ loading ? '刷新中...' : '刷新数据' }}
@@ -200,6 +204,7 @@
 
 <script setup>
 import axios from 'axios'
+import { downloadStandardFile } from '../../utils/standardDownload.js'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 const currentRole = localStorage.getItem('user_role') || ''
@@ -214,6 +219,7 @@ const hasPermission = currentRole === 'root' || Boolean(localPermissions.view_in
 const FILTER_ALL_VALUE = '__ALL__'
 const loading = ref(false)
 const exporting = ref(false)
+const exportFormat = ref('pdf')
 const standards = ref([])
 const tagGroups = ref([])
 const activeStandard = ref(null)
@@ -572,6 +578,20 @@ const buildPdfBlobFromExportDocument = async () => {
 
 const exportFilteredStandards = async () => {
   if (exporting.value || loading.value || !filteredStandards.value.length) return
+  if (exportFormat.value === 'xlsx') {
+    exporting.value = true
+    try {
+      await downloadStandardFile({
+        method: 'post', url: '/api/inspection-internal-standards/export',
+        data: { ids: filteredStandards.value.map(item => item.id) }
+      })
+    } catch (error) {
+      window.alert(error.message)
+    } finally {
+      exporting.value = false
+    }
+    return
+  }
   const previewWindow = window.open('', '_blank')
   if (!previewWindow) {
     window.alert('浏览器阻止了导出窗口，请允许弹窗后再打开 PDF。')
@@ -644,7 +664,7 @@ const fetchStandards = async () => {
   try {
     loading.value = true
     const response = await axios.get('/api/inspection-internal-standards', {
-      params: { keyword: keyword.value, _ts: Date.now() }
+      params: { _ts: Date.now() }
     })
     tagGroups.value = response.data?.tag_groups || []
     ensureTagFilters()
@@ -813,6 +833,16 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 10px;
   flex-wrap: wrap;
+}
+.export-format {
+  min-height: 42px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 12px;
+  border: 1px solid #cddce7;
+  color: #134e4a;
+  background: white;
 }
 
 .filter-item {

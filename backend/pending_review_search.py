@@ -27,7 +27,7 @@ TAG_SEARCH = """EXISTS (
       ON keyword_tag.id = keyword_tag_link.tag_id
     LEFT JOIN inspection_internal_standard_tag_groups keyword_group
       ON keyword_group.id = keyword_tag.group_id
-    WHERE UPPER(keyword_standard.internal_standard_id) = UPPER(COALESCE(i.internal_standard_id, ''))
+    WHERE UPPER(keyword_standard.internal_standard_id) = ANY(string_to_array(UPPER(i.internal_standard_id), '、'))
       AND CONCAT_WS(' ', CONCAT(keyword_group.group_name, '：', keyword_tag.tag_name),
           CONCAT('检查表：', keyword_table.table_name),
           CONCAT('外部规范ID：', keyword_link.external_standard_id::text)) ILIKE %s ESCAPE '!'

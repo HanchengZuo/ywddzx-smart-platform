@@ -24,9 +24,10 @@ def fetch_standard_history(cur, user, mode, full_standards, scope_builder):
       FROM issues i JOIN inspections ins ON ins.id=i.inspection_id
       JOIN stations s ON s.id=i.station_id
       WHERE {' AND '.join(where)} ORDER BY i.id''', params)
-    return tuple((int(row['id']), str(row['reference_id']).upper(), normalize_description(row['description']),
+    return tuple((int(row['id']), reference, normalize_description(row['description']),
                   int(row['station_id']), int(row['inspection_id']))
-                 for row in cur.fetchall() if str(row['reference_id']).upper() in allowed)
+                 for row in cur.fetchall() for reference in str(row['reference_id'] or '').upper().split('、')
+                 if reference in allowed)
 
 
 class HistoryIndex:

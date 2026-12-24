@@ -1864,7 +1864,7 @@ const getEditStandardPreview = (item = {}) => {
 }
 
 const getEditStandardIdentity = (item = {}) => {
-  if (item.internal_standard_id) return `internal:${item.internal_standard_id}`
+  if (standardSourceMode.value === 'internal') return `internal:${item.internal_standard_id}`
   return `external:${item.inspection_table_id || 'unknown'}:${item.standard_id || ''}`
 }
 
@@ -1872,6 +1872,11 @@ const selectedEditStandard = computed(() => {
   const currentValue = String(editStandardReferenceValue.value || '')
   if (!currentValue) return null
   if (standardSourceMode.value === 'internal') {
+    const issue = editDialog.value.issue
+    if (!editDialog.value.standardDirty && currentValue.includes('、') && currentValue === issue?.internal_standard_id) {
+      return { internal_standard_id: currentValue, standard_detail_text: issue.internal_standard_detail_text,
+        linked_externals: [{ external_standard_id: issue.standard_id }] }
+    }
     return editStandards.value.find((item) => String(item.internal_standard_id || item.standard_id) === currentValue) || null
   }
   return editStandards.value.find((item) => String(item.standard_id) === currentValue) || null
