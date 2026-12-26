@@ -1,13 +1,13 @@
 <template>
   <button class="staff-head-button" type="button" aria-haspopup="dialog" :disabled="loading" @click="open">
-    大学生带队配置
+    督导组组员带队配置
   </button>
   <Teleport to="body">
     <dialog ref="dialog" class="leader-dialog" aria-labelledby="student-field-leaders-title" @cancel="blockClose">
       <header class="leader-head">
         <div>
           <span class="eyebrow">人员档期 / 带队资格</span>
-          <h2 id="student-field-leaders-title">大学生带队配置</h2>
+          <h2 id="student-field-leaders-title">督导组组员带队配置</h2>
         </div>
         <button type="button" class="dismiss" :disabled="!!saving" aria-label="关闭" @click="dialog.close()">×</button>
       </header>
@@ -17,7 +17,7 @@
         <p v-if="loading" role="status">正在读取人员名单…</p>
         <button v-else-if="error && !students.length" class="close-button" type="button" @click="load">重新读取</button>
         <template v-else>
-          <div class="list-heading"><strong>大学生名单</strong><span>{{ enabledCount }} 人已启用</span></div>
+          <div class="list-heading"><strong>督导组组员名单</strong><span>{{ enabledCount }} 人已启用</span></div>
           <ul class="leader-list">
             <li v-for="person in students" :key="person.display_name">
               <div class="person">

@@ -176,7 +176,7 @@ class ScheduleDatabaseTest(unittest.TestCase):
         self.cur = self.admin.cursor()
         self.cur.execute(f'CREATE SCHEMA {self.schema}; SET search_path TO {self.schema}')
         self.cur.execute('''CREATE TABLE users(id int PRIMARY KEY,username text,real_name text,role text,account_status text);
-          INSERT INTO users VALUES(1,'root','管理','root','active'),(2,'staff','步雪琼','supervisor','active'),
+          INSERT INTO users VALUES(1,'root','管理','root','active'),(2,'staff','步雪琼','supervisor_manager','active'),
             (3,'lead','孔德辰','supervisor_manager','active'),(4,'finance','财务人员','finance','active');
           CREATE TABLE stations(id int PRIMARY KEY,region text,station_name text,
             include_offline_plan boolean DEFAULT true,include_online_plan boolean DEFAULT true,
@@ -219,6 +219,10 @@ class ScheduleDatabaseTest(unittest.TestCase):
         self.cur.execute("UPDATE users SET has_driving_permit=TRUE WHERE id IN (2,3)")
         self.cur.execute('CREATE TABLE quality_work_calendar AS SELECT * FROM public.quality_work_calendar')
         self.cur.execute("INSERT INTO staff_availability(person_name,day,available,revision,updated_by) VALUES('步雪琼','2026-10-20',true,1,1),('孔德辰','2026-10-20',true,1,1)")
+        from importlib import import_module
+        migration = import_module("migrations.versions.20261226_001_staff_roster")
+        with patch.object(migration, 'op', self.cur):
+            migration.upgrade()
         self.cur.execute('INSERT INTO staff_daily_teams(day,assignments,revision,updated_by) VALUES(%s,%s,1,1)',
           ('2026-10-20', json.dumps([dict(id=uid,display_name=name,position='管理人员',mode='offline',leader_id=uid,group_name=f'外勤{name}组') for uid,name in [(2,'步雪琼'),(3,'孔德辰')]], ensure_ascii=False)))
         self.admin.commit()

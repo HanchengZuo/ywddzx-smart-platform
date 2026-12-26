@@ -34,17 +34,13 @@
           </button>
         </nav>
         <details class="planning-help"><summary>安排规则与实绩保护</summary><p class="method">
-          仅当天未设置的档期默认有空；未来日期必须全部确认有空/没空，已设置的没空及原因保持不变；仅安排有空且账号匹配的人员。上海时间
+          今天及未来工作日默认有空，保留已设置的没空及原因；仅安排参与巡检排班且有空的人员。上海时间
           17:00
-          前的当日记录不影响档期展示；但外勤组任一成员或视频检查人在派工后登记了对应任务的巡检记录，将立即锁定相关人员。尚未开工即使已派站也可调组或在档期表标记没空：普通外勤成员退出不影响原组站点任务；带队人离开则解散原组、撤下原组计划，大学生转内勤待分配。内勤转出或没空会撤下其所选日期的整站视频任务。采用后统一同步排班与个人待办，历史记录保留。外勤由管理人员或取得资格的大学生带队，每组至少1人持准驾证，人数不设上限。
+          前的当日记录不影响档期展示；但外勤组任一成员或视频检查人在派工后登记了对应任务的巡检记录，将立即锁定相关人员。尚未开工即使已派站也可调组或在档期表标记没空：普通外勤成员退出不影响原组站点任务；带队人离开则解散原组、撤下原组计划，督导组组员转内勤待分配。内勤转出或没空会撤下其所选日期的整站视频任务。采用后统一同步排班与个人待办，历史记录保留。外勤由督导组管理人员或取得资格的督导组组员带队，每组至少1人持准驾证，人数不设上限。
         </p></details>
         <p v-if="loading" role="status" class="empty">正在核对所选日期档期与已有安排…</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <template v-if="context">
-          <p v-if="context.unconfirmed?.length" class="warning" role="status">
-            所选日期档期已确认 {{ context.confirmed_count }}/{{ context.total_count }} 人。请先为
-            {{ context.unconfirmed.join('、') }} 选择有空或没空，全部确认后才能一键安排。
-          </p>
           <p v-if="!context.working" class="warning">该日不是已发布的工作日，不能新安排巡检。</p>
           <p v-if="!context.people.length" class="warning">该日没有有空且账号匹配的人员，请取消选择该日期，或先调整人员档期。</p>
           <details
@@ -58,7 +54,7 @@
                 <strong>确定带队人员分工</strong
                 ><small
                   >该日有空的 {{ managers.length }} 位带队人员 · 共
-                  {{ students.length }} 位大学生</small
+                  {{ students.length }} 位督导组组员</small
                 >
               </div>
               <span class="stage-status" :class="{ ready: managersAssigned === managers.length }">
@@ -71,7 +67,7 @@
               <div>
                 <strong
                   >{{ person.display_name }}
-                  <em v-if="person.staff_student_leader" class="permit-tag">大学生带队</em>
+                  <em v-if="person.staff_student_leader" class="permit-tag">督导组组员带队</em>
                   <em v-if="person.has_driving_permit" class="permit-tag">准驾证</em></strong
                 ><small v-if="lockedMode(person)"
                   >对应{{
@@ -101,7 +97,7 @@
               </select>
               </div>
               <p v-if="!managers.length" class="warning">该日没有可新编组的带队人员。已派站的外勤组仍会保留。</p>
-              <p v-else class="manager-note">尚未安排的带队人员默认现场带队，可改为视频巡检；获准带队的大学生也可按轮换安排、不带队。</p>
+              <p v-else class="manager-note">尚未安排的带队人员默认现场带队，可改为视频巡检；获准带队的督导组组员也可按轮换安排、不带队。</p>
             </div>
           </details>
           <section v-if="rotation && editable && context.working" class="planning-stage rotation-panel" aria-labelledby="daily-rotation-title">
@@ -225,7 +221,7 @@
                   @dragend="draggingStudent = null"
                   @click="selectedStudent = selectedStudent === person.id ? null : person.id"
                 >
-                  {{ person.display_name }}<small>{{ person.position }}</small
+                  {{ person.display_name }}<small>{{ person.position === '管理人员' ? '督导组管理人员' : '督导组组员' }}</small
                   ><small v-if="person.has_driving_permit" class="permit-tag">准驾</small>
                 </button>
               </div>
@@ -454,7 +450,7 @@ const modeName = (mode) => mode === 'offline' ? '外勤' : '内勤'
 const rotationPreference = (row) => row.preferred ? '优先' + modeName(row.preferred) :
   row.offline || row.online ? '天数持平' : '暂无实绩'
 const rotationBasis = (row) => ({
-  manager: '管理人员确认',
+  manager: '督导组管理人员确认',
   student_leader: '带队资格 · 手动分工',
   preserved: '保留原安排',
   fixed: '受已有安排或实绩约束',

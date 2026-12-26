@@ -85,7 +85,7 @@ class DefaultAvailabilityDatabaseTests(unittest.TestCase):
 
     def test_today_defaults_persist_but_manual_busy_future_and_past_are_unchanged(self):
         self.availability(name='孔德辰',available=False,reason='培训')
-        self.availability(name='赵之龙',day='2026-10-20',available=False,reason='出差')
+        self.availability(name='孔德辰',day='2026-10-21',available=False,reason='出差')
         response=self.client.get('/api/staff-availability?week=2026-10-19')
         self.assertEqual(response.status_code,200,response.json)
         people={p['display_name']:p for p in response.json['people']}
@@ -94,22 +94,22 @@ class DefaultAvailabilityDatabaseTests(unittest.TestCase):
         self.assertTrue(people['步雪琼']['cells']['2026-10-19']['is_default'])
         self.assertFalse(people['孔德辰']['cells']['2026-10-19']['available'])
         self.assertEqual(people['孔德辰']['cells']['2026-10-19']['reason'],'培训')
-        self.assertIsNone(people['陈中磊']['cells']['2026-10-20']['available'])
+        self.assertTrue(people['步雪琼']['cells']['2026-10-21']['available'])
         self.cur.execute("SELECT COUNT(*) AS n FROM staff_availability WHERE day='2026-10-19'")
-        self.assertEqual(self.cur.fetchone()['n'],25)
+        self.assertEqual(self.cur.fetchone()['n'],2)
         self.cur.execute("SELECT COUNT(*) AS n FROM staff_availability WHERE day<'2026-10-19'")
         self.assertEqual(self.cur.fetchone()['n'],0)
         self.cur.execute("SELECT actor_id,actor_name FROM staff_availability_events WHERE after_value->>'is_default'='true'")
-        events=self.cur.fetchall(); self.assertEqual(len(events),24)
+        events=self.cur.fetchall(); self.assertEqual(len(events),1)
         self.assertTrue(all(e['actor_id'] is None and e['actor_name']=='系统默认有空' for e in events))
         self.client.get('/api/staff-availability?week=2026-10-19')
         self.cur.execute("SELECT COUNT(*) AS n FROM staff_availability_events WHERE after_value->>'is_default'='true'")
-        self.assertEqual(self.cur.fetchone()['n'],24)
+        self.assertEqual(self.cur.fetchone()['n'],1)
         with patch('staff_availability.today',return_value=date(2026,10,20)):
             next_day=self.client.get('/api/staff-availability?week=2026-10-19').json
             cell=next_day['people'][0]['cells']['2026-10-19']
             self.assertTrue(cell['available']); self.assertTrue(cell['is_default'])
-            busy=next_day['people'][2]['cells']['2026-10-20']
+            busy=next_day['people'][1]['cells']['2026-10-21']
             self.assertFalse(busy['available']); self.assertEqual(busy['reason'],'出差')
 
     def test_manual_busy_replaces_default_with_actor_audit_and_rejects_stale_revision(self):
@@ -144,7 +144,7 @@ class DefaultAvailabilityDatabaseTests(unittest.TestCase):
             finally: conn.close()
         with ThreadPoolExecutor(max_workers=4) as pool: list(pool.map(seed,range(8)))
         self.cur.execute("SELECT COUNT(*) AS n FROM staff_availability_events WHERE after_value->>'is_default'='true'")
-        self.assertEqual(self.cur.fetchone()['n'],24)
+        self.assertEqual(self.cur.fetchone()['n'],1)
         self.cur.execute("SELECT available,reason,revision FROM staff_availability WHERE person_name='步雪琼' AND day='2026-10-19'")
         self.assertEqual(dict(self.cur.fetchone()),dict(available=False,reason='休假',revision=1))
 
@@ -161,7 +161,7 @@ class DefaultAvailabilityDatabaseTests(unittest.TestCase):
         finally: other.close()
         self.client.get('/api/staff-availability?week=2026-10-19')
         self.cur.execute("SELECT COUNT(*) AS n FROM staff_availability WHERE day='2026-10-19'")
-        self.assertEqual(self.cur.fetchone()['n'],25)
+        self.assertEqual(self.cur.fetchone()['n'],2)
 
     def test_preview_available_people_detail_and_own_agenda_persist_defaults(self):
         for path,method,body in [('/api/inspection-schedule/available-people?day=2026-10-19','get',None),
@@ -172,7 +172,7 @@ class DefaultAvailabilityDatabaseTests(unittest.TestCase):
             response=getattr(self.client,method)(path,json=body)
             self.assertEqual(response.status_code,200,response.json)
             self.cur.execute("SELECT COUNT(*) AS n FROM staff_availability WHERE day='2026-10-19'")
-            self.assertEqual(self.cur.fetchone()['n'],25,path)
+            self.assertEqual(self.cur.fetchone()['n'],2,path)
 
     def test_repeatable_migration_preserves_manual_choices(self):
         self.availability(available=False,reason='事假')

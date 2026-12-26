@@ -7,7 +7,7 @@ import secrets
 from datetime import timedelta
 from flask import g, jsonify, request
 from schedule_common import ScheduleConflict, day_value, lock_schedule, require_workday, today
-from staff_availability import (STAFF, VIEW, EDIT, available_people, daily_modes, excluded_reason, roster_people,
+from staff_availability import (VIEW, EDIT, available_people, daily_modes, excluded_reason, roster_people,
                                 ensure_today_availability, field_dispatch_days)
 from staff_actuals import actuals_window, assert_actuals_window
 from inspection_schedule import sync_personnel_plans
@@ -115,8 +115,7 @@ def process_day(cur, actor, data, can_edit, history_cache=None):
         # Short, bounded write transaction: do not let a record be
         # inserted between execution validation and member/task sync.
         cur.execute('LOCK TABLE inspections, issues IN SHARE MODE')
-        cur.execute('SELECT id FROM users WHERE TRIM(real_name)=ANY(%s) ORDER BY id FOR SHARE', ([name for name, _ in STAFF],))
-        cur.fetchall()
+        roster_people(cur, lock=True)
     result = context(cur, day)
     before = stored_assignments(result)
     if day > today() and result['unconfirmed']:
@@ -197,7 +196,7 @@ def register_staff_daily_teams(app, *, connect, has_permission):
             conn = connect(); cur = conn.cursor()
             if not has_permission(cur, actor, VIEW): raise PermissionError('当前账号无权查看人员档期。')
             ensure_today_availability(cur)
-            dates = eligible_dates(cur, [name for name, _ in STAFF], as_of=today())
+            dates = eligible_dates(cur, [p['id'] for p in roster_people(cur)], as_of=today())
             conn.commit()
             response = jsonify(success=True, dates=dates, today=today().isoformat())
             response.headers['Cache-Control'] = 'private, no-store'

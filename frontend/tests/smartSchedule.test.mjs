@@ -88,6 +88,7 @@ test('saved daily window uses only its read endpoint and resumes polling after t
   const calls = [],
     script = source('components/TodayInspectionDispatch.vue')
   const context = vm.createContext({
+    history: { value:false }, selectedDay: { value:'' },
     serial: 0,
     controller: undefined,
     disposed: false,
@@ -105,12 +106,16 @@ test('saved daily window uses only its read endpoint and resumes polling after t
     },
   })
   vm.runInContext(
-    script.slice(script.indexOf('async function load()'), script.indexOf('function open()')),
+    script.slice(script.indexOf('async function load()'), script.indexOf('function open(past)')),
     context,
   )
   await context.load()
   assert.deepEqual(calls, ['/api/inspection-schedule/today', 'poll'])
   assert.equal(context.data.value.groups.length, 2)
+  context.history.value = true
+  context.selectedDay.value = '2026-10-20'
+  await context.load()
+  assert.deepEqual(calls, ['/api/inspection-schedule/today', 'poll', '/api/inspection-schedule/history'])
   assert.equal(context.loading.value, false)
 })
 

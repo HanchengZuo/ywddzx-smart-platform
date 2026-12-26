@@ -5,17 +5,17 @@
       <label v-for="option in options" :key="option.day" :class="{ selected: modelValue.includes(option.day) }">
         <input type="checkbox" :value="option.day" :checked="modelValue.includes(option.day)"
           :disabled="disabled || (!modelValue.includes(option.day) && modelValue.length >= 31)" @change="toggle(option.day)" />
-        <span><b>{{ option.day }}</b><small>{{ option.weekday }} · {{ option.grouped ? '已保存巡检安排' : '档期全部确认' }}</small></span>
+        <span><b>{{ option.day }}</b><small>{{ option.weekday }} · {{ option.grouped ? '已保存巡检安排' : option.people_count + ' 人有空' }}</small></span>
       </label>
     </div>
-    <p v-if="!options.length" class="no-dates">暂无符合条件的日期。请先在人员档期中完成工作日全部人员的有空/没空设置。</p>
+    <p v-if="!options.length" class="no-dates">暂无符合条件的日期。请核对工作日历、人员档期及已保存的分组。</p>
     <small>支持单日或批量安排，每批最多31天；不包含过去日期及非工作日。</small>
   </section>
 </template>
 <script setup>
 const props = defineProps({ modelValue: { type: Array, default: () => [] }, options: { type: Array, default: () => [] },
   disabled: Boolean, title: { type: String, default: '01 · 选择安排日期' },
-  hint: { type: String, default: '先选择日期，再逐日确定管理人员分工；每个日期的草案独立保留。' } })
+  hint: { type: String, default: '先选择日期，再逐日确定带队人员分工；每个日期的草案独立保留。' } })
 const emit = defineEmits(['update:modelValue'])
 function toggle(day) {
   emit('update:modelValue', props.modelValue.includes(day) ? props.modelValue.filter(value => value !== day) : [...props.modelValue, day].sort())

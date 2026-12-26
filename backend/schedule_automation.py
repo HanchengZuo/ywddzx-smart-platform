@@ -12,7 +12,7 @@ from annual_metering_plan import plan_state
 from schedule_row_state import cell_available_for_planning, today_assignments
 from schedule_smart import planning_board, replacement_summary, protected_daily_stations, apply_smart_plan
 from schedule_quotas import read_quotas, save_quotas
-from staff_availability import available_people, excluded_reason, STAFF
+from staff_availability import available_people, excluded_reason
 from schedule_dates import planning_days, eligible_dates
 from staff_actuals import actuals_window, assert_actuals_window
 from staff_daily_teams import group_assignments, team_days
@@ -21,6 +21,7 @@ from schedule_driving_routes import ALGORITHM, MAX_METERS, MAX_SECONDS, DrivingP
 from driving_errors import DrivingUnavailable
 from schedule_completion import completed_record_sql, task_checklist_mode_sql
 from schedule_task_progress import coverage_end_sql
+from schedule_history import historical_dispatch
 
 
 def workload(cur, ids, start, end, *, include_plans=True):
@@ -280,7 +281,7 @@ def register_schedule_automation(app, *, connect, has_permission, driving_servic
         try:
             conn=connect();cur=conn.cursor()
             if not has_permission(cur,actor,VIEW_PERMISSION): raise PermissionError('当前账号无权查看巡检排班。')
-            dates=eligible_dates(cur,[name for name,_ in STAFF],grouped=True,as_of=today())
+            dates=eligible_dates(cur,grouped=True,as_of=today())
             response=jsonify(success=True,dates=dates,today=today().isoformat())
             response.headers['Cache-Control']='private, no-store'
             return response
@@ -317,6 +318,7 @@ def register_schedule_automation(app, *, connect, has_permission, driving_servic
             if conn: conn.close()
 
     @app.get('/api/inspection-schedule/today')
+    @app.get('/api/inspection-schedule/history')
     def saved_daily_dispatch():
         actor=getattr(g,'current_user',None)
         if not actor: return jsonify(success=False,error='请先登录。'),401
@@ -327,6 +329,11 @@ def register_schedule_automation(app, *, connect, has_permission, driving_servic
                 raise PermissionError('当前账号无权查看巡检排班。')
             cur.execute("SET LOCAL statement_timeout='10s'")
             day=today()
+            if request.path.endswith('/history'):
+                result = historical_dispatch(cur, day, request.args.get('day'))
+                response = jsonify(success=True, **result)
+                response.headers['Cache-Control']='private, no-store'
+                return response
             boards=[read_board(cur,*period(dict(mode=mode,year=day.year,**extra))) for mode,extra in (
                 ('offline',dict(quarter=(day.month-1)//3+1)),('annual',{}),('online',dict(month=day.month)))]
             result=today_assignments(boards,day)
@@ -337,10 +344,12 @@ def register_schedule_automation(app, *, connect, has_permission, driving_servic
         except PermissionError as exc:
             if conn: conn.rollback()
             return jsonify(success=False,error=str(exc)),403
+        except ValueError as exc:
+            return jsonify(success=False, error=str(exc)),400
         except Exception:
             if conn: conn.rollback()
             logging.exception('Saved daily dispatch failed')
-            return jsonify(success=False,error='今日已确认排班暂时无法读取，请稍后重试。'),500
+            return jsonify(success=False,error='已确认排班暂时无法读取，请稍后重试。'),500
         finally:
             if cur: cur.close()
             if conn: conn.close()

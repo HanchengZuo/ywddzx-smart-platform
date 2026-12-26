@@ -26,7 +26,7 @@ def register_staff_leadership(app, *, connect, has_permission, roster_people, vi
             conn = connect()
             cur = conn.cursor()
             if not (has_permission(cur, actor, view) and has_permission(cur, actor, edit)):
-                raise PermissionError('当前账号无权配置大学生带队资格。')
+                raise PermissionError('当前账号无权配置督导组组员带队资格。')
             cur.execute("SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='10s'")
             saving = request.method == 'PUT'
             if saving:
@@ -38,7 +38,7 @@ def register_staff_leadership(app, *, connect, has_permission, roster_people, vi
                     raise ValueError('请选择人员和有效的带队资格。')
                 student = next((p for p in students if p['id'] == data['id']), None)
                 if not student:
-                    raise ValueError('仅可为名单中已绑定启用账号的大学生配置带队资格。')
+                    raise ValueError('仅可为名单中已绑定启用账号的督导组组员配置带队资格。')
                 enabled = data['enabled']
                 if student['staff_student_leader'] != enabled:
                     cur.execute('UPDATE users SET staff_student_leader=%s WHERE id=%s', (enabled, student['id']))
@@ -61,7 +61,7 @@ def register_staff_leadership(app, *, connect, has_permission, roster_people, vi
             if conn:
                 conn.rollback()
             logging.exception('Could not load or save student field-lead qualifications')
-            return jsonify(success=False,error='大学生带队资格暂时无法处理，请稍后重试。'), 500
+            return jsonify(success=False,error='督导组组员带队资格暂时无法处理，请稍后重试。'), 500
         finally:
             if cur:
                 cur.close()

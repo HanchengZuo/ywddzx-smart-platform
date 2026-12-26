@@ -19,7 +19,7 @@ class ProposalAlgorithmTests(unittest.TestCase):
         self.assertTrue(any(p['leader_id']==1 for p in base), 'input is immutable')
         restored=move_member(people,changed,1,1)
         self.assertEqual([p['id'] for p in restored if p['leader_id']==1],[1])
-        with self.assertRaisesRegex(ValueError,'一位管理人员'): move_member(people,base,1,2)
+        with self.assertRaisesRegex(ValueError,'一位督导组管理人员'): move_member(people,base,1,2)
         for bad in (None,{},[{'person_id':True,'leader_id':None}],[{'person_id':1,'leader_id':None,'name':'fake'}]):
             with self.assertRaises(ValueError): adjust_members(people,base,bad)
 

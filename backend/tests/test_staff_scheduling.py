@@ -7,7 +7,7 @@ from unittest.mock import patch, MagicMock
 from flask import Flask, g
 import psycopg2
 from tests import test_inspection_schedule as schedule_tests
-from staff_availability import STAFF, VIEW, EDIT, register_staff_availability, save_availability
+from staff_availability import VIEW, EDIT, register_staff_availability, save_availability
 from schedule_automation import balanced_allocation, register_schedule_automation
 from inspection_schedule_tasks import register_schedule_tasks, task_count
 from inspection_schedule import sync_personnel_plans
@@ -15,12 +15,6 @@ from inspection_schedule import sync_personnel_plans
 
 class BalanceTests(unittest.TestCase):
     def test_ordered_roster_and_balanced_initial_day_then_rotation(self):
-        self.assertEqual(len(STAFF), 25)
-        self.assertEqual(STAFF[0], ('步雪琼', '管理人员'))
-        self.assertEqual(STAFF[6], ('芦斌', '管理人员'))
-        self.assertTrue(all(position == '管理人员' for _, position in STAFF[:7]))
-        self.assertTrue(all(position == '大学生' for _, position in STAFF[7:]))
-        self.assertNotIn('孙慧佳', [name for name, _ in STAFF])
         people = [dict(id=i, sequence=i) for i in range(1, 27)]
         demands = {mode: [dict(station_id=i, cells=[1, 2]) for i in range(40)] for mode in ('offline', 'online')}
         loads = {p['id']: dict(offline=0, online=0) for p in people}
@@ -80,17 +74,17 @@ class StaffDatabaseTests(unittest.TestCase):
         return dict(self.cur.fetchone())
 
     def test_quick_toggle_preserves_permissions_audit_revision_and_team_safety(self):
-        self.assertEqual(self.availability(day='2026-10-21', quick_toggle=True).status_code,200)
+        self.assertEqual(self.availability(day='2026-10-21', quick_toggle=True).status_code,409)
         self.assertEqual(self.availability(day='2026-10-21', available=False, reason='出差',quick_toggle=True).status_code,200)
         self.assertEqual(self.availability(day='2026-10-21', available=False,quick_toggle=True).status_code,409)
         response=self.client.put('/api/staff-availability',json=dict(
-            cells=[dict(person_name='步雪琼',day='2026-10-21',revision=1)],available=True,quick_toggle=True))
+            cells=[dict(person_name='步雪琼',day='2026-10-21',revision=0)],available=True,quick_toggle=True))
         self.assertEqual(response.status_code,409)
         self.assertEqual(self.availability(day='2026-10-21',available=True,quick_toggle=True).status_code,200)
         self.cur.execute("SELECT available,reason,revision FROM staff_availability WHERE person_name='步雪琼' AND day='2026-10-21'")
-        self.assertEqual(dict(self.cur.fetchone()),dict(available=True,reason='',revision=3))
+        self.assertEqual(dict(self.cur.fetchone()),dict(available=True,reason='',revision=2))
         self.cur.execute("SELECT count(*) AS n FROM staff_availability_events WHERE person_name='步雪琼' AND day='2026-10-21'")
-        self.assertEqual(self.cur.fetchone()['n'],3)
+        self.assertEqual(self.cur.fetchone()['n'],2)
         # A team added since the browser loaded must not be dissolved by a shortcut.
         self.assertEqual(self.availability(day='2026-10-20',available=False,quick_toggle=True).status_code,409)
         self.cur.execute("SELECT assignments FROM staff_daily_teams WHERE day='2026-10-20'")
@@ -130,18 +124,20 @@ class StaffDatabaseTests(unittest.TestCase):
     def test_today_indicators_do_not_change_with_viewed_week_or_count_other_dates(self):
         self.availability(name='步雪琼')
         self.availability(name='孔德辰')
-        self.availability(name='赵之龙',available=False,reason='培训')
-        self.availability(name='陈中磊',day='2026-10-20',available=False)
+        self.cur.execute("INSERT INTO users(id,username,real_name,role,account_status,participates_in_scheduling) VALUES(90,'extra','新增人员','supervisor','active',true)")
+        self.admin.commit()
+        self.assertEqual(self.availability(name='新增人员',available=False,reason='培训').status_code,200)
+        self.assertEqual(self.availability(name='新增人员',day='2026-10-21',available=True).status_code,200)
         self.record(inspector=2,day='2026-10-16')
         for _ in range(3): self.record(inspector=3,day='2026-10-19')
-        expected = dict(free=23,busy=1,unknown=0,offline=1,online=0)
+        expected = dict(free=1,busy=1,mixed=0,offline=1,online=0)
         for week in ('2026-10-12','2026-10-19','2026-10-26'):
             response = self.client.get('/api/staff-availability',query_string=dict(week=week))
             self.assertEqual(response.status_code,200,response.json)
             self.assertEqual(response.json['today_summary'],expected)
         self.record(inspector=2,table=7,day='2026-10-19')
         response = self.client.get('/api/staff-availability?week=2026-10-19')
-        self.assertEqual(response.json['today_summary'],dict(free=22,busy=1,unknown=0,offline=1,online=1))
+        self.assertEqual(response.json['today_summary'],dict(free=0,busy=1,mixed=0,offline=1,online=1))
 
     def test_availability_is_single_cell_only_and_schedule_bulk_stays_atomic(self):
         body = dict(available=True, cells=[dict(person_name='步雪琼', day='2026-10-19', revision=0), dict(person_name='孔德辰', day='2026-10-20', revision=0)])
@@ -225,14 +221,40 @@ class StaffDatabaseTests(unittest.TestCase):
         people = self.client.get('/api/staff-availability?week=2026-10-19').json['people']
         self.assertEqual({m['mode'] for m in people[0]['cells']['2026-10-19']['actual_modes']}, {'offline', 'online'})
         self.assertEqual(people[1]['cells']['2026-10-19']['actual_modes'][0]['mode'], 'offline')
-        self.assertEqual(people[2]['binding'], 'missing')
+        self.assertEqual([p['id'] for p in people], [2,3])
 
     def test_duplicate_or_disabled_accounts_never_receive_automatic_assignment(self):
         self.cur.execute("INSERT INTO users VALUES(90,'same-name','步雪琼','supervisor','active')"); self.admin.commit()
         board = self.client.get('/api/staff-availability?week=2026-10-19').json
-        self.assertEqual(board['people'][0]['binding'], 'ambiguous')
-        self.assertIsNone(board['people'][0]['id'])
-        self.assertEqual(self.save(inspector_ids=[2]).status_code, 400)
+        self.assertEqual([p['id'] for p in board['people']], [2,3])
+        self.assertEqual(self.save(inspector_ids=[90]).status_code, 400)
+        self.cur.execute("UPDATE users SET participates_in_scheduling=true WHERE id=90")
+        self.admin.commit()
+        self.assertEqual(self.availability(day='2026-10-21').status_code,400)
+        cell = dict(person_id=90, person_name='步雪琼', day='2026-10-21', revision=0)
+        self.assertEqual(self.client.put('/api/staff-availability',json=dict(cells=[cell],available=False)).status_code,200)
+        self.cur.execute("UPDATE users SET real_name='更名' WHERE id=90")
+        self.admin.commit()
+        board = self.client.get('/api/staff-availability?week=2026-10-19').json
+        self.assertEqual([(p['id'],p['cells']['2026-10-21']['available']) for p in board['people']],
+                         [(2,True),(3,True),(90,False)])
+        self.cur.execute("UPDATE users SET account_status='suspended' WHERE id=90")
+        self.admin.commit()
+        self.assertEqual(self.save(inspector_ids=[90]).status_code, 400)
+
+    def test_history_excludes_future_and_groups_without_dispatch(self):
+        path = '/api/inspection-schedule/history'
+        self.assertEqual(self.save(inspector_ids=[2]).status_code,200)
+        self.assertEqual(self.client.get(path).json['dates'],[])
+        with patch('schedule_automation.today',return_value=date(2026,10,21)):
+            self.cur.execute("UPDATE users SET participates_in_scheduling=false WHERE id=2")
+            self.admin.commit()
+            history=self.client.get(path).json
+            self.assertEqual(history['dates'], ['2026-10-20'])
+            self.assertEqual(history['groups'][0]['people'][0]['id'],2)
+            self.assertEqual(self.client.get(path+'?day=2026-10-21').status_code,400)
+            self.permissions.clear()
+            self.assertEqual(self.client.get(path).status_code,403)
 
     def test_auto_preview_does_not_write_confirm_checks_token_and_repeated_click_is_safe(self):
         self.assertEqual(self.availability().status_code, 200)
@@ -292,7 +314,7 @@ class StaffDatabaseTests(unittest.TestCase):
         reasons = {p['name']:p['reason'] for p in preview.json['excluded']}
         self.assertEqual(reasons['步雪琼'],'没空')
         self.assertEqual(reasons['孔德辰'],'没空（出差）')
-        self.assertEqual(reasons['陈中磊'],'账号未唯一匹配')
+        self.assertEqual(len(reasons),2)
         self.availability(name='步雪琼',available=True)
         self.record(inspector=2,day='2026-10-19')
         preview = self.client.post('/api/inspection-schedule/auto',json=dict(action='preview',day='2026-10-19'))

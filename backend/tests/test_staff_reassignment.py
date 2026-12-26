@@ -99,9 +99,9 @@ class ReassignmentTests(unittest.TestCase):
     def test_today_video_retirement_preserves_future_dispatch_and_other_dates_pending_tasks(self):
         self.confirm()
         person = self.video_dispatch()
-        self.cur.execute('''INSERT INTO staff_availability(person_name,day,available,revision,updated_by)
-          SELECT person_name,'2026-10-20',available,1,1 FROM staff_availability WHERE day='2026-10-19'
-          ON CONFLICT(person_name,day) DO UPDATE SET available=EXCLUDED.available''')
+        self.cur.execute('''INSERT INTO staff_availability(user_id,person_name,day,available,revision,updated_by)
+          SELECT user_id,person_name,'2026-10-20',available,1,1 FROM staff_availability WHERE day='2026-10-19'
+          ON CONFLICT(user_id,day) DO UPDATE SET available=EXCLUDED.available''')
         self.cur.execute('''INSERT INTO staff_daily_teams(day,assignments,revision,updated_by)
           SELECT '2026-10-20',assignments,1,1 FROM staff_daily_teams WHERE day='2026-10-19' ''')
         self.cur.execute('UPDATE stations SET include_online_plan=true WHERE id=3')

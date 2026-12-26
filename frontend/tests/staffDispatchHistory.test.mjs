@@ -13,7 +13,7 @@ test('past delegated work retains its mode, progress and group instead of becomi
   assert.equal(staffCellPresentation({...cell,dispatch:{...dispatch,completed:0}},'2026-10-20','2026-10-21').stage,'已派工')
   const busy=staffCellPresentation({...cell,available:false,reason:'休假'},'2026-10-20','2026-10-21')
   assert.equal(busy.label,'没空');assert.equal(busy.detail,'休假')
-  assert.equal(staffCellPresentation({available:true,actual_modes:[],planned_modes:[]},'2026-10-20','2026-10-21').label,'有空')
+  assert.equal(staffCellPresentation({available:true,actual_modes:[],planned_modes:[]},'2026-10-20','2026-10-21').label,'无记录')
 })
 
 function detailHarness(get){

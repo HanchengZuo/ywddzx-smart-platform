@@ -233,10 +233,10 @@ def save_cell(cur, actor, data, chosen, start, end, availability_cache=None, *, 
     if existing['revision'] != revision:
         raise ScheduleConflict('该单元格已被其他用户修改，请刷新最新排班后再调整。')
     if ids:
-        cur.execute('''SELECT id FROM users WHERE id=ANY(%s) AND role=ANY(%s)
+        cur.execute('''SELECT id FROM users WHERE id=ANY(%s) AND participates_in_scheduling AND role=ANY(%s)
           AND COALESCE(account_status,'active')='active' ORDER BY id FOR SHARE''', (ids, list(SUPERVISOR_ROLES)))
         if {row['id'] for row in cur.fetchall()} != set(ids):
-            raise ValueError('只能选择当前启用的督导组管理人员或督导组组员，请重新选择。')
+            raise ValueError('只能选择启用且参与巡检排班的督导组管理人员或督导组组员，请重新选择。')
         if availability_cache is not None and day not in availability_cache:
             availability_cache[day] = {p['id']: p for p in available_people(cur, day) if p['id']}
         people = availability_cache.get(day) if availability_cache is not None else None

@@ -3,7 +3,7 @@ import json
 import logging
 from flask import g, jsonify, request
 from schedule_common import today
-from staff_availability import STAFF, ensure_today_availability
+from staff_availability import ensure_today_availability
 from schedule_task_progress import PROGRESS_SQL, params, coverage_end_sql, inbox_summary, inbox_page, BUCKETS
 from schedule_completion import completed_record_sql, task_checklist_mode_sql
 
@@ -38,15 +38,15 @@ def task_count(cur, user_id):
 
 def personal_agenda(cur, user_id, summary=None):
     # Self-only data, independent of schedule administration privileges.
-    cur.execute('''SELECT u.real_name,a.available,a.reason,d.assignments FROM users u
-      LEFT JOIN staff_availability a ON a.person_name=TRIM(u.real_name) AND a.day=%s
+    cur.execute('''SELECT u.participates_in_scheduling,a.available,a.reason,d.assignments FROM users u
+      LEFT JOIN staff_availability a ON a.user_id=u.id AND u.participates_in_scheduling AND a.day=%s
       LEFT JOIN staff_daily_teams d ON d.day=%s WHERE u.id=%s''', (today(), today(), user_id))
     row = cur.fetchone() or {}
-    if row.get('available') is None and (row.get('real_name') or '').strip() in {name for name,_ in STAFF}:
+    if row.get('available') is None and row.get('participates_in_scheduling'):
         ensure_today_availability(cur,today())
         # Re-read after the conditional insert: a concurrent explicit busy setting always wins.
-        cur.execute('SELECT available,reason FROM staff_availability WHERE person_name=%s AND day=%s',
-                    (row['real_name'].strip(),today()))
+        cur.execute('SELECT available,reason FROM staff_availability WHERE user_id=%s AND day=%s',
+                    (user_id,today()))
         row.update(cur.fetchone() or dict(available=True,reason=''))
     assignment = next((p for p in row.get('assignments') or [] if p['id'] == user_id), None)
     field_team = None

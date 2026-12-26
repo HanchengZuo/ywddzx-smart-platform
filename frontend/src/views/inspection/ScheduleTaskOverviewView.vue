@@ -58,7 +58,7 @@
           <tbody><tr v-for="person in rows" :key="person.id" class="data-row-guide">
             <th scope="row" class="person">
               <span class="avatar" aria-hidden="true">{{ person.name.slice(0, 1) }}</span>
-              <span><strong>{{ person.name }}</strong><small v-if="person.position">{{ person.position }}</small></span>
+              <span><strong>{{ person.name }}</strong><small v-if="person.position">{{ person.position === '管理人员' ? '督导组管理人员' : '督导组组员' }}</small></span>
             </th>
             <td v-for="column in columns" :key="column.key" class="bucket-cell" :class="column.tone">
               <small class="mobile-label">{{ column.label }}</small>

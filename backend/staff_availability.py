@@ -1,4 +1,4 @@
-"""Fixed staff roster, explicit availability and record-derived workday history."""
+"""Account-based roster, opt-out availability and record-derived workday history."""
 import json
 import logging
 from collections import defaultdict
@@ -14,8 +14,6 @@ from staff_actuals import actuals_window, assert_actuals_window, merge_actual_mo
 from schedule_common import ScheduleConflict, day_value, lock_schedule, require_workday, today, working_days
 from schedule_completion import completed_record_sql
 
-STAFF = ([(name, '管理人员') for name in '步雪琼 孔德辰 赵之龙 吕泽昆 韩叙 杨昊淞 芦斌'.split()]
-         + [(name, '大学生') for name in '陈中磊 程镇林 葛心玉 侯明敖 姜傲云 吕雪儿 彭思宇 束紫荆 王涛 王昕怡 王子玥 徐晃 徐佳仪 袁姝慧 赵萌 左翰承 魏九发 宋辞'.split()])
 VIEW = 'view_staff_availability'
 EDIT = 'edit_staff_availability'
 
@@ -23,23 +21,24 @@ EDIT = 'edit_staff_availability'
 def ensure_today_availability(cur, day=None):
     """Persist missing defaults without waiting behind dispatch or overwriting manual choices."""
     day = day or today()
-    names = [name for name,_ in STAFF]
-    cur.execute('SELECT COUNT(*) AS n FROM staff_availability WHERE day=%s AND person_name=ANY(%s)', (day,names))
-    if cur.fetchone()['n'] == len(names): return
+    people = roster_people(cur)
+    ids = [p['id'] for p in people]
+    cur.execute('SELECT COUNT(*) AS n FROM staff_availability WHERE day=%s AND user_id=ANY(%s)', (day,ids))
+    if cur.fetchone()['n'] == len(ids): return
     cur.execute('SELECT pg_try_advisory_xact_lock(9801,1) AS locked')
     if not cur.fetchone()['locked']: return
     cur.execute('''WITH inserted AS (
-      INSERT INTO staff_availability(person_name,day,available,reason,revision,is_default)
-      SELECT name,%s,TRUE,'',1,TRUE FROM unnest(%s::text[]) AS name
-      ON CONFLICT(person_name,day) DO NOTHING RETURNING person_name,day
-    ) INSERT INTO staff_availability_events(person_name,day,before_value,after_value,actor_name)
-      SELECT person_name,day,'{"available":null}'::jsonb,
+      INSERT INTO staff_availability(user_id,person_name,day,available,reason,revision,is_default)
+      SELECT id,TRIM(real_name),%s,TRUE,'',1,TRUE FROM users WHERE id=ANY(%s)
+      ON CONFLICT(user_id,day) DO NOTHING RETURNING user_id,person_name,day
+    ) INSERT INTO staff_availability_events(user_id,person_name,day,before_value,after_value,actor_name)
+      SELECT user_id,person_name,day,'{"available":null}'::jsonb,
         '{"available":true,"reason":"","is_default":true}'::jsonb,'系统默认有空' FROM inserted''',
-                (day,names))
+                (day,ids))
 
 
 def effective_availability(saved, day):
-    return saved.get('available', True if day == today() else None)
+    return saved.get('available') is not False if day >= today() else saved.get('available')
 
 
 def excluded_reason(person):
@@ -54,23 +53,30 @@ def excluded_reason(person):
 
 
 def roster_people(cur, *, lock=False):
-    cur.execute('''SELECT id,username,real_name,role,has_driving_permit,staff_student_leader,
-      COALESCE(account_status,'active') AS account_status
-      FROM users WHERE TRIM(real_name)=ANY(%s) ORDER BY id''' + (' FOR NO KEY UPDATE' if lock else ''),
-                ([name for name, _ in STAFF],))
-    matches = defaultdict(list)
-    for row in cur.fetchall(): matches[row['real_name'].strip()].append(row)
+    cur.execute('''SELECT id,username,trim(real_name) AS name,role,has_driving_permit,staff_student_leader
+      FROM users WHERE role=ANY(%s) AND participates_in_scheduling
+        AND COALESCE(account_status,'active')='active' AND trim(real_name)<>''
+      ORDER BY role='supervisor_manager' DESC,id''' + (' FOR NO KEY UPDATE' if lock else ''),
+                (list(SUPERVISOR_ROLES),))
     result = []
-    for index, (name, position) in enumerate(STAFF):
-        choices = [row for row in matches[name] if row['role'] in SUPERVISOR_ROLES and row['account_status'] == 'active']
-        user = choices[0] if len(choices) == 1 else {}
-        result.append(dict(id=user.get('id'), username=user.get('username', ''), role=user.get('role', ''),
-            display_name=name, position=position, sequence=index + 1,
-            has_driving_permit=user.get('has_driving_permit') is True,
-            staff_student_leader=position=='大学生' and user.get('staff_student_leader') is True,
-            history_ids=[matches[name][0]['id']] if len(matches[name]) == 1 else [user['id']] if user else [],
-            binding='matched' if len(choices) == 1 else 'missing' if not choices else 'ambiguous'))
+    for seq, user in enumerate(cur.fetchall(), 1):
+        # Keep the stored team position codes compatible with previously saved groups.
+        manager = user['role'] == 'supervisor_manager'
+        result.append(dict(id=user['id'], username=user['username'], role=user['role'],
+            display_name=user['name'], position='管理人员' if manager else '大学生', sequence=seq,
+            has_driving_permit=user['has_driving_permit'] is True,
+            staff_student_leader=not manager and user['staff_student_leader'] is True,
+            history_ids=[user['id']], binding='matched'))
     return result
+
+
+def selected_person(people, params):
+    uid = params.get('person_id')
+    matches = [p for p in people if p['display_name'] == params.get('person_name')
+               and (uid is None or str(p['id']) == str(uid))]
+    if len(matches) != 1:
+        raise ValueError('请重新载入档期并选择参与巡检排班的账号。')
+    return matches[0]
 
 
 def daily_modes(cur, ids, start, end, *, include_ids=False, completed_only=False):
@@ -115,19 +121,19 @@ def field_dispatch_days(cur, ids, start, end):
 def available_people(cur, day, *, window=None):
     if day == today(): ensure_today_availability(cur)
     people = roster_people(cur)
-    cur.execute('SELECT person_name,available,reason,revision,is_default FROM staff_availability WHERE day=%s', (day,))
-    values = {row['person_name']: row for row in cur.fetchall()}
+    cur.execute('SELECT user_id,available,reason,revision,is_default FROM staff_availability WHERE day=%s', (day,))
+    values = {row['user_id']: row for row in cur.fetchall()}
     planned = planned_work(cur, day, day + timedelta(days=1))
     teams = team_members(team_days(cur, day, day + timedelta(days=1)))
     window = window or actuals_window(today())
     # Availability conflicts use activity, not completion: starting a video inspection still counts as work underway.
     actual = daily_modes(cur, [p['id'] for p in people if p['id']], day, min(day+timedelta(days=1),window.as_of+timedelta(days=1)))
     for p in people:
-        value = values.get(p['display_name'], {})
+        value = values.get(p['id'], {})
         assigned = teams.get((p['id'], day.isoformat()))
         station_modes = planned.get((p['id'], day.isoformat()), [])
         p.update(available=effective_availability(value,day), reason=value.get('reason', ''), revision=value.get('revision', 0),
-                 is_default=value.get('is_default',day == today()),
+                 is_default=value.get('is_default',day >= today()),
                  station_modes=station_modes, daily_assignment=assigned,
                  planned_modes=sorted(set(station_modes) | ({assigned['mode']} if assigned else set())),
                  actual_modes=actual.get((p['id'], day.isoformat()), []))
@@ -148,8 +154,8 @@ def today_summary(cur, day, people, *, window, saved=None, members=None, actual=
     """Today's person counts stay independent of the week being browsed."""
     key = day.isoformat()
     if saved is None:
-        cur.execute('SELECT person_name,available FROM staff_availability WHERE day=%s', (day,))
-        saved = {(row['person_name'], key): row for row in cur.fetchall()}
+        cur.execute('SELECT user_id,available FROM staff_availability WHERE day=%s', (day,))
+        saved = {(row['user_id'], key): row for row in cur.fetchall()}
     if members is None:
         members = team_members(team_days(cur, day, day+timedelta(days=1)))
     planned = planned_work(cur, day, day+timedelta(days=1))
@@ -159,7 +165,7 @@ def today_summary(cur, day, people, *, window, saved=None, members=None, actual=
     if history is None:
         history = dispatch_history(cur,ids,day,day+timedelta(days=1),window.today,
                                    defer_day=window.today if window.as_of<window.today else None, summary_only=True)
-    counts = dict(free=0, busy=0, unknown=0, offline=0, online=0)
+    counts = dict(free=0, busy=0, mixed=0, offline=0, online=0)
     for person in people:
         records = [row for uid in person['history_ids'] for row in actual.get((uid, key), [])]
         work = next((history[(uid,key)]['summary'] for uid in person['history_ids'] if (uid,key) in history),{})
@@ -168,11 +174,12 @@ def today_summary(cur, day, people, *, window, saved=None, members=None, actual=
         modes = {row['mode'] for row in records} if records else set(planned.get((person['id'],key), []))
         if not records and assignment:
             modes.add(assignment['mode'])
-        if modes:
-            for mode in modes: counts[mode] += 1
+        if saved.get((person['id'], key), {}).get('available') is False:
+            counts['busy'] += 1
+        elif modes:
+            counts['mixed' if len(modes) > 1 else next(iter(modes))] += 1
         else:
-            available = effective_availability(saved.get((person['display_name'],key), {}), day)
-            counts['free' if available is True else 'busy' if available is False else 'unknown'] += 1
+            counts['free'] += 1
     return counts
 
 
@@ -209,19 +216,21 @@ def save_availability(cur, actor, data, *, sync_plans):
     reason = '' if available else reason.strip()
     lock_schedule(cur)
     cur.execute('LOCK TABLE inspections, issues IN SHARE MODE')
-    people = {p['display_name']: p for p in roster_people(cur)}
+    people = roster_people(cur, lock=True)
     edit = edits[0]
     if not isinstance(edit, dict): raise ValueError('档期单元格不合法。')
     name, revision = edit.get('person_name'), edit.get('revision')
     day = day_value(edit.get('day'))
-    if not isinstance(name, str) or name not in people or type(revision) is not int or revision < 0:
+    person = selected_person(people, edit)
+    uid = person['id']
+    if type(revision) is not int or revision < 0:
         raise ValueError('人员或版本不合法。')
     require_workday(cur, day, allow_past=historical)
-    cur.execute('SELECT available,reason,revision,history_status,is_default FROM staff_availability WHERE person_name=%s AND day=%s FOR UPDATE', (name, day))
+    cur.execute('SELECT available,reason,revision,history_status,is_default FROM staff_availability WHERE user_id=%s AND day=%s FOR UPDATE', (uid, day))
     previous = cur.fetchone() or dict(available=None, reason='', revision=0, history_status=None)
     if previous['revision'] != revision: raise ScheduleConflict('档期已被其他用户修改，请重新载入后调整。')
     window = actuals_window(today())
-    cell = single_staff_cell(cur,people[name],day,previous,window=window)
+    cell = single_staff_cell(cur,person,day,previous,window=window)
     if cell['read_only_reason']:
         raise ScheduleConflict(cell['read_only_reason'])
     if data.get('quick_toggle'):
@@ -230,12 +239,12 @@ def save_availability(cur, actor, data, *, sync_plans):
             raise ScheduleConflict('此档期已有分组、派工或实绩，请打开详情调整。')
         if available != (cell['available'] is not True):
             raise ScheduleConflict('档期状态已变化，请刷新后重新点击。')
-    if not historical and not available and people[name]['id']:
+    if not historical and not available and person['id']:
         saved = team_days(cur, day, day + timedelta(days=1)).get(day.isoformat(), {})
         before = saved.get('assignments', [])
         after = before
-        if any(p['id'] == people[name]['id'] for p in before):
-            after = without_member(before, people[name]['id'])
+        if any(p['id'] == person['id'] for p in before):
+            after = without_member(before, person['id'])
             validate_team_changes(cur, day, before, after)
             # A leader's departure also changes their students' mode. Keep the
             # existing released-actuals protection for everyone affected.
@@ -248,21 +257,21 @@ def save_availability(cur, actor, data, *, sync_plans):
                     if current_people[p['id']]['actual_modes'] and not current_people[p['id']]['station_modes']:
                         raise ScheduleConflict('原外勤组成员已有巡检实绩，不能自动调整为视频巡检。')
             revision = save_teams(cur, actor, day, after, before)
-            sync_plans(cur,actor,day,before,after,departing_ids=[people[name]['id']])
+            sync_plans(cur,actor,day,before,after,departing_ids=[person['id']])
             seed_daily_shelf(cur, actor, day, group_assignments(after), revision)
         else:
-            sync_plans(cur,actor,day,before,after,departing_ids=[people[name]['id']])
+            sync_plans(cur,actor,day,before,after,departing_ids=[person['id']])
     if (previous['available'] == available and previous['reason'] == reason and previous['history_status'] == history_status
             and not previous.get('is_default')):
         assert_actuals_window(window,today())
         return
-    cur.execute('''INSERT INTO staff_availability(person_name,day,available,reason,revision,updated_by,history_status,is_default)
-      VALUES(%s,%s,%s,%s,1,%s,%s,FALSE) ON CONFLICT(person_name,day) DO UPDATE SET available=EXCLUDED.available,
+    cur.execute('''INSERT INTO staff_availability(user_id,person_name,day,available,reason,revision,updated_by,history_status,is_default)
+      VALUES(%s,%s,%s,%s,%s,1,%s,%s,FALSE) ON CONFLICT(user_id,day) DO UPDATE SET person_name=EXCLUDED.person_name,available=EXCLUDED.available,
       reason=EXCLUDED.reason,history_status=EXCLUDED.history_status,is_default=FALSE,
       revision=staff_availability.revision+1,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP''',
-                (name, day, available, reason, actor['id'], history_status))
-    cur.execute('''INSERT INTO staff_availability_events(person_name,day,before_value,after_value,actor_id,actor_name)
-      VALUES(%s,%s,%s,%s,%s,%s)''', (name, day, json.dumps(dict(previous)), json.dumps(dict(available=available, reason=reason, history_status=history_status,is_default=False)),
+                (uid, name, day, available, reason, actor['id'], history_status))
+    cur.execute('''INSERT INTO staff_availability_events(user_id,person_name,day,before_value,after_value,actor_id,actor_name)
+      VALUES(%s,%s,%s,%s,%s,%s,%s)''', (uid, name, day, json.dumps(dict(previous)), json.dumps(dict(available=available, reason=reason, history_status=history_status,is_default=False)),
       actor['id'], actor.get('real_name') or actor.get('username') or str(actor['id'])))
     assert_actuals_window(window,today())
 
@@ -273,8 +282,8 @@ def staff_cell(day, saved, assigned, direct_actual, history, *, window=None, exe
     actual = merge_actual_modes(direct_actual if day<=window.as_of else [],work)
     groups = set(work.get('group_names', []))
     if assigned and assigned['mode'] == 'offline': groups.add(assigned['group_name'])
-    value = dict(available=saved.get('available', True if day == window.today else None),
-        is_default=saved.get('is_default',day == window.today),reason=saved.get('reason',''),
+    value = dict(available=saved.get('available') is not False if day >= window.today else saved.get('available'),
+        is_default=saved.get('is_default',day >= window.today),reason=saved.get('reason',''),
         history_status=saved.get('history_status'),daily_assignment=assigned,
         revision=saved.get('revision',0),updated_by_name=saved.get('updated_by_name',''),updated_at=saved.get('saved_at',''),
         planned_modes=sorted(set(work.get('modes',[])) | ({assigned['mode']} if assigned else set())),
@@ -296,7 +305,7 @@ def single_staff_cell(cur, person, day, saved=None, *, details=False, window=Non
         cur.execute('''SELECT a.*,CASE WHEN a.is_default THEN '系统默认' ELSE
           COALESCE(NULLIF(TRIM(u.real_name),''),u.username,'未记录') END AS updated_by_name,
           to_char(a.updated_at,'YYYY-MM-DD HH24:MI') AS saved_at
-          FROM staff_availability a LEFT JOIN users u ON u.id=a.updated_by WHERE person_name=%s AND day=%s''', (person['display_name'],day))
+          FROM staff_availability a LEFT JOIN users u ON u.id=a.updated_by WHERE a.user_id=%s AND day=%s''', (person['id'],day))
         saved = cur.fetchone() or {}
     ids = person['history_ids']
     history = dispatch_history(cur,ids,day,day+timedelta(days=1),window.today,details=details,
@@ -326,7 +335,7 @@ def staff_board(cur, week):
       COALESCE(NULLIF(TRIM(u.real_name),''),u.username,'未记录') END AS updated_by_name,
       to_char(a.updated_at,'YYYY-MM-DD HH24:MI') AS saved_at FROM staff_availability a LEFT JOIN users u ON u.id=a.updated_by
       WHERE day>=%s AND day<%s''', (start, end))
-    saved = {(r['person_name'], r['day'].isoformat()): r for r in cur.fetchall()}
+    saved = {(r['user_id'], r['day'].isoformat()): r for r in cur.fetchall()}
     history_ids = [uid for p in people for uid in p['history_ids']]
     history = dispatch_history(cur,history_ids,start,end,window.today,
                                defer_day=window.today if window.as_of<window.today else None, summary_only=True)
@@ -339,7 +348,7 @@ def staff_board(cur, week):
     for p in people:
         p['cells'] = {}
         for key, day in dated:
-            v = saved.get((p['display_name'], key), {})
+            v = saved.get((p['id'], key), {})
             assigned = next((members[(uid,key)] for uid in p['history_ids'] if (uid,key) in members),None)
             work = next((history[(uid,key)] for uid in p['history_ids'] if (uid,key) in history),{})
             p['cells'][key] = staff_cell(day,v,assigned,
@@ -361,10 +370,8 @@ def register_staff_availability(app, *, connect, has_permission, sync_plans):
             conn = connect(); cur = conn.cursor()
             if not has_permission(cur,actor,VIEW): raise PermissionError('当前账号无权查看人员档期。')
             cur.execute("SET LOCAL statement_timeout='10s'")
-            name = request.args.get('person_name')
             day = day_value(request.args.get('day'))
-            person = next((p for p in roster_people(cur) if p['display_name']==name),None)
-            if not person: raise ValueError('请选择人员档期名单中的人员。')
+            person = selected_person(roster_people(cur), request.args)
             window = actuals_window(today())
             cell = single_staff_cell(cur,person,day,details=True,window=window)
             records = personal_records(cur,person['history_ids'],day) if day<=window.as_of else []

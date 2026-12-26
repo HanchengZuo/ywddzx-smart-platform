@@ -9,7 +9,7 @@ from flask import Flask
 from staff_daily_teams import adjust_preview, field_team, random_teams
 from staff_daily_team_http import excluded_reason, register_staff_daily_teams
 from tests import test_staff_scheduling as staff_tests
-from staff_availability import EDIT, VIEW, STAFF
+from staff_availability import EDIT, VIEW
 
 
 class DailyTeamAlgorithmTests(unittest.TestCase):
@@ -106,12 +106,10 @@ class DailyTeamDatabaseTests(unittest.TestCase):
         names=['陈中磊','程镇林','葛心玉','侯明敖','姜傲云','吕雪儿','彭思宇','束紫荆','王涛','王昕怡']
         for uid,name in enumerate(names,10):
             self.cur.execute("INSERT INTO users VALUES(%s,%s,%s,'supervisor','active')", (uid,f'student{uid}',name))
+        self.cur.execute("UPDATE users SET participates_in_scheduling=true WHERE role IN ('supervisor','supervisor_manager')")
         self.admin.commit()
         for name in ['步雪琼','孔德辰','芦斌',*names]:
             self.assertEqual(self.availability(name=name).status_code,200)
-        for name, _ in STAFF:
-            if name not in ['步雪琼','孔德辰','芦斌',*names]:
-                self.assertEqual(self.availability(name=name, available=False).status_code,200)
         self.body=dict(day='2026-10-19',revision=0,manager_modes={'2':'offline','3':'offline','6':'online'})
 
     def post(self, action='preview', **extra):
@@ -259,7 +257,7 @@ class DailyTeamDatabaseTests(unittest.TestCase):
         self.permissions.discard(VIEW)
         self.assertEqual(self.client.get('/api/staff-availability/today-inspection').status_code,403)
         self.permissions.update({VIEW,EDIT})
-        self.assertEqual(self.post(day='2026-10-20').status_code,409)
+        self.assertEqual(self.post(day='2026-10-20').status_code,200)
         self.assertEqual(self.post(manager_modes={}).status_code,400)
         preview=self.post().json
         self.availability(name='陈中磊',available=False,reason='出差')
@@ -278,13 +276,13 @@ class DailyTeamDatabaseTests(unittest.TestCase):
 
     def test_missing_today_availability_defaults_free_and_old_preview_is_rechecked(self):
         context = self.client.get('/api/staff-availability/today-inspection').json
-        self.assertEqual((context['confirmed_count'], context['total_count']), (25, 25))
+        self.assertEqual((context['confirmed_count'], context['total_count']), (13, 13))
         preview = self.post().json
-        self.cur.execute("DELETE FROM staff_availability WHERE person_name='韩叙' AND day='2026-10-19'")
+        self.cur.execute("DELETE FROM staff_availability WHERE person_name='陈中磊' AND day='2026-10-19'")
         self.admin.commit()
         context = self.client.get('/api/staff-availability/today-inspection').json
         self.assertEqual(context['unconfirmed'], [])
-        self.assertEqual(context['confirmed_count'], 25)
+        self.assertEqual(context['confirmed_count'], 13)
         self.assertEqual(self.post().status_code, 200)
         response = self.post('confirm', token=preview['token'], seed=preview['seed'])
         self.assertEqual(response.status_code, 409)

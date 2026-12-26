@@ -36,7 +36,7 @@ export function personCanSchedule(person, mode) {
 export function availabilityLabel(person, mode) {
   if (!person.id) return '账号未匹配'
   if (person.available === false) return person.reason || '没空'
-  if (person.available !== true) return '档期未确认'
+  if (person.available == null) return '暂不可排'
   if (!personCanSchedule(person, mode)) return '已安排另一种检查'
   return '有空'
 }
@@ -79,6 +79,10 @@ export function staffCellPresentation(cell, day, today) {
       detail: tone === 'busy' ? cell.reason || '未填写原因' : '人工记录 · 保留原始巡检数据',
     }
   }
+  if (day < today && !actual.length) {
+    return { tone: 'past', stage: '历史', label: '无记录',
+      detail: work.cancelled ? '原派工已撤销' : cell.daily_assignment ? '仅分组，未派工' : '' }
+  }
   const modes = [
     ...new Set(actual.length ? actual.map((item) => item.mode) : cell.planned_modes || []),
   ]
@@ -94,34 +98,18 @@ export function staffCellPresentation(cell, day, today) {
         : cell.daily_assignment?.group_name || '已安排 · 等待巡检记录',
     }
   }
-  if (cell.available === true)
-    return {
-      tone: 'free',
-      stage: day < today ? '原始档期' : '可排班',
-      label: '有空',
-      detail:
-        day < today
-          ? work.cancelled
-            ? '原派工已撤销，可查看历史'
-            : '当日有空 · 无站点派工'
-          : cell.is_default
-            ? '系统默认有空 · 可安排'
-            : '可选择此人派工',
-    }
-  if (day < today) return { tone: 'past', stage: '历史', label: '无巡检记录', detail: '' }
-  return { tone: 'unknown', stage: '待确认', label: '未确认', detail: '请逐格确认档期' }
+  return { tone: 'free', stage: '可排班', label: '有空',
+    detail: cell.is_default ? '系统默认有空 · 可安排' : '可选择此人派工' }
 }
 export function staffTodaySummary(board) {
-  const result = { free: 0, busy: 0, unknown: 0, offline: 0, online: 0 }
+  const result = { free: 0, busy: 0, mixed: 0, offline: 0, online: 0 }
   if (!board) return result
   if (board.today_summary) return { ...result, ...board.today_summary }
   for (const person of board.people) {
     const cell = person.cells[board.today]
     if (!cell) continue
     const state = staffCellPresentation(cell, board.today, board.today)
-    if (['free', 'busy', 'unknown'].includes(state.tone)) result[state.tone]++
-    if (state.tone === 'mixed' || state.tone === 'offline') result.offline++
-    if (state.tone === 'mixed' || state.tone === 'online') result.online++
+    result[state.tone]++
   }
   return result
 }

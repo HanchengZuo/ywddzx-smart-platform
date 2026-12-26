@@ -25,7 +25,7 @@ def join_unassigned(people, before, member_id, leader_id):
     if change_modes(person) - {mode}:
         raise ScheduleConflict('该人员已有另一种巡检实绩，不能调整到此组。')
     if person['position'] == '管理人员' and leader_id not in (None, member_id):
-        raise ValueError('一个外勤组只能有一位管理人员；管理人员可移至内勤视频组或独立带队。')
+        raise ValueError('一个外勤组只能有一位督导组管理人员；督导组管理人员可移至内勤视频组或独立带队。')
     if leader_id == member_id:
         if not can_lead(person):
             raise ValueError('该人员未获得外勤带队资格。')
@@ -80,7 +80,7 @@ def move_student(people, before, student_id, leader_id):
     person = next((p for p in result if p['id'] == student_id and p['position'] == '大学生'), None)
     eligible = next((p for p in people if p['id'] == student_id and p['available'] is True), None)
     if not person or not eligible:
-        raise ValueError('只能移动今日有空且已分组的大学生。')
+        raise ValueError('只能移动今日有空且已分组的督导组组员。')
     if is_field_leader(person):
         raise ValueError('请使用带队人员调组功能调整外勤带队人。')
     leader = next((p for p in result if p['id'] == leader_id and is_field_leader(p)), None)
@@ -120,7 +120,7 @@ def move_member(people, before, member_id, leader_id):
     if person['position'] == '大学生' and not is_field_leader(person) and leader_id != member_id:
         return move_student(people, before, member_id, leader_id)
     if leader_id not in (None, member_id):
-        raise ValueError('一个外勤组只能有一位管理人员；管理人员可移至内勤视频组或独立带队。'
+        raise ValueError('一个外勤组只能有一位督导组管理人员；督导组管理人员可移至内勤视频组或独立带队。'
                          if person['position'] == '管理人员' else '带队人员须先解散原组，再加入另一外勤组。')
     mode = 'online' if leader_id is None else 'offline'
     # Restoring a leader does not dissolve an already unchanged group.
@@ -284,7 +284,7 @@ def random_teams(people, manager_modes, seed, history=None):
         if modes: fixed[next(iter(modes))].append(p)
         else: flexible.append(p)
     if not leaders and fixed['offline']:
-        raise ValueError('已有现场安排的大学生需要至少一位具备资格的现场带队人员。')
+        raise ValueError('已有现场安排的督导组组员需要至少一位具备资格的现场带队人员。')
     # Start shuffled and keep seed-stable ties, favouring licensed people on equal history.
     flexible.sort(key=lambda p: (historical_field_balance(history, p['id']),
                                  p.get('has_driving_permit') is not True))
@@ -292,7 +292,7 @@ def random_teams(people, manager_modes, seed, history=None):
     fixed_drivers = sum(p.get('has_driving_permit') is True for p in fixed['offline'])
     minimum = sum(p.get('has_driving_permit') is not True for p in leaders)
     if len(drivers) + fixed_drivers < minimum:
-        raise ValueError(f'现场带队分工需要至少{minimum}名持准驾证的大学生，目前可安排现场的仅{len(drivers)+fixed_drivers}名。请维护准驾证资料或调整带队人员分工。')
+        raise ValueError(f'现场带队分工需要至少{minimum}名持准驾证的督导组组员，目前可安排现场的仅{len(drivers)+fixed_drivers}名。请维护准驾证资料或调整带队人员分工。')
     selected_drivers = drivers[:max(0, minimum - fixed_drivers)]
     # Roughly half of the students rotate into field unless team coverage or locked duties need more.
     target = min(len(students) - len(fixed['online']), max(

@@ -15409,6 +15409,10 @@ def build_management_user_payload(data, is_create=False):
     if role == "station_manager" and not station_id:
         raise ValueError("站点账号必须选择所属站点。")
 
+    participation = data.get("participates_in_scheduling", False)
+    if type(participation) is not bool:
+        raise ValueError("请选择是否参与巡检排班。")
+
     return {
         "username": username,
         "password": password,
@@ -15417,10 +15421,21 @@ def build_management_user_payload(data, is_create=False):
         "phone": normalize_text(data.get("phone"), 40) or None,
         "station_id": station_id,
         **({"has_driving_permit": permit_value(data, role)} if "has_driving_permit" in data else {}),
+        **({"participates_in_scheduling": participation and is_supervisor_role(role)}
+           if "participates_in_scheduling" in data or not is_supervisor_role(role) else {}),
     }
 
 
-def apply_user_driving_permit(cur, actor, target_user, data):
+def apply_user_scheduling_profile(cur, actor, target_user, data):
+    if "participates_in_scheduling" in data:
+        enabled = data["participates_in_scheduling"]
+        cur.execute("""UPDATE users SET participates_in_scheduling=%s
+                       WHERE id=%s AND participates_in_scheduling IS DISTINCT FROM %s""",
+                    (enabled, target_user["id"], enabled))
+        if cur.rowcount:
+            record_security_event(cur, actor, 'user_scheduling_update', 'success', target=target_user,
+                                  request_ip=get_request_client_ip(), user_agent=request.headers.get('User-Agent'),
+                                  details=dict(before=not enabled, after=enabled))
     change = save_user_permit(cur, target_user['id'], data)
     if change:
         record_security_event(cur, actor, 'user_driving_permit_update', 'success', target=target_user,
@@ -20782,6 +20797,7 @@ def get_management_users():
                 s.station_name,
                 s.region AS station_region,
                 u.has_driving_permit,
+                u.participates_in_scheduling,
                 TO_CHAR(u.created_at, 'YYYY-MM-DD HH24:MI') AS created_at,
                 TO_CHAR(u.updated_at, 'YYYY-MM-DD HH24:MI') AS updated_at
             FROM users u
@@ -20942,6 +20958,7 @@ def get_management_users():
                     "created_at": row["created_at"],
                     "updated_at": row["updated_at"],
                     "has_driving_permit": bool(row["has_driving_permit"]),
+                    "participates_in_scheduling": bool(row["participates_in_scheduling"]),
                     "permission_overrides": overrides,
                     "has_permission_overrides": has_personalized_config,
                     "permissions": permissions,
@@ -21301,6 +21318,7 @@ def export_management_users():
                 u.station_id,
                 u.must_change_password,
                 u.has_driving_permit,
+                u.participates_in_scheduling,
                 u.force_change_immediately,
                 u.password_policy_version,
                 u.account_status,
@@ -21340,6 +21358,7 @@ def export_management_users():
                     "station_name": row["station_name"],
                     "hos_station_code": row["hos_station_code"],
                     "has_driving_permit": bool(row["has_driving_permit"]),
+                    "participates_in_scheduling": bool(row["participates_in_scheduling"]),
                     "created_at": row["created_at"],
                     "updated_at": row["updated_at"],
                     "must_change_password": bool(row["must_change_password"]),
@@ -21772,7 +21791,7 @@ def import_management_users():
                 "role": user_data["role"],
                 "username": user_data["username"],
             }
-            apply_user_driving_permit(cur, actor, target_user, user_data)
+            apply_user_scheduling_profile(cur, actor, target_user, user_data)
             cur.execute("DELETE FROM user_permissions WHERE user_id = %s;", (target_user_id,))
             apply_user_permission_updates(cur, target_user, user_data["permissions"], actor["id"])
             apply_user_inspection_table_scope_updates(
@@ -21916,7 +21935,7 @@ def create_management_user():
             ),
         )
         created_user = cur.fetchone()
-        apply_user_driving_permit(cur, actor, created_user, user_data)
+        apply_user_scheduling_profile(cur, actor, created_user, user_data)
         cur.execute(
             """
             INSERT INTO user_password_history (user_id, password_hash, created_at)
@@ -22047,7 +22066,7 @@ def update_management_user(target_user_id):
             ),
         )
         updated_user = cur.fetchone()
-        apply_user_driving_permit(cur, actor, updated_user, user_data)
+        apply_user_scheduling_profile(cur, actor, updated_user, user_data)
         if user_data["password"]:
             credential_user = {
                 **dict(target_user),

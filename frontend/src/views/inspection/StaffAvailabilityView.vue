@@ -42,33 +42,26 @@
       </div>
       <div v-if="quickMode && board?.can_edit" class="quick-mode-note" role="status">
         <div><strong>快捷设置中 · 单击切换，自动保存</strong>
-          <span>有空 → 没空；没空或未确认 → 有空。仅修改今天及未来未分组、未派工的档期，其他单元格仍打开详情。</span></div>
+          <span>有空与没空可一键切换。仅修改今天及未来未分组、未派工的档期，其他单元格仍打开详情。</span></div>
         <label>没空原因<input v-model.trim="quickReason" maxlength="4" placeholder="选填，最多4字" :disabled="saving" /></label>
       </div>
-      <div v-if="board" class="staff-stats" :aria-label="'今日档期概况 · ' + board.today">
-        <div v-for="item in summaryItems" :key="item.key" :class="'stat-' + item.key">
-          <span>{{ item.label }}</span
-          ><strong>{{ stats[item.key] }}</strong
-          ><small v-if="!compact">{{ item.hint }}</small>
+      <section v-if="board" class="day-key" aria-label="今日人数与档期颜色说明">
+        <div class="day-heading">
+          <strong>今日档期</strong>
+          <span>{{ board.today }} · {{ board.people.length }} 人</span>
         </div>
-      </div>
-      <div class="legend" aria-label="档期颜色说明">
-        <span v-for="item in legendItems" :key="item.key" :class="'tone-' + item.key"
-          ><i></i>{{ compact && item.key === 'mixed' ? '双项（现场 + 视频）' : item.label }}</span
-        >
-        <small v-if="compact">
-          <span class="compact-mixed-key">双项＝现场 + 视频 · </span>“实”表示有实绩 · 点击单格看详情
-        </small>
-        <small v-else>{{
-          board?.actuals_pending
-            ? '今日按计划排班 · 上海时间 17:00 后展示实绩'
-            : '“已排班”为计划，“实绩”为实际巡检记录'
-        }}</small>
-      </div>
+        <div class="day-counts">
+          <div v-for="item in legendItems" :key="item.key" :class="'tone-' + item.key">
+            <span>{{ item.label }}</span>
+            <b v-if="item.key !== 'past'">{{ stats[item.key] }}</b>
+            <small v-else>历史</small>
+          </div>
+        </div>
+      </section>
       <details class="staff-help" :open="!compact">
         <summary>档期口径与说明</summary>
         <p>
-          仅展示官方工作日（含调休上班日）。当天未设置默认有空，提前设置的没空及原因不变。上海时间
+          仅展示官方工作日（含调休上班日）。今天及以后默认有空，手动设置的没空及原因保留。历史日期若只分组未派工，且没有实绩或补录，显示无记录。上海时间
           17:00 前档期单元格按计划展示，17:00
           后自动核对实绩，现场有记录即可，视频须在巡检记录中确认完成。外勤分组如在派工后已有组员登记对应任务的巡检记录，则即时锁定成员调整，不等待17:00。原分组与派工保留，实绩和历史派工只读；不影响其他页面实时记录和任务销项。
         </p>
@@ -76,14 +69,7 @@
       <p v-if="board && !board.calendar_known" class="warning">
         此周官方工作日日历不完整，未发布的日期不会猜测为工作日。请同步法定节假日日历后再安排。
       </p>
-      <p v-if="board?.people.some((p) => !p.id)" class="warning">
-        未唯一匹配启用督导组账号：{{
-          board.people
-            .filter((p) => !p.id)
-            .map((p) => p.display_name)
-            .join('、')
-        }}。这些人员暂不能派工，请在用户数据管理核对姓名和账号。
-      </p>
+      <p v-if="board && !board.people.length" class="warning">暂无参与人员，请在用户数据管理中开启“参与巡检排班”。</p>
       <div v-if="error" class="error" role="alert">
         {{ error }} <button v-if="!blocked" type="button" @click="load">重试</button>
       </div>
@@ -108,7 +94,7 @@
           <thead>
             <tr>
               <th scope="col">{{ compact ? '姓名' : '姓名 / 日期' }}</th>
-              <th v-if="!compact" scope="col">岗位</th>
+              <th v-if="!compact" scope="col">角色</th>
               <th
                 v-for="day in board.days"
                 :key="day.day"
@@ -128,21 +114,20 @@
             </tr>
             <tr
               v-for="person in group.people"
-              :key="person.display_name"
+              :key="person.id"
               class="staff-person-row data-row-guide"
               :class="{ 'is-self': isCurrentPerson(person, board.current_user_id) }"
             >
               <th scope="row" class="person-name">
                 <span
-                  >{{ person.display_name
-                  }}<em v-if="isCurrentPerson(person, board.current_user_id)" class="self-badge"
+                  >{{ person.display_name }}<small v-if="duplicates.has(person.display_name)">{{ person.username }}</small><em v-if="isCurrentPerson(person, board.current_user_id)" class="self-badge"
                     >本人</em
                   ><small v-if="!person.id">待匹配账号</small></span
                 >
               </th>
               <td v-if="!compact" class="position">
                 <span :class="{ manager: person.position === '管理人员' }">{{
-                  person.position
+                  group.label
                 }}</span>
               </td>
               <td
@@ -179,7 +164,7 @@
                     >
                     <b>{{ state(person, day).label }}</b>
                     <small
-                      v-if="person.cells[day.day].field_group_names?.length"
+                      v-if="state(person, day).tone !== 'past' && person.cells[day.day].field_group_names?.length"
                       class="field-group-label"
                     >
                       {{ person.cells[day.day].has_actual ? '原安排：' : ''
@@ -295,7 +280,7 @@
                     历史补录仅修改此人的档期显示，不会新增、删除或修改实际巡检记录。选择“自动记录”可恢复按原始巡检记录展示。
                   </p>
                   <p v-else class="edit-hint">
-                    对应任务未发生实绩即可标记没空。普通外勤成员退出不影响原组任务；带队人退出则解散原组、撤下计划，大学生转内勤待分配。内勤人员的所选日期整站视频任务自动撤下。原安排与变更留痕，其他日期及历史未完成任务不受影响。
+                    对应任务未发生实绩即可标记没空。普通外勤成员退出不影响原组任务；带队人退出则解散原组、撤下计划，督导组组员转内勤待分配。内勤人员的所选日期整站视频任务自动撤下。原安排与变更留痕，其他日期及历史未完成任务不受影响。
                   </p>
                 </template>
                 <p v-else-if="detail" class="edit-hint readonly-explanation">
@@ -394,10 +379,14 @@ const historical = computed(() =>
     selection.value.day < (detail.value?.today || board.value?.today || shanghaiToday()),
   ),
 )
+const duplicates = computed(() => {
+  const names = (board.value?.people || []).map(p => p.display_name)
+  return new Set(names.filter((name, i) => names.indexOf(name) !== i))
+})
 const staffGroups = computed(() =>
-  ['管理人员', '大学生'].map((label) => ({
+  [['supervisor_manager', '督导组管理人员'], ['supervisor', '督导组组员']].map(([role, label]) => ({
     label,
-    people: (board.value?.people || []).filter((p) => p.position === label),
+    people: (board.value?.people || []).filter((p) => p.role === role),
   })),
 )
 const historyOptions = [
@@ -418,32 +407,25 @@ let controller,
   disposed = false,
   timer,
   actualsTimer
-const summaryItems = [
-  { key: 'free', label: '有空待排', hint: '今日有空未安排 · 人' },
-  { key: 'busy', label: '没空', hint: '今日没空 · 人' },
-  { key: 'unknown', label: '未确认', hint: '今日待确认 · 人' },
-  { key: 'offline', label: '现场巡检', hint: '今日计划 / 实绩 · 人' },
-  { key: 'online', label: '视频巡检', hint: '今日计划 / 实绩 · 人' },
-]
 const legendItems = [
-  { key: 'free', label: '有空' },
+  { key: 'free', label: '有空待排' },
   { key: 'busy', label: '没空' },
-  { key: 'unknown', label: '未确认' },
-  { key: 'offline', label: '现场' },
-  { key: 'online', label: '视频' },
-  { key: 'mixed', label: '现场 + 视频' },
+  { key: 'offline', label: '现场巡检' },
+  { key: 'online', label: '视频巡检' },
+  { key: 'mixed', label: '双项（现场 + 视频）' },
+  { key: 'past', label: '无记录' },
 ]
 const stats = computed(() => staffTodaySummary(board.value))
 const weekCaption = computed(() => (board.value ? board.value.week + ' 起的一周' : '工作日档期'))
 const cellStates = computed(() => {
   const data = board.value
   return new Map((data?.people || []).map(person => [
-    person.display_name,
+    person.id,
     Object.fromEntries(data.days.map(day => [day.day, staffCellPresentation(person.cells[day.day], day.day, data.today)])),
   ]))
 })
 function state(person, day) {
-  return cellStates.value.get(person.display_name)[day.day]
+  return cellStates.value.get(person.id)[day.day]
 }
 function compactCellTitle(person, day) {
   const current = state(person, day)
@@ -463,7 +445,7 @@ async function handleCellClick(person, day) {
   notice.value = ''
   try {
     await axios.put('/api/staff-availability', {
-      cells: [{ person_name: person.display_name, day: day.day, revision: cell.revision }],
+      cells: [{ person_id: person.id, person_name: person.display_name, day: day.day, revision: cell.revision }],
       available: nextAvailable, reason: nextAvailable ? '' : quickReason.value, quick_toggle: true,
     }, { timeout: 30000 })
     if (disposed) return
@@ -550,7 +532,7 @@ async function refreshActuals() {
 }
 async function openCell(person, day) {
   const value = person.cells[day.day]
-  selection.value = { person_name: person.display_name, day: day.day, revision: value.revision }
+  selection.value = { person_id: person.id, person_name: person.display_name, day: day.day, revision: value.revision }
   selectionState.value = state(person, day)
   available.value = value.available !== false
   reason.value = value.reason
@@ -583,7 +565,7 @@ async function loadDetail() {
   detailError.value = ''
   try {
     const { data } = await axios.get('/api/staff-availability/detail', {
-      params: { person_name: selected.person_name, day: selected.day },
+      params: { person_id: selected.person_id, person_name: selected.person_name, day: selected.day },
       signal: detailController.signal,
       timeout: 15000,
     })
@@ -923,85 +905,47 @@ h2 {
   font-size: 11px;
   color: #627a90;
 }
-.staff-stats {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  margin: 0 22px 18px;
-  border: 1px solid #d7e2ed;
-  border-radius: 10px;
-}
-.staff-stats > div {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
-  padding: 14px 16px;
-  border-top: 3px solid var(--stat-color, #64748b);
-  border-right: 1px solid #dce5ee;
-}
-.staff-stats > div:first-child {
-  border-radius: 10px 0 0 0;
-}
-.staff-stats > div:last-child {
-  border-right: 0;
-  border-radius: 0 10px 0 0;
-}
-.staff-stats span {
-  align-self: center;
-  font-size: 12px;
-  color: #415c75;
-}
-.staff-stats strong {
-  font-size: 25px;
-  color: var(--stat-color);
-  font-variant-numeric: tabular-nums;
-}
-.staff-stats small {
-  grid-column: 1 / -1;
-  color: #6b8196;
-  font-size: 10px;
-}
-.stat-free {
-  --stat-color: #137b54;
-}
-.stat-busy {
-  --stat-color: #c03c43;
-}
-.stat-unknown {
-  --stat-color: #697c92;
-}
-.stat-offline {
-  --stat-color: #ac6314;
-}
-.stat-online {
-  --stat-color: #2468c4;
-}
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 18px;
-  margin: 0 22px;
-  padding: 12px 0;
-  border-block: 1px solid #e0e7f0;
-}
-.legend > span {
+.day-key {
+  margin: 2px 22px 12px;
   display: flex;
   align-items: center;
+  gap: 16px;
+}
+.day-heading { display: grid; gap: 4px; color: #153c57; font-size: 14px; }
+.day-heading span { color: #536b80; font-size: 11px; white-space: nowrap; }
+.day-counts {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr .86fr 1fr 1fr 1.42fr 1fr;
   gap: 7px;
-  font-size: 11px;
-  color: #456078;
-  background: none;
 }
-.legend i {
-  height: 10px;
-  width: 10px;
-  border-radius: 3px;
-  background: var(--tone);
+.day-counts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--tone-ink);
+  background: var(--tone-bg);
+  border: 1px solid var(--tone-line);
+  border-inline-start: 4px solid var(--tone);
+  border-radius: 8px;
 }
-.legend > small {
-  margin-left: auto;
-  color: #6b8196;
-  font-size: 10px;
+.day-counts b { font-weight: 750; line-height: 1.2; font-size: 20px; font-variant-numeric: tabular-nums; }
+.day-counts small { font-size: 10px; }
+.staff-board--compact .day-counts > div { padding-block: 4px; }
+.staff-board--compact .day-counts b { font-size: 15px; }
+@container (max-width: 1100px) {
+  .day-key { display: grid; gap: 8px; margin-inline: 16px; }
+  .day-heading { display: flex; align-items: baseline; gap: 10px; }
+  .day-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 580px) {
+  .day-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .day-counts > div { padding: 7px; font-size: 11px; }
+  .day-counts b { font-size: 16px; }
 }
 .tone-free {
   --tone: #16845c;
@@ -1014,12 +958,6 @@ h2 {
   --tone-bg: #fbe4e6;
   --tone-ink: #a52c38;
   --tone-line: #edb4bb;
-}
-.tone-unknown {
-  --tone: #8b9db1;
-  --tone-bg: #eef2f7;
-  --tone-ink: #566d83;
-  --tone-line: #d5dfe9;
 }
 .tone-offline {
   --tone: #c7811a;
@@ -1040,10 +978,10 @@ h2 {
   --tone-line: #91cfd7;
 }
 .tone-past {
-  --tone: #a6b4c1;
-  --tone-bg: #f7f9fb;
-  --tone-ink: #8394a3;
-  --tone-line: #e5eaf0;
+  --tone: #6c8198;
+  --tone-bg: #dfe6ef;
+  --tone-ink: #41576e;
+  --tone-line: #acbdcf;
 }
 .staff-help {
   margin: 12px 22px;
@@ -1112,7 +1050,7 @@ h2 {
   width: 124px;
 }
 .position-col {
-  width: 90px;
+  width: 118px;
 }
 th,
 td {
@@ -1535,14 +1473,11 @@ input {
   .cell-detail {
     font-size: 9px;
   }
-  .staff-stats > div {
-    padding: 12px 10px;
-  }
   .name-col {
     width: 104px;
   }
   .position-col {
-    width: 76px;
+    width: 110px;
   }
 }
 @container (max-width: 760px) {
@@ -1570,24 +1505,6 @@ input {
   .week-picker button {
     padding: 9px;
     font-size: 11px;
-  }
-  .staff-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin-inline: 16px;
-  }
-  .staff-stats > div {
-    border-bottom: 1px solid #dce5ee;
-  }
-  .staff-stats strong {
-    font-size: 22px;
-  }
-  .legend {
-    margin-inline: 16px;
-    gap: 10px 14px;
-  }
-  .legend > small {
-    margin-left: 0;
-    width: 100%;
   }
   .staff-help,
   .warning,
@@ -1685,9 +1602,6 @@ input {
   .head-actions .access {
     padding-inline: 8px;
   }
-  .staff-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .week-picker label {
     order: -1;
     width: 100%;
@@ -1696,33 +1610,8 @@ input {
     flex: 1;
   }
 }
-.staff-board--compact .staff-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 16px;
-  margin-bottom: 6px;
-  padding: 4px 0;
-  border: 0;
-}
-.staff-board--compact .staff-stats > div {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-}
-.staff-board--compact .staff-stats strong {
-  font-size: 14px;
-}
-.staff-board--compact .legend {
-  padding-block: 6px;
-  gap: 4px 12px;
-}
 .staff-board--compact .staff-help {
   margin-block: 5px;
-}
-.compact-mixed-key {
-  display: none;
 }
 .staff-grid--compact table {
   min-width: calc(78px + 44px * var(--staff-day-count));
@@ -1783,13 +1672,7 @@ input {
   line-height: 1.3;
 }
 @container (max-width: 760px) {
-  .staff-kicker-en,
-  .staff-board--compact .legend > span {
-    display: none;
-  }
-  .compact-mixed-key {
-    display: inline;
-  }
+  .staff-kicker-en { display: none; }
   .staff-grid--compact {
     overflow-x: auto;
   }

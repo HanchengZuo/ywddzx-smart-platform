@@ -14,7 +14,7 @@ export function movePreviewStudent(preview, people, studentId, leaderId) {
   const assignments = preview.groups.flatMap((group) => group.members)
   const student = assignments.find((p) => p.id === studentId && p.position === '大学生')
   const eligible = people.find((p) => p.id === studentId && p.available === true)
-  if (!student || !eligible) throw new Error('只能移动今日有空且已参与预览的大学生。')
+  if (!student || !eligible) throw new Error('只能移动今日有空且已参与预览的督导组组员。')
   if (isFieldLeader(student)) throw new Error('请使用带队人员调组功能调整外勤带队人。')
   const leader = assignments.find((p) => p.id === leaderId && isFieldLeader(p))
   if (leaderId !== null && !leader) throw new Error('请选择预览中的外勤带队组或内勤视频组。')
@@ -96,7 +96,7 @@ export function movePreviewMember(preview, people, personId, leaderId) {
   const wasLeader = isFieldLeader(person)
   const self = leaderId === personId
   if ((manager || wasLeader) && leaderId !== null && !self)
-    throw new Error(manager ? '一个外勤组只能有一位管理人员；可移至内勤视频组或独立带队。' : '带队人员须先解散原组，再加入另一外勤组。')
+    throw new Error(manager ? '一个外勤组只能有一位督导组管理人员；可移至内勤视频组或独立带队。' : '带队人员须先解散原组，再加入另一外勤组。')
   if (leaderId !== null && !self && !target)
     throw new Error('请选择已有外勤带队组或内勤视频组。')
   const mode = leaderId === null ? 'online' : 'offline'

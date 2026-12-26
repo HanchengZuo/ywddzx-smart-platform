@@ -139,7 +139,7 @@ test('manager can dissolve a field team into video and restore only their own te
     restored.groups.find((g) => g.leader_id === 1).members.map((p) => p.id),
     [1],
   )
-  assert.throws(() => movePreviewMember(preview, people, 1, 2), /一位管理人员/)
+  assert.throws(() => movePreviewMember(preview, people, 1, 2), /一位督导组管理人员/)
 })
 
 test('current draft preserves original evidence; dispatched source and target or busy/actual members cannot change', () => {
@@ -200,8 +200,8 @@ test('preview moves preserve evidence and participants without mutating the orig
 
 test('preview refuses managers, busy/missing students, invalid leaders and cross-mode actual/plan conflicts', () => {
   const { preview, people } = fixture()
-  assert.throws(() => movePreviewStudent(preview, people, 1, 2), /大学生/)
-  assert.throws(() => movePreviewStudent(preview, people, 999, 2), /大学生/)
+  assert.throws(() => movePreviewStudent(preview, people, 1, 2), /督导组组员/)
+  assert.throws(() => movePreviewStudent(preview, people, 999, 2), /督导组组员/)
   assert.throws(() => movePreviewStudent(preview, people, 10, 999), /带队/)
   assert.throws(
     () =>

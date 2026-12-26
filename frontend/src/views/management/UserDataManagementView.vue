@@ -74,6 +74,14 @@
             </label>
 
             <label v-if="isSupervisorRole(form.role)" class="form-field">
+              <span>是否参与巡检排班</span>
+              <select v-model="form.participates_in_scheduling">
+                <option :value="false">否</option><option :value="true">是</option>
+              </select>
+              <small class="field-tip">开启后加入人员档期，可参与分组和派工。关闭不撤销已保存的安排。</small>
+            </label>
+
+            <label v-if="isSupervisorRole(form.role)" class="form-field">
               <span>是否拥有准驾证</span>
               <select v-model="form.has_driving_permit"><option :value="false">否</option><option :value="true">是</option></select>
               <small class="field-tip">用于现场巡检分组，每组至少1人持证，条件允许时优先配2人；默认否。</small>
@@ -797,6 +805,7 @@ const createEmptyForm = () => ({
   real_name: '',
   phone: '',
   has_driving_permit: false,
+  participates_in_scheduling: false,
   station_id: '',
   inspection_table_scope_ids: createEmptyInspectionScopeMap(),
   station_region_scope_values: createEmptyStationRegionScopeMap(),
@@ -1239,7 +1248,10 @@ const handleRolePermissionChange = (permissionKey) => {
 }
 
 const applyRoleDefaults = () => {
-  if (!isSupervisorRole(form.role)) form.has_driving_permit = false
+  if (!isSupervisorRole(form.role)) {
+    form.has_driving_permit = false
+    form.participates_in_scheduling = false
+  }
   form.permissions = buildDefaultPermissions(form.role)
   form.inspection_table_scope_ids = createRoleInspectionScopeMap(form.role)
   form.station_region_scope_values = createEmptyStationRegionScopeMap()
@@ -1584,6 +1596,7 @@ const startEdit = (user, mode = 'account') => {
     real_name: user.real_name || '',
     phone: user.phone || '',
     has_driving_permit: user.has_driving_permit === true,
+    participates_in_scheduling: user.participates_in_scheduling === true,
     station_id: user.station_id || '',
     inspection_table_scope_ids: normalizeInspectionScopeMap(personalScopeDraft(user.inspection_table_scope_ids, user.inspection_table_scope_overrides)),
     station_region_scope_values: normalizeStationRegionScopeMap(personalScopeDraft(user.station_region_scope_values, user.station_region_scope_overrides)),
@@ -1776,6 +1789,7 @@ const saveUser = async () => {
     } else {
       const payload = { user_id: currentUserId, username: form.username, role: form.role,
         real_name: normalizedRealName, phone: form.phone, station_id: form.station_id,
+        participates_in_scheduling: isSupervisorRole(form.role) && form.participates_in_scheduling,
         has_driving_permit: isSupervisorRole(form.role) && form.has_driving_permit }
       if (isAreaRole(form.role)) payload.station_region_scope_values = Object.fromEntries(stationRegionScopePermissionKeys.map(key => [key, [areaAccountRegion.value]]))
       response = form.id ? await axios.put(`/api/management/users/${form.id}`, payload) : await axios.post('/api/management/users', payload)

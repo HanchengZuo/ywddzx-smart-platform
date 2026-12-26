@@ -1,5 +1,6 @@
 <template>
-  <button type="button" class="today-dispatch-trigger" @click="open">今日已确认排班</button>
+  <button type="button" class="today-dispatch-trigger" @click="open(false)">今日已确认排班</button>
+  <button type="button" class="today-dispatch-trigger" @click="open(true)">历史已确认排班</button>
   <Teleport to="body"
     ><dialog
       ref="dialog"
@@ -12,22 +13,32 @@
         <div>
           <small>CONFIRMED DISPATCH / 全局共享</small>
           <h3 id="saved-dispatch-title">
-            今日已确认排班 <span>{{ data?.day }}</span>
+            {{ title }} <span>{{ data?.day }}</span>
           </h3>
         </div>
-        <button type="button" class="close-button" aria-label="关闭今日已确认排班" @click="close">
+        <button type="button" class="close-button" :aria-label="'关闭' + title" @click="close">
           ×
         </button>
       </header>
       <div class="dispatch-body">
-        <p class="dispatch-explanation">
+        <nav class="past-picker" v-if="history && data?.dates.length" aria-label="历史派工日期">
+          <button :disabled="loading || dateIndex >= data.dates.length - 1" @click="switchDay(data.dates[dateIndex + 1])">上一日</button>
+          <select aria-label="选择已派工日期" :value="data.day" :disabled="loading" @change="switchDay($event.target.value)">
+            <option v-for="date in data.dates" :key="date" :value="date">{{ date }} · {{ weekday(date) }}</option>
+          </select>
+          <button :disabled="loading || dateIndex <= 0" @click="switchDay(data.dates[dateIndex - 1])">下一日</button>
+          <span>共 {{ data.dates.length }} 个派工日</span>
+        </nav>
+        <p v-if="history" class="dispatch-explanation">仅列出今天以前已派工的日期，按原安排展示人员与站点。检查进度按原周期现有记录核对。</p>
+        <p v-else class="dispatch-explanation">
           实际保存到排班表的今日安排，包含手动派工与智能排班。计划、组员及实绩分别保留；任一检查项完成后整行锁定。
         </p>
-        <p v-if="loading" class="load-note" role="status">正在核对今日排班与巡检记录…</p>
+        <p v-if="loading" class="load-note" role="status">正在核对排班与巡检记录…</p>
         <p v-if="error" class="load-error" role="alert">
           {{ error }} <button type="button" @click="load">重试</button>
         </p>
-        <div v-if="data" class="dispatch-modes">
+        <p v-if="history && data && !data.dates.length" class="mode-empty">暂无历史已确认排班。</p>
+        <div v-else-if="data" class="dispatch-modes">
           <section
             v-for="mode in modes"
             :key="mode.key"
@@ -84,12 +95,12 @@
               </div>
             </article>
             <p v-if="!mode.groups.length" class="mode-empty">
-              今天暂无已确认的{{ mode.title }}安排。
+              当日暂无已确认的{{ mode.title }}安排。
             </p>
           </section>
         </div>
       </div>
-      <footer>打开时核对最新数据，窗口可见时自动更新；这里只查看，不修改派工。</footer>
+      <footer v-if="!history">打开时核对最新数据，窗口可见时自动更新；这里只查看，不修改派工。</footer>
     </dialog></Teleport
   >
 </template>
@@ -97,6 +108,15 @@
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { createAdaptivePolling } from '@/utils/adaptivePolling'
+const history = ref(false)
+const selectedDay = ref('')
+const title = computed(() => history.value ? '历史已确认排班' : '今日已确认排班')
+const dateIndex = computed(() => data.value?.dates?.indexOf(data.value.day) ?? -1)
+const weekday = day => '星期' + '日一二三四五六'[new Date(day + 'T12:00:00Z').getUTCDay()]
+function switchDay(day) {
+  selectedDay.value = day
+  load()
+}
 const dialog = ref(null),
   data = ref(null),
   loading = ref(false),
@@ -118,26 +138,30 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const response = await axios.get('/api/inspection-schedule/today', {
+    const response = await axios.get('/api/inspection-schedule/' + (history.value ? 'history' : 'today'), {
+      params: history.value && selectedDay.value ? { day: selectedDay.value } : {},
       signal: controller.signal,
       timeout: 20000,
     })
     if (ticket === serial && !disposed) data.value = response.data
   } catch (err) {
     if (ticket === serial && !disposed && err.code !== 'ERR_CANCELED')
-      error.value = err.response?.data?.error || '今日排班读取失败，请重试。'
+      error.value = err.response?.data?.error || '排班读取失败，请重试。'
   } finally {
     if (ticket === serial) {
       loading.value = false
-      if (dialog.value?.open) polling.start()
+      if (!history.value && dialog.value?.open) polling.start()
     }
   }
 }
-function open() {
+function open(past) {
+  history.value = past
+  selectedDay.value = ''
+  error.value = ''
   data.value = null
   dialog.value.showModal()
   load()
-  polling.start()
+  if (!past) polling.start()
 }
 function close() {
   serial++
@@ -160,14 +184,14 @@ function backdrop(event) {
 const polling = createAdaptivePolling({
   task: load,
   canRun: () =>
-    !disposed && !!dialog.value?.open && !loading.value && !document.hidden && navigator.onLine,
+    !disposed && !history.value && !!dialog.value?.open && !loading.value && !document.hidden && navigator.onLine,
 })
 function changed() {
-  if (dialog.value?.open && !loading.value) load()
+  if (!history.value && dialog.value?.open && !loading.value) load()
 }
 function visibility() {
   if (document.hidden || !navigator.onLine) polling.pause()
-  else if (dialog.value?.open) polling.start({ immediate: true })
+  else if (!history.value && dialog.value?.open) polling.start({ immediate: true })
 }
 onMounted(() => {
   window.addEventListener('inspection-schedule-changed', changed)
@@ -222,6 +246,29 @@ onBeforeUnmount(() => {
   cursor: pointer;
   white-space: nowrap;
 }
+.past-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #516d83;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+.past-picker :is(button, select) {
+  border-radius: 8px;
+  padding: 8px 10px;
+  border: 1px solid #bed0df;
+  background: #fff;
+  color: #234a64;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+.past-picker select { background: #e9f4fa; }
+.past-picker button:disabled { opacity: .45; cursor: default; }
+.past-picker span { margin-left: auto; }
+.saved-checks span { overflow-wrap: anywhere; }
 .today-dispatch-dialog {
   width: min(1180px, calc(100vw - 24px));
   max-width: none;

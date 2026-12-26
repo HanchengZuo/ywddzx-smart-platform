@@ -100,7 +100,8 @@ class ActualsDatabaseTests(unittest.TestCase):
             self.assertEqual({r['id'] for r in after['records']},{offline,online})
             self.assertEqual(self.availability(available=False).status_code,409)
             board=self.client.get('/api/staff-availability?week=2026-10-19').json
-            self.assertEqual((board['today_summary']['offline'],board['today_summary']['online']),(1,1))
+            self.assertEqual((board['today_summary']['offline'],board['today_summary']['online']),(0,0))
+            self.assertEqual(board['today_summary']['mixed'],1)
         self.cur.execute('SELECT COUNT(*) AS n FROM inspections');self.assertEqual(self.cur.fetchone()['n'],2)
 
     def test_morning_person_can_be_grouped_and_dispatched_despite_opposite_mode_record(self):

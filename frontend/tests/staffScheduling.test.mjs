@@ -34,7 +34,7 @@ test('quick availability changes are restricted to current/future cells without 
   }
 })
 
-test('system-default availability is explicit, while busy overrides remain red and future remains unconfirmed', () => {
+test('system-default availability is explicit, while busy overrides remain red and future defaults to free', () => {
   const today='2026-10-21'
   const free=staffCellPresentation({available:true,is_default:true},today,today)
   assert.equal(free.tone,'free')
@@ -42,7 +42,7 @@ test('system-default availability is explicit, while busy overrides remain red a
   const busy=staffCellPresentation({available:false,is_default:false,reason:'培训'},today,today)
   assert.equal(busy.tone,'busy')
   assert.equal(busy.detail,'培训')
-  assert.equal(staffCellPresentation({available:null},'2026-10-22',today).tone,'unknown')
+  assert.equal(staffCellPresentation({available:null},'2026-10-22',today).tone,'free')
 })
 
 test('daily grouping action sits immediately left of the header access label, not in the date toolbar', () => {
@@ -101,7 +101,7 @@ test('only explicitly free, bound people without cross-mode work are selectable'
     availabilityLabel({ ...person, available: false, reason: '出差' }, 'offline'),
     '出差',
   )
-  assert.equal(availabilityLabel({ ...person, available: null }, 'offline'), '档期未确认')
+  assert.equal(availabilityLabel({ ...person, available: null }, 'offline'), '暂不可排')
   assert.equal(
     availabilityLabel({ ...person, planned_modes: ['online'] }, 'offline'),
     '已安排另一种检查',
@@ -130,7 +130,7 @@ test('availability and inspection modes have distinct semantic tones, with actua
     '出差',
   )
   assert.equal(staffCellPresentation({ ...cell, available: false }, today, today).tone, 'busy')
-  assert.equal(staffCellPresentation({ ...cell, available: null }, today, today).tone, 'unknown')
+  assert.equal(staffCellPresentation({ ...cell, available: null }, today, today).tone, 'free')
   assert.equal(
     staffCellPresentation({ ...cell, planned_modes: ['offline'] }, today, today).tone,
     'offline',
@@ -162,7 +162,7 @@ test('availability and inspection modes have distinct semantic tones, with actua
     'mixed',
   )
   assert.equal(staffCellPresentation({ ...cell, planned_modes: ['offline'] }, '2026-10-16', today).stage,
-    '已排班','past plans remain visible but must not masquerade as actual inspections')
+    '历史','a group assignment alone is not a station dispatch')
 })
 test('today counters exclude every other day and never double-count actual and planned work', () => {
   const cell = { available: true, actual_modes: [], planned_modes: [] }
@@ -186,13 +186,13 @@ test('today counters exclude every other day and never double-count actual and p
     days: days.map((day) => ({ day })),
     people: [{ cells: Object.fromEntries(days.map((day, i) => [day, cells[i]])) }],
   }
-  assert.deepEqual(staffTodaySummary(board), { free: 1, busy: 0, unknown: 0, offline: 0, online: 0 })
+  assert.deepEqual(staffTodaySummary(board), { free: 1, busy: 0, mixed: 0, offline: 0, online: 0 })
   board.people = cells.map(value => ({cells: {[board.today]: value}}))
-  assert.deepEqual(staffTodaySummary(board), { free: 2, busy: 1, unknown: 1, offline: 2, online: 1 })
-  assert.deepEqual(staffTodaySummary(null), { free: 0, busy: 0, unknown: 0, offline: 0, online: 0 })
+  assert.deepEqual(staffTodaySummary(board), { free: 3, busy: 1, mixed: 1, offline: 1, online: 0 })
+  assert.deepEqual(staffTodaySummary(null), { free: 0, busy: 0, mixed: 0, offline: 0, online: 0 })
 })
 test('browsing a historical week still displays the server-owned today counts', () => {
-  const today_summary = { free: 7, busy: 3, unknown: 1, offline: 8, online: 6 }
+  const today_summary = { free: 7, busy: 3, mixed: 1, offline: 8, online: 6 }
   assert.deepEqual(staffTodaySummary({today_summary, today: '2026-10-19', people: [{cells: {'2026-10-12': {available: true}}}]}), today_summary)
 })
 test('staff editing always resets to the clicked individual cell and saves exactly one person-day', async () => {
@@ -308,7 +308,7 @@ test('real records override manual supplements, while original busy history stay
   assert.equal(busy.label,'没空')
   assert.equal(busy.detail,'培训 · 实绩：现场 4 张检查表')
   assert.equal(staffCellPresentation({ ...cell, history_status: null }, '2026-10-16', '2026-10-20').stage, '实绩')
-  assert.equal(staffCellPresentation({ ...cell, actual_modes: [] }, '2026-10-20', '2026-10-20').tone, 'unknown', 'manual history cannot override current-day availability')
+  assert.equal(staffCellPresentation({ ...cell, actual_modes: [] }, '2026-10-20', '2026-10-20').tone, 'free', 'manual history cannot override current-day availability')
 })
 test('multi-selection is row-only and excludes the entire started row; no column selection remains', () => {
   const source = readFileSync(

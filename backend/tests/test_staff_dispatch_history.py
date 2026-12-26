@@ -114,7 +114,7 @@ class HistoryDatabaseTests(unittest.TestCase):
 
     def test_reassignment_preserves_every_original_task_and_group_snapshot(self):
         self.clock('2026-10-20')
-        self.cur.execute("INSERT INTO users VALUES(10,'student','陈中磊','supervisor','active')")
+        self.cur.execute("INSERT INTO users(id,username,real_name,role,account_status,participates_in_scheduling) VALUES(10,'student','陈中磊','supervisor','active',true)")
         self.cur.execute("INSERT INTO staff_availability(person_name,day,available,revision,updated_by) VALUES('陈中磊','2026-10-20',true,1,1)")
         groups=[dict(id=i,display_name=n,position=p,mode='offline',leader_id=l,group_name='外勤'+('步雪琼' if l==2 else '孔德辰')+'组')
             for i,n,p,l in [(2,'步雪琼','管理人员',2),(3,'孔德辰','管理人员',3),(10,'陈中磊','大学生',2)]]
@@ -145,7 +145,7 @@ class HistoryDatabaseTests(unittest.TestCase):
         self.cur.execute('SELECT id FROM inspections');self.assertEqual(self.cur.fetchone()['id'],record)
 
     def test_all_field_members_share_station_evidence_even_after_group_snapshot_is_replaced(self):
-        self.cur.execute("INSERT INTO users VALUES(10,'student','陈中磊','supervisor','active')")
+        self.cur.execute("INSERT INTO users(id,username,real_name,role,account_status,participates_in_scheduling) VALUES(10,'student','陈中磊','supervisor','active',true)")
         self.cur.execute("INSERT INTO staff_availability(person_name,day,available,revision,updated_by) VALUES('陈中磊','2026-10-20',true,1,1)")
         members=[dict(id=uid,display_name=name,position=position,mode='offline',leader_id=2,group_name='外勤步雪琼组',has_driving_permit=uid==2)
             for uid,name,position in [(2,'步雪琼','管理人员'),(10,'陈中磊','大学生')]]
