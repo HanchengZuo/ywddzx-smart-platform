@@ -108,7 +108,7 @@ def request_spec(key, row, index, data, facts=None):
         refs=refs,
         model=data["models"][key],
         prompt=PROMPT + TASK[key],
-        version="1",
+        version="2",
         options=list(dict.fromkeys(options + ["依据不足"])),
         evidence=evidence,
     )

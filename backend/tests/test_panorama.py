@@ -285,9 +285,9 @@ class CacheTest(unittest.TestCase):
 
         def respond(items, uid, meta):
             meta.update(ai_called=True, usage={"prompt_tokens": 10}, cost=0.01)
-            result = {k: [s["options"].index(PATH) + 1, "渗漏", "核查"] for k, s in items.items()}
+            result = {k: [PATH.split("/")[-1], "渗漏", "核查"] for k, s in items.items()}
             if "i5" in result:
-                result["i5"][0] = 999
+                result["i5"][0] = 1  # Even an in-range index is ambiguous and must not be accepted.
             return "核验失败", decode(dump(result), items)
 
         with patch("panorama_batch.send", respond):
