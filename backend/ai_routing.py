@@ -31,6 +31,9 @@ MODEL_ALIASES = {
     'deepseek-v4-flash-vision-exp': 'deepseek-flash',
 }
 SCENARIOS = {
+    **{'panorama_' + key: ('全景画像', label, '仅在明确授权生成时分析脱敏证据。')
+       for key, label in [('cause', '复杂归因'), ('pair', '复发复判'), ('special', '特殊问题'),
+                          ('highlight', '亮点评价'), ('summary', '管理研判')]},
     'standard_recommendation': ('巡检登记', 'AI引用规范', '本地检索后由模型排序候选规范；可靠历史命中不调用模型。'),
     'expert_qa': ('运营系统', '专家问答', '根据检索到的业务证据生成带来源的回答。'),
     'feedback_title': ('系统反馈', '反馈标题', '根据反馈内容生成简短标题。'),

@@ -10,6 +10,14 @@ export const operationsPages = [
     description: '一屏掌握巡检采集、审核准备与问题分布，不必等待月底审核。',
   },
   {
+    key: 'panorama',
+    path: '/operations/panorama',
+    permission: 'view_panorama',
+    title: '全景画像',
+    icon: '像',
+    description: '按月查看巡检画像、规范归因与证据，管理分析版本。',
+  },
+  {
     key: 'expert',
     path: '/operations/expert',
     permission: 'view_expert_qa',
@@ -21,6 +29,7 @@ export const operationsPages = [
 
 export const operationsMenuPages = [
   operationsPages[0],
+  operationsPages[1],
   {
     key: 'station-map',
     path: '/inspection/station-map',
@@ -29,7 +38,7 @@ export const operationsMenuPages = [
     icon: '图',
     description: '查看站点分布、站点状态和地图事件流。',
   },
-  ...operationsPages.slice(1),
+  ...operationsPages.slice(2),
   {
     key: 'reports',
     path: '/inspection/reports',

@@ -204,9 +204,10 @@ for (const component of ['OperationsDashboardView', 'RegionTable', 'OperationsSc
   })
 }
 test('cockpit and expert keep separate permissions with guarded redirects from retired menus', () => {
-  assert.equal(operationsPages.length, 2)
+  assert.equal(operationsPages.length, 3)
   assert.notEqual(operationsPages[1].permission, operationsPages[0].permission)
-  assert.equal(operationsPages[1].path, '/operations/expert')
+  assert.equal(operationsPages[1].path, '/operations/panorama')
+  assert.equal(operationsPages[2].path, '/operations/expert')
   assert.equal(operationsPages[0].permission, 'view_operations_overview')
   assert.equal(operationsPages[0].title, '运营驾驶舱')
   assert.ok(
@@ -232,10 +233,11 @@ test('smart operations includes reports after expert without a separate AI group
   assert.ok(!PAGE_VISIBILITY_GROUPS.some(group => group.key === 'ai'))
   assert.deepEqual(
     operationsMenuPages.map((page) => page.title),
-    ['运营驾驶舱', '站点地图', '专家问答', 'AI报告生成'],
+    ['运营驾驶舱', '全景画像', '站点地图', '专家问答', 'AI报告生成'],
   )
-  assert.equal(operationsMenuPages[1].permission, 'view_station_map')
-  assert.equal(operationsMenuPages[2].permission, 'view_expert_qa')
+  assert.equal(operationsMenuPages[1].permission, 'view_panorama')
+  assert.equal(operationsMenuPages[2].permission, 'view_station_map')
+  assert.equal(operationsMenuPages[3].permission, 'view_expert_qa')
   assert.deepEqual(
     PAGE_VISIBILITY_GROUPS[0].pages.map((page) => page.path),
     operationsMenuPages.map((page) => page.path),
@@ -254,5 +256,5 @@ test('report-only users retain their independent access and global visibility ap
   assert.deepEqual(paths('station_manager', department), [])
   assert.deepEqual(paths('finance', department, reports), [])
   assert.deepEqual(paths('supervisor', { view_expert_qa: true }), ['/operations/expert'])
-  assert.deepEqual(paths('root', {}, reports), ['/operations/overview', '/inspection/station-map', '/operations/expert'])
+  assert.deepEqual(paths('root', {}, reports), ['/operations/overview', '/operations/panorama', '/inspection/station-map', '/operations/expert'])
 })

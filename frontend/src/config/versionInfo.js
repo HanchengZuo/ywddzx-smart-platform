@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v16.9', date: '2026-12-26', title: '全景画像',
+    summary: '按月生成巡检画像，支持规范覆盖、原因追溯、人工修订和版本复用。' },
   { version: 'v16.8', date: '2026-12-24', title: '巡检规范库加载提速',
     summary: '规范库和数据管理页合并加载规范、标签及关联信息，减少重复传输，加快首屏显示和多条件筛选。' },
   { version: 'v16.7', date: '2026-12-24', title: '跨版本查阅未绑定外部规范',

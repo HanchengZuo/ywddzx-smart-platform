@@ -13,7 +13,8 @@ import { fetchPageVisibility, isPageVisibleInSnapshot } from '../utils/pageVisib
 const EmptyRouteView = { template: '<div></div>' }
 
 const routes = [
-  ...operationsPages.map(page => ({ path: page.path, component: page.key === 'expert'
+  ...operationsPages.map(page => ({ path: page.path, component: page.key === 'panorama'
+    ? () => import('../views/PanoramaView.vue') : page.key === 'expert'
     ? () => import('../views/operations/ExpertQaView.vue')
     : () => import('../views/operations/OperationsDashboardView.vue') })),
   { path: '/operations/rectification', redirect: '/operations/overview' },

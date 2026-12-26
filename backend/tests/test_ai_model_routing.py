@@ -55,7 +55,9 @@ class RoutingTests(unittest.TestCase):
         with patch.dict(os.environ, {'ZHIPU_API_KEY': 'secret-not-in-json'}):
             data = catalog()
         self.assertEqual(len(data['models']), 10)
-        self.assertEqual(len(data['scenarios']), 15)
+        self.assertEqual(len(data['scenarios']), 20)
+        self.assertEqual({key for key in routing.SCENARIOS if key.startswith('panorama_')},
+                         {'panorama_'+key for key in ('cause','special','pair','highlight','summary')})
         self.assertIn('mimo-v2.6-pro-ultraspeed', [row['id'] for row in data['models']])
         self.assertNotIn('secret-not-in-json', json.dumps(data))
         self.assertTrue(next(row for row in data['providers'] if row['id'] == 'zhipu')['configured'])

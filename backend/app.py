@@ -804,6 +804,19 @@ PERMISSION_CATALOG = [
             ("view_operations_overview", "运营驾驶舱"),
         )
     ],
+    *[
+        {"key": key, "name": name, "category": "全景画像", "description": description, "defaults": {"root": True}}
+        for key, name, description in (
+            ("view_panorama", "查看画像", "仅限已授权问题与巡检记录的共同范围。"),
+            ("panorama_detail", "追溯明细", "查看来源、问题和分析证据。"),
+            ("panorama_generate", "生成画像", "按规则生成并保存版本。"),
+            ("panorama_ai", "调用 AI", "需生成与追溯权限，可能产生费用。"),
+            ("panorama_force", "单项重做", "允许对指定 AI 项重新调用。"),
+            ("panorama_edit", "人工修订", "确认、调整或撤销画像草稿，不改变巡检记录。"),
+            ("panorama_rules", "维护规则", "维护当前数据范围的口径、规范映射与场景。"),
+            ("panorama_export", "离线导出", "导出当前范围画像，明细仍受原数据导出权限限制。"),
+        )
+    ],
     {
         "key": "view_station_map",
         "name": "查看页面",
@@ -5649,7 +5662,7 @@ def record_provider_ai_usage(model, scenario, actor_id, started, response, statu
     if not actor_id:
         return
     location, action, _ = SCENARIOS.get(scenario, ("AI功能", "模型请求", ""))
-    module = ("AI报告生成" if scenario in SCENARIOS
+    module = ("AI报告生成" if scenario in SCENARIOS and not scenario.startswith("panorama_")
               and scenario not in {"standard_recommendation", "expert_qa", "feedback_title"} else location)
     if module != location:
         action = f"{location} · {action}"
@@ -34844,6 +34857,8 @@ def scheduling_map_scope(cur, user):
 
 
 register_scheduling_map(app, connect=get_db_connection, has_permission=has_permission, scope=scheduling_map_scope)
+from panorama_http import register_panorama
+register_panorama(app, globals())
 from inspection_schedule import register_inspection_schedule, sync_personnel_plans
 
 

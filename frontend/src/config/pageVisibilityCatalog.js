@@ -6,7 +6,7 @@ export const PAGE_VISIBILITY_GROUPS = [
   {
     key: 'map',
     title: '智能运营系统',
-    description: '运营驾驶舱、站点地图、专家问答和AI报告生成',
+    description: '运营驾驶舱、全景画像、站点地图、专家问答和AI报告生成',
     pages: operationsMenuPages.map(page => ({ key: page.path, path: page.path, title: page.title, description: page.description }))
   },
   {
