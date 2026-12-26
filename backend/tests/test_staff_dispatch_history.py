@@ -43,6 +43,44 @@ class HistoryDatabaseTests(unittest.TestCase):
         self.assertEqual(response.status_code,200,response.json)
         return next(p for p in response.json['people'] if p['display_name']==name)['cells'][day]
 
+    def test_video_reassigned_after_midnight_keeps_original_plan_not_new_inspectors_work(self):
+        self.cur.execute('DELETE FROM staff_daily_teams')
+        self.admin.commit()
+        result = self.client.put('/api/inspection-schedule', json=dict(
+            mode='online', year=2026, month=10, inspector_ids=[2], scheduled_date='2026-10-20',
+            cells=[dict(station_id=1, column_key=k, revision=0) for k in ('safety','measurement','service')]))
+        self.assertEqual(result.status_code, 200, result.json)
+        self.cur.execute("""UPDATE inspection_schedule_tasks SET status='cancelled',
+            created_at='2026-10-20 08:00', cancelled_at=CASE WHEN column_key='safety'
+              THEN timestamp '2026-10-20 23:59:59' ELSE timestamp '2026-10-21 00:00' END""")
+        self.admin.commit()
+        self.clock('2026-10-22')
+        self.record(table=8, day='2026-10-21', inspector=3, completion='已确认完成')
+        detail = self.detail()['cell']
+        self.assertEqual({t['column_key'] for t in detail['tasks'] if t['retained_at_close']},
+                         {'measurement','service'})
+        for cell in (self.cell(), detail):
+            self.assertEqual(cell['dispatch']['day_end_plan'], dict(total=2,station_total=1,modes=['online']))
+            self.assertEqual(cell['planned_modes'], ['online'])
+            self.assertEqual(cell['dispatch']['total'], 0)
+            self.assertFalse(cell['has_actual'])
+            self.assertTrue(cell['read_only'])
+
+    def test_field_same_day_withdrawal_excluded_later_change_preserves_group_and_station(self):
+        self.assertEqual(self.save().status_code, 200)
+        self.cur.execute("""UPDATE inspection_schedule_tasks SET status='cancelled',
+            created_at='2026-10-20 08:00', cancelled_at='2026-10-20 16:00'""")
+        self.admin.commit()
+        self.clock('2026-10-22')
+        self.assertIsNone(self.cell()['dispatch']['day_end_plan'])
+        self.cur.execute("UPDATE inspection_schedule_tasks SET cancelled_at='2026-10-21 08:00'")
+        self.cur.execute('DELETE FROM staff_daily_teams')
+        self.admin.commit()
+        for cell in (self.cell(), self.detail()['cell']):
+            self.assertEqual(cell['dispatch']['day_end_plan'], dict(total=6,station_total=1,modes=['offline']))
+            self.assertEqual(cell['field_group_names'], ['外勤步雪琼组'])
+            self.assertFalse(cell['has_actual'])
+
     def test_field_progress_follows_assigned_station_tables_not_the_person_or_audit(self):
         self.save();self.save(station_id=2)
         self.clock('2026-10-21')

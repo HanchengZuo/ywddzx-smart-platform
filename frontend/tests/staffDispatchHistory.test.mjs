@@ -16,6 +16,24 @@ test('past delegated work retains its mode, progress and group instead of becomi
   assert.equal(staffCellPresentation({available:true,actual_modes:[],planned_modes:[]},'2026-10-20','2026-10-21').label,'无记录')
 })
 
+test('only station dispatch still valid at day end restores a past plan without actuals', () => {
+  const display = (cell) => staffCellPresentation(cell, '2026-10-20', '2026-10-21')
+  const grouped = { available: true, daily_assignment: { mode: 'offline' }, planned_modes: ['offline'] }
+  assert.equal(display(grouped).label, '无记录')
+  const dispatch = { total: 0, completed: 0, cancelled: 3, modes: [] }
+  assert.equal(display({ ...grouped, dispatch }).label, '无记录')
+  for (const mode of ['online', 'offline']) {
+    const day_end_plan = { total: 2, station_total: 1, modes: [mode] }
+    const cell = { ...grouped, dispatch: { ...dispatch, day_end_plan } }
+    const result = display(cell)
+    assert.equal(result.tone, mode)
+    assert.equal(result.stage, '已派工')
+    assert.match(result.detail, /原派工 1 站 · 2 项 · 无实绩/)
+    assert.equal(display({ ...cell, available: false }).label, '没空')
+    assert.equal(display({ ...cell, actual_modes: [{ mode, count: 1 }] }).stage, '实绩')
+  }
+})
+
 function detailHarness(get){
   const context=vm.createContext({
     selection:{value:{person_name:'测试',day:'2026-10-20',revision:1}},editable:{value:true},detailSerial:0,detailController:undefined,

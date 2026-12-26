@@ -15,6 +15,14 @@ def today():
     return shanghai_now().date()
 
 
+def kept_dispatch_sql(alias):
+    """Station plans survive later reassignment, but not withdrawal by the end of the plan day."""
+    # Task timestamps are stored in Shanghai local time. Midnight belongs to the next day.
+    return f"""({alias}.status <> 'cancelled' OR
+        ({alias}.created_at < {alias}.scheduled_date + 1
+         AND {alias}.cancelled_at >= {alias}.scheduled_date + 1))"""
+
+
 def day_value(value):
     if not isinstance(value, str):
         raise ValueError('请选择有效日期。')

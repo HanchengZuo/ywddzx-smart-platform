@@ -1,20 +1,25 @@
 """Read-only dispatch evidence and station/table coverage, independent of inspectors."""
 from collections import defaultdict
+from schedule_common import kept_dispatch_sql
 from schedule_completion import completed_record_sql
 
 
 def summarize_tasks(tasks):
-    # Retired dispatch versions stay visible, but do not inflate the active denominator.
+    # Preserve the end-of-day plan separately. Later assignees' work must not
+    # give the original inspector credit or change their live progress.
     active = {}
+    retained = {}
     for task in tasks:
+        key = (task['station_id'], task['table_id'], task['column_key'])
         if task['status'] != 'cancelled':
-            key = (task['station_id'], task['table_id'], task['column_key'])
             active[key] = task
+        elif task.get('retained_at_close'):
+            retained[key] = task
     current = list(active.values())
     stations = defaultdict(list)
     modes = defaultdict(int)
     record_ids = defaultdict(set)
-    names = set()
+    names = {t['plan_team']['name'] for t in retained.values() if t['plan_team']}
     for task in current:
         stations[(task['station_id'],task['station_name'])].append(task)
         if task['record_count']:
@@ -24,7 +29,13 @@ def summarize_tasks(tasks):
             names.add(task['plan_team']['name'])
     completed = sum(bool(t['record_count']) for t in current)
     exempted = sum(bool(t.get('exception_id')) and not t['record_count'] for t in current)
+    day_end_plan = None
+    if retained:
+        plan = {**retained, **active}.values()
+        day_end_plan = dict(total=len(plan), station_total=len({t['station_id'] for t in plan}),
+                            modes=sorted({t['mode'] for t in plan}))
     return dict(total=len(current), completed=completed, exempted=exempted, resolved=completed+exempted,
+                day_end_plan=day_end_plan,
                 station_total=len(stations), station_completed=sum(all(t['record_count'] for t in group) for group in stations.values()),
                 cancelled=sum(t['status']=='cancelled' for t in tasks),
                 percent=round((completed+exempted)/len(current)*100) if current else 0,
@@ -41,7 +52,7 @@ def dispatch_history(cur, user_ids, start, end, as_of, *, details=False, defer_d
       'inspector_name',COALESCE(NULLIF(TRIM(u.real_name),''),u.username,'未记录检查人'))
       ORDER BY m.inspection_date,m.id)""" if details else "'[]'::jsonb"
     selected = """SELECT task.id,task.user_id,task.mode,task.station_id,task.station_name,task.table_id,task.column_key,
-      task.scheduled_date,task.status,task.year,task.period_number,
+      task.scheduled_date,task.status,task.year,task.period_number,task.created_at,task.cancelled_at,
       CASE WHEN task.plan_team->>'name' IS NOT NULL THEN jsonb_build_object('name',task.plan_team->>'name') END AS plan_team
       FROM inspection_schedule_tasks task""" if summary_only else """SELECT task.*,
         COALESCE(ev.actor_name,NULLIF(TRIM(actor.real_name),''),actor.username,'未记录') AS assigned_by_name
@@ -76,6 +87,7 @@ def dispatch_history(cur, user_ids, start, end, as_of, *, details=False, defer_d
       GROUP BY m.station_id,m.table_id,m.scheduled_date
     ) SELECT task.id,task.user_id,task.mode,task.station_id,task.station_name,task.table_id,
       task.column_key,task.scheduled_date::text AS day,task.status,task.plan_team,
+      (task.scheduled_date < %s AND task.status='cancelled' AND {kept_dispatch_sql('task')}) AS retained_at_close,
       {display_fields} waiver.id AS exception_id,
       CASE WHEN task.status='cancelled' THEN 0 ELSE COALESCE(c.record_count,0) END AS record_count,
       CASE WHEN task.status='cancelled' THEN '{{}}' ELSE COALESCE(c.record_ids,'{{}}') END AS record_ids
@@ -83,7 +95,7 @@ def dispatch_history(cur, user_ids, start, end, as_of, *, details=False, defer_d
       AND c.scheduled_date=task.scheduled_date
     LEFT JOIN inspection_schedule_video_exceptions waiver ON task.status<>'cancelled' AND task.mode='online'
       AND waiver.station_id=task.station_id AND waiver.year=task.year AND waiver.month=task.period_number
-    ORDER BY task.id''', (user_ids,start,end,as_of,defer_day,defer_day,defer_day))
+    ORDER BY task.id''', (user_ids,start,end,as_of,defer_day,defer_day,defer_day,as_of))
     result = defaultdict(list)
     for row in cur.fetchall():
         result[(row['user_id'],row['day'])].append(dict(row))

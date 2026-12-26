@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.1', date: '2026-12-26', title: '人员档期保留历史派工计划',
+    summary: '当天结束时仍有站点任务的人员，即使没有实绩或后来改派，也保留现场、视频计划。档期详情可追溯原站点、检查表及后续调整时间。' },
   { version: 'v17.0', date: '2026-12-26', title: '人员档期与历史排班',
     summary: '按账号设置排班名单，今日人数与颜色图例合并，未来默认有空，历史按实际派工和巡检记录展示，支持逐日查阅历史已确认排班。' },
   { version: 'v16.9', date: '2026-12-26', title: '全景画像',

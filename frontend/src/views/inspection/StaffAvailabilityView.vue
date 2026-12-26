@@ -61,7 +61,7 @@
       <details class="staff-help" :open="!compact">
         <summary>档期口径与说明</summary>
         <p>
-          仅展示官方工作日（含调休上班日）。今天及以后默认有空，手动设置的没空及原因保留。历史日期若只分组未派工，且没有实绩或补录，显示无记录。上海时间
+          仅展示官方工作日（含调休上班日）。今天及以后默认有空，手动设置的没空及原因保留。历史日期以当天结束时的站点派工为准，次日及以后撤销或改派仍保留原计划。仅分组未派站或当天已全部撤销，且没有实绩或补录，显示无记录。上海时间
           17:00 前档期单元格按计划展示，17:00
           后自动核对实绩，现场有记录即可，视频须在巡检记录中确认完成。外勤分组如在派工后已有组员登记对应任务的巡检记录，则即时锁定成员调整，不等待17:00。原分组与派工保留，实绩和历史派工只读；不影响其他页面实时记录和任务销项。
         </p>
@@ -155,6 +155,7 @@
                   <template v-if="compact">
                     <b>{{ compactLabels[state(person, day).tone] || state(person, day).label }}</b>
                     <span v-if="state(person, day).stage === '实绩'" class="actual-mark" aria-hidden="true">实</span>
+                    <span v-else-if="day.day < board.today && state(person, day).stage === '已派工'" class="plan-mark" aria-hidden="true">派</span>
                   </template>
                   <template v-else>
                     <small class="mobile-date">{{ day.day.slice(5) }} {{ day.weekday }}</small>
@@ -1662,6 +1663,12 @@ input {
 }
 .staff-grid--compact .staff-cell b {
   font-size: 11px;
+}
+.plan-mark {
+  padding: 0 2px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font-size: 9px;
 }
 .actual-mark {
   padding: 0 2px;

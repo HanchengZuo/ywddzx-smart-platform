@@ -60,14 +60,20 @@ export function staffCellPresentation(cell, day, today) {
       detail: (cell.reason || '未填写原因') + (actualDetail ? ` · 实绩：${actualDetail}` : ''),
     }
   const work = cell.dispatch || {}
-  if (work.total) {
-    const modes = actual.length ? actual.map((item) => item.mode) : work.modes
+  const historicalPlan = day < today && work.day_end_plan
+  if (work.total || historicalPlan) {
+    const plan = historicalPlan || work
+    const modes = actual.length ? actual.map((item) => item.mode) : plan.modes
     const tone = modes.length > 1 ? 'mixed' : modes[0]
+    const hasActual = actual.length || work.completed
+    const progress = historicalPlan
+      ? `原派工 ${plan.station_total} 站 · ${plan.total} 项`
+      : `已完成 ${work.completed}/${work.total} 项 · ${work.station_completed}/${work.station_total} 站`
     return {
       tone,
-      stage: actual.length || work.completed ? '实绩' : '已派工',
+      stage: hasActual ? '实绩' : '已派工',
       label: tone === 'mixed' ? '现场 / 视频' : tone === 'offline' ? '现场巡检' : '视频巡检',
-      detail: `${actualDetail ? actualDetail + ' · ' : ''}已完成 ${work.completed}/${work.total} 项 · ${work.station_completed}/${work.station_total} 站`,
+      detail: [actualDetail, progress, day < today && !hasActual && '无实绩'].filter(Boolean).join(' · '),
     }
   }
   if (day < today && cell.history_status && !actual.length) {

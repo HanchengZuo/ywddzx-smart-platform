@@ -11,7 +11,7 @@ from staff_dispatch_execution import execution_locks, execution_locks_by_day
 from schedule_shelf_store import seed_daily_shelf
 from staff_schedule_history import dispatch_history, personal_records, cell_read_only_reason
 from staff_actuals import actuals_window, assert_actuals_window, merge_actual_modes
-from schedule_common import ScheduleConflict, day_value, lock_schedule, require_workday, today, working_days
+from schedule_common import ScheduleConflict, day_value, kept_dispatch_sql, lock_schedule, require_workday, today, working_days
 from schedule_completion import completed_record_sql
 
 VIEW = 'view_staff_availability'
@@ -105,10 +105,10 @@ def field_dispatch_days(cur, ids, start, end):
     """Use saved station assignments, including history superseded after its scheduled day."""
     if not ids or start >= end:
         return set()
-    cur.execute('''SELECT user_id,scheduled_date::text AS day FROM (
-      SELECT user_id,scheduled_date FROM inspection_schedule_tasks
+    cur.execute(f'''SELECT user_id,scheduled_date::text AS day FROM (
+      SELECT user_id,scheduled_date FROM inspection_schedule_tasks task
       WHERE user_id=ANY(%s) AND scheduled_date >= %s AND scheduled_date < %s AND mode='offline'
-        AND (status<>'cancelled' OR (created_at < scheduled_date+1 AND cancelled_at >= scheduled_date+1))
+        AND {kept_dispatch_sql('task')}
       UNION
       SELECT p.user_id::integer,c.scheduled_date FROM inspection_schedule_cells c
       CROSS JOIN LATERAL jsonb_array_elements_text(c.inspector_ids) AS p(user_id)
@@ -279,6 +279,7 @@ def save_availability(cur, actor, data, *, sync_plans):
 def staff_cell(day, saved, assigned, direct_actual, history, *, window=None, execution_locked=None):
     window = window or actuals_window(today())
     work = history.get('summary', {})
+    plan = work.get('day_end_plan') or work
     actual = merge_actual_modes(direct_actual if day<=window.as_of else [],work)
     groups = set(work.get('group_names', []))
     if assigned and assigned['mode'] == 'offline': groups.add(assigned['group_name'])
@@ -286,7 +287,7 @@ def staff_cell(day, saved, assigned, direct_actual, history, *, window=None, exe
         is_default=saved.get('is_default',day >= window.today),reason=saved.get('reason',''),
         history_status=saved.get('history_status'),daily_assignment=assigned,
         revision=saved.get('revision',0),updated_by_name=saved.get('updated_by_name',''),updated_at=saved.get('saved_at',''),
-        planned_modes=sorted(set(work.get('modes',[])) | ({assigned['mode']} if assigned else set())),
+        planned_modes=sorted(set(plan.get('modes',[])) | ({assigned['mode']} if assigned else set())),
         field_group_names=sorted(groups),actual_modes=actual,
         dispatch={k:v for k,v in work.items() if k!='_actual_record_ids'},
         actuals_pending=day==window.today and window.as_of<window.today,

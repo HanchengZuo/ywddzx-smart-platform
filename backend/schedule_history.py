@@ -1,4 +1,5 @@
 """Daily confirmed station dispatch, independent of current roster and plan eligibility."""
+from schedule_common import kept_dispatch_sql
 from schedule_completion import completed_record_sql, task_checklist_mode_sql
 from schedule_row_state import today_assignments
 from schedule_task_progress import coverage_end_sql
@@ -6,9 +7,7 @@ from datetime import date
 
 
 def historical_dispatch(cur, as_of, selected=None):
-    # Retain a plan replaced after its scheduled day; exclude same-day withdrawals.
-    kept = """(t.status <> 'cancelled' OR
-              (t.created_at < t.scheduled_date + 1 AND t.cancelled_at >= t.scheduled_date + 1))"""
+    kept = kept_dispatch_sql('t')
     cur.execute(f"""SELECT DISTINCT t.scheduled_date AS day FROM inspection_schedule_tasks t
                     WHERE t.scheduled_date < %s AND {kept} ORDER BY day DESC""", (as_of,))
     dates = [r['day'].isoformat() for r in cur.fetchall()]

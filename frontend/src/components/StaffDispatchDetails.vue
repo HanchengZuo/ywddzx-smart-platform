@@ -15,6 +15,10 @@
       </p>
     </div>
     <p v-if="assignment" class="original-assignment">原分组：{{ assignment.group_name }}</p>
+    <div v-if="summary.day_end_plan" class="release-note">
+      <strong>当日派工计划 · {{ summary.day_end_plan.station_total }} 站 / {{ summary.day_end_plan.total }} 项</strong>
+      <div>当天结束时仍有效的派工会保留。后续撤销或改派的任务仅作历史展示，不计入当前进度或实绩。</div>
+    </div>
     <div v-if="summary.total" class="progress-summary">
       <div>
         <span>检查表完成</span
@@ -102,6 +106,14 @@
         </div>
       </div>
     </details>
+    <details v-for="group in retained" :key="group.key" class="dispatch-history" :open="retained.length === 1">
+      <summary>{{ group.mode === 'offline' ? '现场巡检' : '视频巡检' }} · {{ group.station_name }} · {{ group.tasks.length }} 项（后续撤销或改派）</summary>
+      <article v-for="task in group.tasks" :key="task.id">
+        <strong>{{ task.table_name }}</strong>
+        <p v-if="task.plan_team">{{ task.plan_team.name }} · {{ task.plan_team.members.map((p) => p.display_name).join('、') }}</p>
+        <p>原派工：{{ task.assigned_by_name }} · {{ task.assigned_at }}<br />撤销或改派：{{ task.cancelled_at }}</p>
+      </article>
+    </details>
     <details v-if="cancelled.length" class="dispatch-history">
       <summary>已撤销 / 改派的原始任务（{{ cancelled.length }}）</summary>
       <article v-for="task in cancelled" :key="task.id">
@@ -145,16 +157,18 @@ const props = defineProps({
 const tasks = computed(() => props.cell.tasks || [])
 const assignment = computed(() => props.cell.daily_assignment)
 const summary = computed(() => props.cell.dispatch || {})
-const cancelled = computed(() => tasks.value.filter((t) => t.status === 'cancelled'))
-const groups = computed(() => {
+const cancelled = computed(() => tasks.value.filter((t) => t.status === 'cancelled' && !t.retained_at_close))
+const retained = computed(() => stationGroups(tasks.value.filter((t) => t.retained_at_close), 'retained'))
+const groups = computed(() => stationGroups(tasks.value.filter((t) => t.status !== 'cancelled'), 'current'))
+function stationGroups(items, scope) {
   const rows = new Map()
-  for (const task of tasks.value.filter((t) => t.status !== 'cancelled')) {
-    const key = `${task.mode}:${task.station_id}:${task.station_name}`
+  for (const task of items) {
+    const key = `${scope}:${task.mode}:${task.station_id}:${task.station_name}`
     if (!rows.has(key)) rows.set(key, { ...task, key, tasks: [] })
     rows.get(key).tasks.push(task)
   }
   return [...rows.values()]
-})
+}
 </script>
 <style scoped>
 .exception-note {
