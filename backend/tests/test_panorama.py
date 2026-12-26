@@ -117,6 +117,27 @@ class PanoramaTest(unittest.TestCase):
         x["description"] = "卸油口接地螺栓锈蚀"
         self.assertEqual(cause_basis(x, std, DEFAULT)["cause"], path)
 
+    def test_generic_standard_is_not_proof(self):
+        std = dict(tid=1, version=1, active=True, candidates=[dict(valid=True, path=PATH)],
+                   fields=[dict(label="检查主题", value="其他对生产经营有影响的问题隐患"),
+                           dict(label="检查内容", value="/")])
+        x = issue(1, "2026-05-01")
+        out = cause_basis(x, std, DEFAULT)
+        self.assertEqual(out["cause"], "待确认")
+        self.assertEqual(set(out["options"]), set(DEFAULT["paths"]))
+        std["fields"][1]["value"] = "设备渗漏"
+        self.assertEqual(cause_basis(x, std, DEFAULT)["cause"], PATH)
+
+    def test_isolate_failed_evidence(self):
+        from panorama_batch import execute_many
+        seen = []
+        def work(group):
+            seen.append(len(group))
+            return {fp: dict(state="成功") for fp, _, _ in group}
+        execute_many([(dict(key=str(i)), "cause", {}, str(i)) for i in range(6)],
+                     work, lambda *args: None, {"2", "3"})
+        self.assertEqual(sorted(seen), [1, 1, 4])
+
     def test_recurrence_needs_prior_feedback(self):
         from panorama_ai import apply
         first = dict(date="2026-05-01", result="已整改")

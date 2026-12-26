@@ -6,7 +6,7 @@ from itertools import combinations
 import re
 from panorama_data import digest, table_key
 
-ALGORITHM = "16.9-r4"
+ALGORITHM = "16.9-r5"
 CAUSES = {
     "人因/培训与能力不足": "政策制度不熟悉 专业知识技能不足 资质持证不符合要求 培训组织不到位",
     "人因/管理监督缺失": "台账记录管理缺失 审批审核流程不规范 监督检查不到位 整改落实不力 资金票据管理不规范 现场秩序管理不到位",
@@ -173,6 +173,13 @@ def unsupported(path, description):
     return bool(pattern and not re.search(pattern, description or ""))
 
 
+def catch_all(std):
+    labels = {"检查主题", "检查内容", "检查项", "检查项目", "检查事项", "评分项", "评价条款", "内容", "检查评比标准"}
+    values = {str(f["value"] or "").strip() for f in std.get("fields", []) if f["label"] in labels}
+    values -= {"", "/", "-", "—"}
+    return bool(values) and values <= {"其他", "其它", "非检查表类问题", "其他对生产经营有影响的问题隐患"}
+
+
 def cause_basis(row, std, r):
     codes = list(dict.fromkeys(x.strip() for x in (row.get("codes") or "").split("、") if x.strip()))
     candidates = [x for x in std.get("candidates", []) if x["valid"]]
@@ -192,6 +199,7 @@ def cause_basis(row, std, r):
         source = "历史版本补配（封存关系，仅分析）"
     reason = ""
     mapping = r["mapping"].get(str(row.get("external")))
+    generic = not codes and match and catch_all(std)
     if mismatch or changed:
         reason = "历史编码或正文失配"
     elif not match:
@@ -200,6 +208,8 @@ def cause_basis(row, std, r):
         reason = "无有效候选"
     elif mapping:
         return dict(cause=mapping, basis="规范映射", mismatch=False, options=paths, conflict=False)
+    elif generic:
+        reason = "其他类规范，依据问题原文判断"
     elif not all(x["path"] in paths for x in selected):
         reason = "标签不完整或不属于问题字典"
     elif len(paths) != 1:
@@ -208,7 +218,9 @@ def cause_basis(row, std, r):
         reason = "描述或证据不足"
     elif unsupported(paths[0], row["description"]):
         reason = "原文未证实该具体缺陷"
-    if reason and paths and not codes and match and not mapping:
+    if generic:
+        extra = [p for p in r["paths"] if p not in paths]
+    elif reason and paths and not codes and match and not mapping:
         # Supplemental options are suggestions for review, never registry links.
         extra = [
             p for p in r["paths"]
@@ -223,6 +235,7 @@ def cause_basis(row, std, r):
         mismatch=mismatch,
         options=paths + extra,
         supplemental=extra,
+        generic=generic,
         conflict=changed or mismatch or len(paths) > 1,
     )
 
@@ -300,7 +313,7 @@ def enrich_issue(row, std, rules, values, memo):
             memo(
                 "cause",
                 [dep, options, std.get("version"), std.get("tid"), std.get("active"), rules["paths"],
-                 rules["mapping"].get(str(row["external"]))],
+                 catch_all(std), rules["mapping"].get(str(row["external"]))],
                 lambda: cause_basis(row, std, rules),
                 row,
             )

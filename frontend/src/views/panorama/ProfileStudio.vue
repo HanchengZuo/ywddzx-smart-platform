@@ -150,6 +150,18 @@ const pipeline = computed(() => {
           {{ label }} {{ n }} · {{ pct(r.coverage.total ? n / r.coverage.total : null) }}
         </button>
       </div>
+      <div v-if="r.coverage.pending && r.coverage.reasons" class="pa-line">
+        <b>待确认原因</b>
+        <div class="pa-actions">
+          <button
+            v-for="(n, reason) in r.coverage.reasons"
+            :key="reason"
+            @click="w.open('issue', { mode: 'offline', included: true, cause: '待确认', pendingReason: reason }, reason, true)"
+          >
+            {{ reason }} · {{ n }}
+          </button>
+        </div>
+      </div>
     </section>
     <section class="pa-card">
       <div class="pa-row">
@@ -157,7 +169,7 @@ const pipeline = computed(() => {
         <button @click="w.load(null)">重新检查现状</button>
       </div>
       <p v-if="!w.info.library">未获巡检规范库查看权限，不读取候选正文和标签。</p>
-      <p v-else>挂载包含历史关系；候选须同时满足表、版本、外部条目和内部规范有效。点击数字核验。</p>
+      <p v-else>有效候选只统计启用的关联。历史问题可参考同版本的封存关系；原文补充判断不会改写规范绑定。</p>
       <article class="pa-line" v-for="(x, k) in r.coverage.groups" :key="k">
         <b
           >{{ r.tables[k]?.name }} · v{{ r.tables[k]?.version_number || '?' }} ·

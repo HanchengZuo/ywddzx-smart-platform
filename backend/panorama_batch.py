@@ -159,11 +159,16 @@ def process(cur, run, batch, guard):
     return answers
 
 
-def execute_many(specs, worker, heartbeat):
+def execute_many(specs, worker, heartbeat, rejected=()):
     groups = defaultdict(list)
-    for row, scene, spec, fp in specs:
-        groups[scene].append((fp, row["key"], spec))
     batches = []
+    for row, scene, spec, fp in specs:
+        item = (fp, row["key"], spec)
+        # Never let a malformed multi-item answer repeatedly block its neighbours.
+        if fp in rejected:
+            batches.append([item])
+        else:
+            groups[scene].append(item)
     for group in groups.values():
         # Small incremental runs often contain previously rejected, complex references.
         size = 6 if len(group) < 500 else 12

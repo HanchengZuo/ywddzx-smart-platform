@@ -302,7 +302,16 @@ def calculate(core, cur, run, preview=False):
                 )
                 cur.connection.commit()
 
-            batched = panorama_batch.execute_many(missing, process, heartbeat)
+            rejected = {
+                x["fingerprint"] for x in query(
+                    cur,
+                    """SELECT DISTINCT fingerprint FROM panorama_calls
+                       WHERE scope=%s AND state='核验失败' AND fingerprint=ANY(%s)""",
+                    (scope, [x[3] for x in missing]),
+                )
+            }
+            cur.connection.commit()
+            batched = panorama_batch.execute_many(missing, process, heartbeat, rejected)
         for x, scene, spec, fp in specs:
             item = scene + ":" + x["key"]
             redo = force == item

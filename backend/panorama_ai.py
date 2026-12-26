@@ -96,7 +96,9 @@ def request_spec(key, row, index, data, facts=None):
         if std.get("tid") != row.get("tid") or std.get("version") != row.get("checklist_version_id"):
             std = {}
         evidence.append(dict(item=redact(row.get("content")), historical=historical))
-        if row.get("supplemental"):
+        if row.get("generic"):
+            evidence[-1]["说明"] = "其他类规范，按问题原文从分类字典判断，不能把示例当作实际问题"
+        elif row.get("supplemental"):
             evidence[-1]["仅由原文提示的补充候选，非规范绑定"] = row["supplemental"]
         evidence.append(
             dict(
@@ -227,11 +229,13 @@ def apply(row, key, details):
     result = details.get("output")
     if not result or result["choice"] == "依据不足":
         if key == "cause":
-            row["basis"] += " · " + ("AI依据不足" if result else details["state"])
+            row["pendingReason"] = "AI依据不足" if result else details["state"]
+            row["basis"] += " · " + row["pendingReason"]
         return
     val = result["choice"]
     if key == "cause":
         if unsupported(val, row.get("description")):
+            row["pendingReason"] = "原文未证实具体缺陷"
             row["basis"] += " · AI未采纳：原文未证实该具体缺陷"
             return
         source = "AI原文补充判断（非绑定）" if val in row.get("supplemental", []) else "AI生成"

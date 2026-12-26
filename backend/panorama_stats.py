@@ -24,6 +24,7 @@ FILTERS = (
     "theme",
     "external",
     "cause",
+    "pendingReason",
     "grade",
     "group",
     "kind",
@@ -108,6 +109,8 @@ def enrich(rows, cat, r):
             s = cat["stations"][str(x["station"])]
             x.update(area=s["area"] or "未分区", name=s["name"])
         if x["kind"] == "issue":
+            if x.get("cause") == "待确认":
+                x.setdefault("pendingReason", x["basis"].split(" · ")[-1])
             path = x.get("cause", "待确认").split("/")
             x["nature"], x["big"], x["small"] = path if len(path) == 3 else ["待确认"] * 3
             x["high"] = bool(
@@ -353,4 +356,5 @@ def coverage(standards, rows):
         mismatch=sum(x["mismatch"] for x in issues),
         unique=sum(x["ruleCause"] != "待确认" for x in issues),
         pending=sum(x["cause"] == "待确认" for x in issues),
+        reasons=Counter(x["pendingReason"] for x in issues if x["cause"] == "待确认"),
     )
