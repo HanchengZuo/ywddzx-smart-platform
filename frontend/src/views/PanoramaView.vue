@@ -79,10 +79,12 @@ watch(
       </div>
       <div class="pa-status">
         <b v-if="w.loading">正在核对数据…</b>
-        <b v-else-if="w.job">V{{ w.job.id }} 生成中 · 已请求 {{ w.job.progress.calls || 0 }} 次</b>
+        <b v-else-if="w.job">V{{ w.job.id }} 生成中 · 已请求 {{ w.job.progress.calls || 0 }} 次
+          <template v-if="w.job.progress.done"> · 已处理 {{w.job.progress.done}} / {{w.job.progress.total}} 项</template></b>
         <b v-else-if="w.report"
           >{{ w.live ? (w.report.id ? '匹配最新输入' : '预览 · 未发布') : '历史版本 · 非最新' }} · 待确认
-          {{ w.report.progress.pending || 0 }}</b
+          {{ w.report.progress.pending || 0 }}
+          <template v-for="(count,label) in w.report.progress.pendingByStage" :key="label"> · {{label}} {{count}}</template></b
         >
         <span v-if="w.report">数据截至 {{ w.report.at.slice(0, 16).replace('T', ' ') }} · 按检查月归属</span>
         <span v-if="p"

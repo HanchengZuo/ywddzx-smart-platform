@@ -90,13 +90,17 @@ def request_spec(key, row, index, data, facts=None):
     ]
     if key == "cause":
         std = data["catalog"]["standards"].get(str(row.get("external")), {})
+        historical = row.get("basis", "").startswith("历史版本补配")
+        if std.get("tid") != row.get("tid") or std.get("version") != row.get("checklist_version_id"):
+            std = {}
+        evidence.append(dict(item=redact(row.get("content")), historical=historical))
         evidence.append(
             dict(
                 standards=[
                     dict(description=redact(x["content"]), path=x["path"])
                     for x in std.get("candidates", [])
-                    if x["valid"]
-                ][:12]
+                    if (x["valid"] or historical) and x["path"] in options
+                ]
             )
         )
     return dict(
@@ -221,7 +225,7 @@ def apply(row, key, details):
         return
     val = result["choice"]
     if key == "cause":
-        row.update(cause=val, basis="AI生成")
+        row.update(cause=val, basis="AI生成 · " + row["basis"])
     elif key == "pair":
         row.update(decision=val, reason="AI排除" if val == "排除" else "")
     elif key == "highlight":

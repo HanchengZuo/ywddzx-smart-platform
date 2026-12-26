@@ -6,7 +6,7 @@ from itertools import combinations
 import re
 from panorama_data import digest, table_key
 
-ALGORITHM = "16.9-r2"
+ALGORITHM = "16.9-r3"
 CAUSES = {
     "人因/培训与能力不足": "政策制度不熟悉 专业知识技能不足 资质持证不符合要求 培训组织不到位",
     "人因/管理监督缺失": "台账记录管理缺失 审批审核流程不规范 监督检查不到位 整改落实不力 资金票据管理不规范 现场秩序管理不到位",
@@ -165,8 +165,15 @@ def cause_basis(row, std, r):
     mismatch = bool(codes and (len(selected) != len(codes) or not match))
     snapshot = row.get("internal_standard_detail_text") or ""
     changed = bool(snapshot and any(c["content"] not in snapshot for c in selected))
+    # A retired checklist may be used as historical evidence for its own issues.
+    # Never promote archived links to active candidates or infer registration intent.
+    historical = not codes and match and not std.get("active") and bool(std.get("candidates"))
+    if historical:
+        selected = std["candidates"]
     paths = sorted({c["path"] for c in selected if c["path"] in r["paths"]})
     source = "登记引用" if codes else "外部规范补配"
+    if historical:
+        source = "历史版本补配（封存关系，仅分析）"
     reason = ""
     mapping = r["mapping"].get(str(row.get("external")))
     if mismatch or changed:
@@ -177,8 +184,10 @@ def cause_basis(row, std, r):
         reason = "无有效候选"
     elif mapping:
         return dict(cause=mapping, basis="规范映射", mismatch=False, options=paths, conflict=False)
-    elif len(paths) != 1 or not all(x["path"] in paths for x in selected):
-        reason = "标签缺失或冲突"
+    elif not all(x["path"] in paths for x in selected):
+        reason = "标签不完整或不属于问题字典"
+    elif len(paths) != 1:
+        reason = "候选归因冲突"
     elif not (row.get("description") or "").strip() or paths[0].endswith("/其他"):
         reason = "描述或证据不足"
     return dict(

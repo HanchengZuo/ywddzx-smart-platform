@@ -278,6 +278,28 @@ class CacheTest(unittest.TestCase):
         with store.db(self.core) as cur:
             return store.find(cur, self.a, id)
 
+    def test_batch_evidence(self):
+        from panorama_batch import decode
+
+        self.source = [issue(i, "2026-05-01") for i in range(1, 26)]
+
+        def respond(items, uid, meta):
+            meta.update(ai_called=True, usage={"prompt_tokens": 10}, cost=0.01)
+            result = {k: [s["options"].index(PATH) + 1, "渗漏", "核查"] for k, s in items.items()}
+            if "i5" in result:
+                result["i5"][0] = 999
+            return "核验失败", decode(dump(result), items)
+
+        with patch("panorama_batch.send", respond):
+            first = self.generate("5")
+            self.assertEqual(first["progress"]["calls"], 3)
+            self.assertEqual(first["progress"]["tokens"], 30)
+            self.assertEqual(first["result"]["tasks"], [dict(key="cause:i5", state="核验失败")])
+            second = self.generate("5")
+            self.assertEqual(second["progress"]["aiReuse"], 24)
+            self.assertEqual(self.calls, ["i5"])
+            self.assertEqual(second["state"], "ready")
+
     def test_incremental(self):
         a = self.generate("567")
         self.assertEqual(a["state"], "partial")  # Three recurrence pairs await human review.

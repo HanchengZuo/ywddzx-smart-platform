@@ -9,6 +9,7 @@ import logging
 from psycopg2.extras import execute_values
 
 import panorama_ai as ai
+import panorama_batch
 from panorama_data import access, catalogs, directory, digest, dump, query, TZ
 from panorama_engine import ALGORITHM, DEFAULT, classify, prepare, apply_edit, reference
 from panorama_stats import board, enrich, reconcile, coverage
@@ -286,12 +287,30 @@ def calculate(core, cur, run, preview=False):
         )
         if not preview:
             cur.connection.commit()
+        batched = {}
+        missing = [x for x in specs if x[3] not in hits]
+        if paid and not force and len(missing) >= 8:
+
+            def process(group):
+                with db(core) as part:
+                    return panorama_batch.process(part, run, group, lambda: guard(core, part, run))
+
+            def heartbeat(done, total, calls):
+                cur.execute(
+                    "UPDATE panorama_runs SET progress=%s,updated_at=now() WHERE id=%s AND state='running'",
+                    (dump(dict(done=done, total=total, calls=calls)), origin),
+                )
+                cur.connection.commit()
+
+            batched = panorama_batch.execute_many(missing, process, heartbeat)
         for x, scene, spec, fp in specs:
             item = scene + ":" + x["key"]
             redo = force == item
             if fp in hits and not redo:
                 h = hits[fp]
                 details = dict(h["data"], origin=h["origin"], ai_called=False, cost=0, usage={})
+            elif fp in batched:
+                details = batched[fp]
             elif paid and (not force or redo):
                 cur.execute(
                     "UPDATE panorama_runs SET progress=%s, updated_at=now() WHERE id=%s",
@@ -305,7 +324,7 @@ def calculate(core, cur, run, preview=False):
                 tasks.append(dict(key=item, state=details["state"]))
                 counters["remaining"] += 1
             if details["ai_called"]:
-                counters["calls"] += 1
+                counters["calls"] += int(details.get("batchMeteredHere", True))
                 counters["cost"] += details.get("cost") or 0
                 counters["unpriced"] += int(details.get("cost") is None)
                 counters["tokens"] += sum(
@@ -348,6 +367,23 @@ def calculate(core, cur, run, preview=False):
         for x in rows
     )
     progress = dict(counters, stages=stages)
+    progress["pendingByStage"] = dict(
+        Counter(
+            "修订待复核"
+            if x.get("stale")
+            else {"issue": "现场归因", "pair": "复发复判", "highlight": "亮点评价"}[x["kind"]]
+            for x in rows
+            if x.get("stale")
+            or (
+                not x.get("reason")
+                and (
+                    x.get("cause") == "待确认"
+                    or x.get("decision") in ("待确认", "依据不足")
+                    or x.get("value") == "待确认"
+                )
+            )
+        )
+    )
     run["result"] = dict(
         rows=rows, board=result, sources=reconcile(rows), coverage=audit, tasks=tasks, progress=progress
     )
