@@ -165,8 +165,10 @@ def execute_many(specs, worker, heartbeat):
         groups[scene].append((fp, row["key"], spec))
     batches = []
     for group in groups.values():
-        for offset in range(0, len(group), 12):
-            batches.append(group[offset : offset + 12])
+        # Small incremental runs often contain previously rejected, complex references.
+        size = 6 if len(group) < 500 else 12
+        for offset in range(0, len(group), size):
+            batches.append(group[offset : offset + size])
     answers = {}
     with ThreadPoolExecutor(max_workers=6) as pool:
         for i in range(0, len(batches), 6):

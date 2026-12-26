@@ -133,7 +133,8 @@ def evidence(data, body, a):
                 for x in rows
                 if any(x.get(k) for k in ("stale", "conflict", "mismatch", "missing_record", "reason"))
                 or x.get("cause") == "待确认"
-                or x.get("decision") == "待确认"
+                or x.get("decision") in ("待确认", "依据不足")
+                or x.get("value") == "待确认"
                 or x.get("group") == "零候选"
             ]
         if body.get("changed"):

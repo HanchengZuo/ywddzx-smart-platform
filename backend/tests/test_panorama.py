@@ -100,6 +100,37 @@ class PanoramaTest(unittest.TestCase):
         s["active"] = False
         self.assertEqual(cause_basis(x, classify(s, DEFAULT), DEFAULT)["cause"], "待确认")
 
+    def test_specific_defects_need_observation(self):
+        from panorama_ai import apply
+        path = "物因/维护保养不到位/锈蚀老化"
+        x = dict(issue(1, "2026-05-01"), description="卸油口接地螺栓未拧紧")
+        std = dict(tid=1, version=1, active=True, candidates=[dict(valid=True, path=path)])
+        x.update(cause_basis(x, std, DEFAULT))
+        self.assertEqual(x["cause"], "待确认")
+        apply(x, "cause", dict(output=dict(choice=path)))
+        self.assertEqual(x["cause"], "待确认")
+        x["description"] = "阀门渗漏"
+        x.update(cause_basis(x, std, DEFAULT))
+        self.assertIn(PATH, x["supplemental"])
+        apply(x, "cause", dict(output=dict(choice=PATH)))
+        self.assertIn("非绑定", x["basis"])
+        x["description"] = "卸油口接地螺栓锈蚀"
+        self.assertEqual(cause_basis(x, std, DEFAULT)["cause"], path)
+
+    def test_recurrence_needs_prior_feedback(self):
+        from panorama_ai import apply
+        first = dict(date="2026-05-01", result="已整改")
+        spec = dict(evidence=[first, dict(date="2026-08-01")])
+        for stamp, valid in [(None, False), ("2026-07-01", True), ("2026-08-02", False),
+                             ("2026-07-31T18:00:00+00:00", False)]:
+            first["feedbackAt"] = stamp
+            x = {}
+            apply(x, "pair", dict(spec=spec, output=dict(choice="整改后再发")))
+            self.assertEqual(x["decision"], "整改后再发" if valid else "依据不足")
+        first.update(result="站级无法整改", feedbackAt="2026-06-21")
+        apply(x, "pair", dict(spec=spec, output=dict(choice="整改后再发")))
+        self.assertEqual(x["decision"], "依据不足")
+
     def test_pair_and_state(self):
         x, y = issue(1, "2026-05-01"), issue(2, "2026-05-30")
         self.assertEqual(len(calc([x, y])), 2)
@@ -292,8 +323,8 @@ class CacheTest(unittest.TestCase):
 
         with patch("panorama_batch.send", respond):
             first = self.generate("5")
-            self.assertEqual(first["progress"]["calls"], 3)
-            self.assertEqual(first["progress"]["tokens"], 30)
+            self.assertEqual(first["progress"]["calls"], 5)
+            self.assertEqual(first["progress"]["tokens"], 50)
             self.assertEqual(first["result"]["tasks"], [dict(key="cause:i5", state="核验失败")])
             second = self.generate("5")
             self.assertEqual(second["progress"]["aiReuse"], 24)

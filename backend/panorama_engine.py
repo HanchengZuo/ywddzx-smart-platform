@@ -6,7 +6,7 @@ from itertools import combinations
 import re
 from panorama_data import digest, table_key
 
-ALGORITHM = "16.9-r3"
+ALGORITHM = "16.9-r4"
 CAUSES = {
     "人因/培训与能力不足": "政策制度不熟悉 专业知识技能不足 资质持证不符合要求 培训组织不到位",
     "人因/管理监督缺失": "台账记录管理缺失 审批审核流程不规范 监督检查不到位 整改落实不力 资金票据管理不规范 现场秩序管理不到位",
@@ -157,6 +157,22 @@ def classify(std, rules):
     return std
 
 
+# A checklist may combine several faults ("锈蚀或未拧紧"). Its wording alone
+# cannot establish which physical defect was actually observed.
+DEFECTS = {
+    "锈蚀老化": (r"锈|腐蚀|老化|氧化|风化|腐烂", r"锈蚀|生锈|腐蚀|老化"),
+    "防爆封堵缺失": (r"封|堵|防爆|隔爆|孔洞|填料", r"未.{0,4}封堵|封堵.{0,3}(缺失|脱落|不严)|封堵泥脱落"),
+    "电气接地跨接不规范": (r"接地|跨接|静电|断接|接线|地线|地排|防雷|导线|搭接|扁铁|等电位|铜鼻|一点多接", r"未跨接|未接地|一点多接|接地线断"),
+    "渗漏破损": (r"渗|漏|破|损|裂|洞|脱落|脱皮|剥落|开胶|起皮|掉漆|起泡", r"渗水|渗油|渗漏|破损|裂缝|龟裂"),
+    "部件损坏故障": (None, r"故障|损坏|失灵|不亮|无法启动|无法开启"),
+}
+
+
+def unsupported(path, description):
+    pattern = DEFECTS.get(path.split("/")[-1], (None, None))[0]
+    return bool(pattern and not re.search(pattern, description or ""))
+
+
 def cause_basis(row, std, r):
     codes = list(dict.fromkeys(x.strip() for x in (row.get("codes") or "").split("、") if x.strip()))
     candidates = [x for x in std.get("candidates", []) if x["valid"]]
@@ -190,11 +206,23 @@ def cause_basis(row, std, r):
         reason = "候选归因冲突"
     elif not (row.get("description") or "").strip() or paths[0].endswith("/其他"):
         reason = "描述或证据不足"
+    elif unsupported(paths[0], row["description"]):
+        reason = "原文未证实该具体缺陷"
+    if reason and paths and not codes and match and not mapping:
+        # Supplemental options are suggestions for review, never registry links.
+        extra = [
+            p for p in r["paths"]
+            if p.startswith("物因/") and p not in paths and p.split("/")[-1] in DEFECTS
+            and re.search(DEFECTS[p.split("/")[-1]][1], row.get("description") or "")
+        ]
+    else:
+        extra = []
     return dict(
         cause="待确认" if reason else paths[0],
         basis=source + (" · " + reason if reason else ""),
         mismatch=mismatch,
-        options=paths,
+        options=paths + extra,
+        supplemental=extra,
         conflict=changed or mismatch or len(paths) > 1,
     )
 
@@ -271,7 +299,8 @@ def enrich_issue(row, std, rules, values, memo):
         row.update(
             memo(
                 "cause",
-                [dep, options, std.get("version"), rules["mapping"].get(str(row["external"]))],
+                [dep, options, std.get("version"), std.get("tid"), std.get("active"), rules["paths"],
+                 rules["mapping"].get(str(row["external"]))],
                 lambda: cause_basis(row, std, rules),
                 row,
             )
