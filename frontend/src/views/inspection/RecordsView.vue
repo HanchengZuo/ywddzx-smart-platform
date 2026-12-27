@@ -21,10 +21,10 @@
         </div>
         <div class="filter-head-actions">
           <span v-if="activeFilterCount" class="active-filter-pill">已选 {{ activeFilterCount }} 项</span>
-          <button v-if="isMobileView" class="btn btn-secondary mobile-filter-toggle" type="button"
-            @click="showMobileFilters = !showMobileFilters">
+          <InspectionButton kind="filter" class="mobile-filter-toggle" type="button"
+            @click="showMobileFilters = !showMobileFilters" :aria-expanded="showMobileFilters">
             {{ showMobileFilters ? '收起筛选' : '展开筛选' }}
-          </button>
+          </InspectionButton>
         </div>
       </div>
 
@@ -143,14 +143,14 @@
 
       <div class="filter-actions">
         <div class="filter-quick-actions">
-          <TodayFilterButton @click="filterMyTodayRecords">只看我今天的巡检记录</TodayFilterButton>
+          <InspectionButton kind="today" @click="filterMyTodayRecords">只看我今天的巡检记录</InspectionButton>
         </div>
         <div class="filter-main-actions">
           <span v-if="recordFilterDraftDirty" class="filter-pending-hint">筛选条件已调整，点击开始筛选后生效</span>
-          <button class="btn btn-secondary" type="button" @click="resetFilters">重置筛选</button>
-          <button class="btn btn-primary filter-submit-btn" type="button" @click="startInspectionFilter" :disabled="loading">
+          <InspectionButton kind="reset" type="button" @click="resetFilters">重置筛选</InspectionButton>
+          <InspectionButton kind="search" class="filter-submit-btn" type="button" @click="startInspectionFilter" :disabled="loading">
             {{ loading ? '筛选中...' : '开始筛选' }}
-          </button>
+          </InspectionButton>
         </div>
       </div>
     </div>
@@ -169,7 +169,7 @@
         <div class="empty-state-kicker">暂无记录</div>
         <h3>当前没有符合条件的巡检记录</h3>
         <p>可以调整筛选条件，然后点击“开始筛选”重新查询。</p>
-        <button class="btn btn-secondary empty-state-action" type="button" @click="resetFilters">重置筛选</button>
+        <InspectionButton kind="reset" class="empty-state-action" type="button" @click="resetFilters">重置筛选</InspectionButton>
       </div>
 
       <div v-else class="mobile-record-cards">
@@ -212,11 +212,11 @@
               </div>
 
               <div class="record-flow-card mobile-flow-card" :class="getRecordFlowCardClass(record)">
-                <button v-if="canResetRecordFlow(record)" class="record-flow-reset-btn" type="button"
-                  :disabled="resettingRecordFlowId === record.id" :title="getRecordFlowResetTitle(record)"
+                <InspectionButton kind="danger" compact v-if="canResetRecordFlow(record)" class="record-flow-reset-btn" type="button"
+                  :disabled="resettingRecordFlowId === record.id" :aria-label="getRecordFlowResetTitle(record)" :title="getRecordFlowResetTitle(record)"
                   @click="resetInspectionRecordFlow(record)">
                   ↻
-                </button>
+                </InspectionButton>
                 <div class="record-flow-head">
                   <span>巡检记录状态</span>
                   <strong>{{ getRecordFlowTitle(record) }}</strong>
@@ -244,32 +244,32 @@
                   <div class="signature-preview-time">{{ record.station_manager_signed_at || '已完成签名验收' }}</div>
                 </div>
                 <div class="record-flow-actions">
-                  <button v-if="canCompleteInspectionRecord(record)"
-                    class="btn btn-primary batch-action-btn mobile-action-btn mobile-action-complete" type="button"
+                  <InspectionButton kind="primary" compact v-if="canCompleteInspectionRecord(record)"
+                    class="batch-action-btn mobile-action-btn mobile-action-complete" type="button"
                     :disabled="completingInspectionId === record.id" aria-label="确认检查表完成"
                     @click="completeInspectionRecord(record)">
                     {{ completingInspectionId === record.id ? '确认中...' : '确认完成' }}
-                  </button>
-                  <button v-if="canSignInspectionRecord(record)"
-                    class="btn btn-primary signature-action-btn mobile-action-btn mobile-action-sign" type="button"
+                  </InspectionButton>
+                  <InspectionButton kind="primary" compact v-if="canSignInspectionRecord(record)"
+                    class="signature-action-btn mobile-action-btn mobile-action-sign" type="button"
                     :disabled="expiredAcceptances.has(acceptanceKey(record))" aria-label="站经理签名验收" @click="openSignatureDialog(record)">
                     站经理签名
-                  </button>
+                  </InspectionButton>
                 </div>
               </div>
 
               <div class="mobile-batch-item-actions">
-                <button class="btn btn-secondary batch-action-btn mobile-action-btn mobile-action-view" type="button"
+                <InspectionButton kind="view" compact class="batch-action-btn mobile-action-btn mobile-action-view" type="button"
                   aria-label="查看本表录入问题" @click="openInspectionDetail(record)">
                   查看问题
-                </button>
+                </InspectionButton>
 
-                <button v-if="canDeleteInspectionRecord(record)"
-                  class="btn btn-danger batch-action-btn mobile-action-btn mobile-action-delete" type="button"
+                <InspectionButton kind="delete" compact v-if="canDeleteInspectionRecord(record)"
+                  class="batch-action-btn mobile-action-btn mobile-action-delete" type="button"
                   :disabled="deletingInspectionId === record.id" aria-label="删除巡检记录"
                   @click="deleteInspectionRecord(record)">
                   {{ deletingInspectionId === record.id ? '删除中...' : '删除记录' }}
-                </button>
+                </InspectionButton>
               </div>
             </div>
           </div>
@@ -290,27 +290,27 @@
             </select>
           </div>
           <div class="pagination-nav-row">
-            <button class="btn btn-secondary pagination-btn" :disabled="page <= 1" @click="goToPage(1)">首页</button>
-            <button class="btn btn-secondary pagination-btn" :disabled="page <= 1" @click="prevPage">上一页</button>
+            <InspectionButton class="pagination-btn" :disabled="page <= 1" @click="goToPage(1)">首页</InspectionButton>
+            <InspectionButton class="pagination-btn" :disabled="page <= 1" @click="prevPage">上一页</InspectionButton>
           </div>
           <div class="pagination-page-list" aria-label="巡检记录页码">
             <template v-for="item in visiblePageItems" :key="item.key">
               <span v-if="item.type === 'ellipsis'" class="pagination-ellipsis">...</span>
-              <button v-else class="pagination-page-btn" :class="{ active: item.value === page }" type="button"
+              <InspectionButton kind="page" v-else class="pagination-page-btn" :class="{ active: item.value === page }" type="button"
                 @click="goToPage(item.value)">
                 {{ item.value }}
-              </button>
+              </InspectionButton>
             </template>
           </div>
           <div class="pagination-nav-row">
-            <button class="btn btn-secondary pagination-btn" :disabled="page >= totalPage" @click="nextPage">下一页</button>
-            <button class="btn btn-secondary pagination-btn" :disabled="page >= totalPage" @click="goToPage(totalPage)">末页</button>
+            <InspectionButton class="pagination-btn" :disabled="page >= totalPage" @click="nextPage">下一页</InspectionButton>
+            <InspectionButton class="pagination-btn" :disabled="page >= totalPage" @click="goToPage(totalPage)">末页</InspectionButton>
           </div>
           <div class="pagination-jump">
             <span>跳至</span>
             <input v-model="pageJumpInput" type="number" min="1" :max="totalPage" :placeholder="`1-${totalPage}`"
               @keyup.enter="jumpToInputPage" />
-            <button class="btn btn-primary pagination-jump-btn" type="button" @click="jumpToInputPage">跳转</button>
+            <InspectionButton kind="primary" class="pagination-jump-btn" type="button" @click="jumpToInputPage">跳转</InspectionButton>
           </div>
         </div>
       </div>
@@ -374,25 +374,25 @@
 
                   <td class="batch-action-cell">
                     <div class="record-action-stack">
-                      <button class="btn btn-secondary batch-action-btn" type="button"
+                      <InspectionButton kind="view" compact class="batch-action-btn" type="button"
                         @click="openInspectionDetail(record)">
                         查看本表录入问题
-                      </button>
-                      <button v-if="canDeleteInspectionRecord(record)" class="btn btn-danger batch-action-btn"
+                      </InspectionButton>
+                      <InspectionButton kind="delete" compact v-if="canDeleteInspectionRecord(record)" class="batch-action-btn"
                         type="button" :disabled="deletingInspectionId === record.id"
                         @click="deleteInspectionRecord(record)">
                         {{ deletingInspectionId === record.id ? '删除中...' : '删除记录' }}
-                      </button>
+                      </InspectionButton>
                     </div>
                   </td>
 
                   <td class="record-flow-cell">
                     <div class="record-flow-card" :class="getRecordFlowCardClass(record)">
-                      <button v-if="canResetRecordFlow(record)" class="record-flow-reset-btn" type="button"
-                        :disabled="resettingRecordFlowId === record.id" :title="getRecordFlowResetTitle(record)"
+                      <InspectionButton kind="danger" compact v-if="canResetRecordFlow(record)" class="record-flow-reset-btn" type="button"
+                        :disabled="resettingRecordFlowId === record.id" :aria-label="getRecordFlowResetTitle(record)" :title="getRecordFlowResetTitle(record)"
                         @click="resetInspectionRecordFlow(record)">
                         ↻
-                      </button>
+                      </InspectionButton>
                       <div class="record-flow-head">
                         <span>巡检记录状态</span>
                         <strong>{{ getRecordFlowTitle(record) }}</strong>
@@ -420,15 +420,15 @@
                         <div class="signature-preview-time">{{ record.station_manager_signed_at || '已完成签名验收' }}</div>
                       </div>
                       <div class="record-flow-actions">
-                        <button v-if="canCompleteInspectionRecord(record)" class="btn btn-primary batch-action-btn"
+                        <InspectionButton kind="primary" compact v-if="canCompleteInspectionRecord(record)" class="batch-action-btn"
                           type="button" :disabled="completingInspectionId === record.id"
                           @click="completeInspectionRecord(record)">
                           {{ completingInspectionId === record.id ? '确认中...' : '确认完成' }}
-                        </button>
-                        <button v-if="canSignInspectionRecord(record)" class="btn btn-primary signature-action-btn"
+                        </InspectionButton>
+                        <InspectionButton kind="primary" compact v-if="canSignInspectionRecord(record)" class="signature-action-btn"
                           type="button" :disabled="expiredAcceptances.has(acceptanceKey(record))" @click="openSignatureDialog(record)">
-                          站经理签字
-                        </button>
+                          站经理签名
+                        </InspectionButton>
                       </div>
                     </div>
                   </td>
@@ -442,7 +442,7 @@
                     <div class="empty-state-kicker">暂无记录</div>
                     <h3>当前没有符合条件的巡检记录</h3>
                     <p>可以调整筛选条件，然后点击“开始筛选”重新查询。</p>
-                    <button class="btn btn-secondary btn-sm empty-state-action" type="button" @click="resetFilters">重置筛选</button>
+                    <InspectionButton kind="reset" compact class="empty-state-action" type="button" @click="resetFilters">重置筛选</InspectionButton>
                   </div>
                 </td>
               </tr>
@@ -475,27 +475,27 @@
             </select>
           </div>
           <div class="pagination-nav-row">
-            <button class="btn btn-secondary pagination-btn" :disabled="page <= 1" @click="goToPage(1)">首页</button>
-            <button class="btn btn-secondary pagination-btn" :disabled="page <= 1" @click="prevPage">上一页</button>
+            <InspectionButton class="pagination-btn" :disabled="page <= 1" @click="goToPage(1)">首页</InspectionButton>
+            <InspectionButton class="pagination-btn" :disabled="page <= 1" @click="prevPage">上一页</InspectionButton>
           </div>
           <div class="pagination-page-list" aria-label="巡检记录页码">
             <template v-for="item in visiblePageItems" :key="item.key">
               <span v-if="item.type === 'ellipsis'" class="pagination-ellipsis">...</span>
-              <button v-else class="pagination-page-btn" :class="{ active: item.value === page }" type="button"
+              <InspectionButton kind="page" v-else class="pagination-page-btn" :class="{ active: item.value === page }" type="button"
                 @click="goToPage(item.value)">
                 {{ item.value }}
-              </button>
+              </InspectionButton>
             </template>
           </div>
           <div class="pagination-nav-row">
-            <button class="btn btn-secondary pagination-btn" :disabled="page >= totalPage" @click="nextPage">下一页</button>
-            <button class="btn btn-secondary pagination-btn" :disabled="page >= totalPage" @click="goToPage(totalPage)">末页</button>
+            <InspectionButton class="pagination-btn" :disabled="page >= totalPage" @click="nextPage">下一页</InspectionButton>
+            <InspectionButton class="pagination-btn" :disabled="page >= totalPage" @click="goToPage(totalPage)">末页</InspectionButton>
           </div>
           <div class="pagination-jump">
             <span>跳至</span>
             <input v-model="pageJumpInput" type="number" min="1" :max="totalPage" :placeholder="`1-${totalPage}`"
               @keyup.enter="jumpToInputPage" />
-            <button class="btn btn-primary pagination-jump-btn" type="button" @click="jumpToInputPage">跳转</button>
+            <InspectionButton kind="primary" class="pagination-jump-btn" type="button" @click="jumpToInputPage">跳转</InspectionButton>
           </div>
         </div>
       </div>
@@ -508,8 +508,8 @@
             <div class="mobile-signature-orientation-icon">↻</div>
             <div class="mobile-signature-orientation-title">请横屏后签字</div>
             <div class="mobile-signature-orientation-text">为了便于站经理手写签名，请将手机旋转为横屏后继续操作。</div>
-            <button class="btn btn-secondary mobile-signature-close" type="button"
-              @click="closeSignatureDialog">关闭</button>
+            <InspectionButton class="mobile-signature-close" type="button"
+              @click="closeSignatureDialog">关闭</InspectionButton>
           </div>
         </div>
 
@@ -552,7 +552,7 @@
               <span>检查表：{{ signatureDialog.record?.inspection_table_display_name || signatureDialog.record?.inspection_table_name || '-' }}</span>
             </div>
           </div>
-          <button class="btn btn-secondary" type="button" @click="closeSignatureDialog">关闭</button>
+          <InspectionButton type="button" @click="closeSignatureDialog">关闭</InspectionButton>
         </div>
 
         <div class="signature-layout">
@@ -572,11 +572,11 @@
               <canvas ref="signatureCanvasRef" class="signature-canvas signature-canvas-landscape"></canvas>
             </div>
             <div class="signature-pad-actions">
-              <button class="btn btn-secondary" type="button" @click="clearSignature">清空签名</button>
-              <button class="btn btn-primary" type="button" :disabled="signatureDialog.submitting"
+              <InspectionButton type="button" @click="clearSignature">清空签名</InspectionButton>
+              <InspectionButton kind="primary" type="button" :disabled="signatureDialog.submitting"
                 @click="submitInspectionSignature">
                 {{ signatureDialog.submitting ? '提交中...' : '提交签名确认' }}
-              </button>
+              </InspectionButton>
             </div>
             <div v-if="signatureDialog.error" class="signature-error">{{ signatureDialog.error }}</div>
           </div>
@@ -598,11 +598,11 @@
             </div>
           </div>
           <div class="batch-detail-actions">
-            <button class="btn btn-secondary" type="button" :disabled="!canExportBatchDetail || exportingBatchDetail"
+            <InspectionButton kind="export" type="button" :disabled="!canExportBatchDetail || exportingBatchDetail"
               @click="exportBatchDetail">
               {{ exportingBatchDetail ? '生成中...' : '导出 PDF' }}
-            </button>
-            <button class="btn btn-secondary" type="button" @click="closeBatchDetail">关闭</button>
+            </InspectionButton>
+            <InspectionButton type="button" @click="closeBatchDetail">关闭</InspectionButton>
           </div>
         </div>
 
@@ -719,10 +719,10 @@
 </template>
 
 <script setup>
+import InspectionButton from '@/components/InspectionButton.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
-import TodayFilterButton from '@/components/TodayFilterButton.vue'
 import WorkflowDeadline from '@/components/WorkflowDeadline.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
@@ -2329,7 +2329,7 @@ onBeforeUnmount(() => {
   font-weight: 900;
 }
 
-.mobile-filter-toggle {
+.mobile-filter-toggle.inspection-action {
   display: none;
 }
 
@@ -2609,66 +2609,9 @@ onBeforeUnmount(() => {
   min-width: 112px;
 }
 
-.btn {
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 10px;
-  border: 1px solid #d1d5db;
-  background: #fff;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.btn-sm {
-  height: 34px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.btn-primary {
-  border-color: #1d4ed8;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  color: #fff;
-  font-weight: 700;
-  box-shadow: 0 10px 22px rgba(37, 99, 235, 0.2);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
-}
-
-.btn-danger {
-  border-color: #fecaca;
-  background: #fff1f2;
-  color: #b91c1c;
-  font-weight: 800;
-}
-
-.btn-danger:hover:not(:disabled) {
-  border-color: #fca5a5;
-  background: #ffe4e6;
-}
-
-.signature-action-btn {
-  width: auto;
-  min-width: 118px;
-  min-height: 38px;
-  white-space: nowrap;
-  line-height: 1.3;
-  padding: 8px 13px;
-}
-
+.signature-action-btn,
 .batch-action-btn {
-  width: auto;
-  min-width: 132px;
-  white-space: nowrap;
-  line-height: 1.3;
-  padding: 8px 14px;
+  min-width: 118px;
 }
 
 .record-action-stack {
@@ -2838,14 +2781,6 @@ onBeforeUnmount(() => {
 .mobile-action-btn {
   min-width: 0;
   width: 100%;
-  min-height: 40px;
-  height: 40px;
-  padding: 0 8px;
-  border-radius: 12px;
-  font-size: 13px;
-  font-weight: 900;
-  line-height: 1;
-  white-space: nowrap;
 }
 
 .mobile-action-btn:only-child {
@@ -3014,15 +2949,6 @@ onBeforeUnmount(() => {
     transform: translateY(-4px) scale(1.03);
     opacity: 1;
   }
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background: #f9fafb;
 }
 
 .table-scroll-wrap {
@@ -3356,37 +3282,15 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-.record-flow-reset-btn {
+.record-flow-card .record-flow-reset-btn.inspection-action {
   position: absolute;
   top: 11px;
   right: 12px;
   width: 34px;
+  min-height: 34px;
   height: 34px;
-  border-radius: 999px;
-  border: 1px solid rgba(248, 113, 113, 0.45);
-  background: rgba(254, 226, 226, 0.78);
-  color: #b91c1c;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  padding: 0;
   font-size: 19px;
-  font-weight: 900;
-  line-height: 1;
-  box-shadow: 0 8px 18px rgba(185, 28, 28, 0.16);
-  backdrop-filter: blur(8px);
-  transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
-}
-
-.record-flow-reset-btn:hover:not(:disabled) {
-  transform: rotate(-22deg) scale(1.05);
-  background: rgba(254, 202, 202, 0.92);
-  box-shadow: 0 10px 22px rgba(185, 28, 28, 0.22);
-}
-
-.record-flow-reset-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
 }
 
 .record-flow-signature-preview {
@@ -3689,30 +3593,6 @@ onBeforeUnmount(() => {
   border: 1px solid #e2e8f0;
   border-radius: 14px;
   background: #f8fafc;
-}
-
-.pagination-page-btn {
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: #475569;
-  font-size: 13px;
-  font-weight: 900;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.pagination-page-btn:hover {
-  background: #e0edff;
-  color: #1d4ed8;
-}
-
-.pagination-page-btn.active {
-  background: #2563eb;
-  color: #fff;
-  box-shadow: 0 8px 16px rgba(37, 99, 235, 0.22);
 }
 
 .pagination-ellipsis {
@@ -4223,7 +4103,7 @@ onBeforeUnmount(() => {
     gap: 8px;
   }
 
-  .mobile-filter-toggle {
+  .mobile-filter-toggle.inspection-action {
     display: inline-flex;
     min-height: 38px;
     width: auto;
@@ -4407,15 +4287,22 @@ onBeforeUnmount(() => {
   }
 
   .filter-quick-actions,
-  .filter-main-actions {
+  .filter-quick-actions .btn {
     width: 100%;
-    flex-direction: column;
-    align-items: stretch;
   }
 
-  .filter-quick-actions .btn,
-  .filter-main-actions .btn {
+  .filter-main-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
+  }
+
+  .filter-main-actions > :is(.filter-pending-hint, .action-export) {
+    grid-column: 1 / -1;
+  }
+
+  .filter-submit-btn {
+    min-width: 0;
   }
 
   .pagination-bar {
@@ -4486,15 +4373,6 @@ onBeforeUnmount(() => {
   .pagination-jump-btn {
     width: 100%;
     min-width: 0;
-  }
-
-  .mobile-action-btn {
-    min-height: 40px;
-    height: 40px;
-    padding: 0 8px;
-    font-size: 13px;
-    line-height: 1;
-    white-space: nowrap;
   }
 
   .signature-preview-image,
@@ -4723,14 +4601,6 @@ onBeforeUnmount(() => {
 
   .mobile-batch-item-actions {
     gap: 7px;
-  }
-
-  .mobile-action-btn {
-    min-height: 38px;
-    height: 38px;
-    border-radius: 11px;
-    font-size: 13px;
-    letter-spacing: 0;
   }
 
   .status-tag {

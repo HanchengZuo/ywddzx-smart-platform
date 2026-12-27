@@ -9,12 +9,13 @@
         <label for="appeal-reason">申诉理由（必填）</label>
         <textarea id="appeal-reason" v-model="reason" maxlength="4000" rows="5" placeholder="请具体说明申诉依据及问题实际情况" :disabled="saving"></textarea>
         <p v-if="error" class="appeal-error" role="alert">{{ error }}</p>
-        <footer><button type="button" :disabled="saving" @click="$emit('close')">取消</button><button class="primary" type="button" :disabled="saving || !reason.trim()" @click="submit">{{ saving ? '正在提交…' : '提交申诉并前往申诉空间' }}</button></footer>
+        <footer><InspectionButton type="button" :disabled="saving" @click="$emit('close')">取消</InspectionButton><InspectionButton kind="primary" class="primary" type="button" :disabled="saving || !reason.trim()" @click="submit">{{ saving ? '正在提交…' : '提交申诉并前往申诉空间' }}</InspectionButton></footer>
       </section>
     </div>
   </Teleport>
 </template>
 <script setup>
+import InspectionButton from '@/components/InspectionButton.vue'
 import { ref } from 'vue'
 import axios from 'axios'
 const props = defineProps({ item: { type: Object, required: true } })
@@ -44,8 +45,5 @@ h3 { margin: 0 0 12px; color: #17283f; }
 label { display: block; margin-bottom: 8px; font-weight: 600; }
 textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd9e7; border-radius: 10px; padding: 12px; font: inherit; font-size: 16px; resize: vertical; }
 footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
-button { padding: 10px 16px; background: white; border: 1px solid #cbd9e7; border-radius: 10px; cursor: pointer; }
-button.primary { background: #1976ac; color: white; border-color: #1976ac; }
-button:disabled { opacity: .55; cursor: default; }
 .appeal-error { color: #b42318; }
 </style>

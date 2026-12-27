@@ -21,7 +21,7 @@
         <div class="empty-state-kicker">暂无记录</div>
         <h3>当前没有符合条件的问题记录</h3>
         <p>可以调整筛选条件，然后点击“开始筛选”重新查询。</p>
-        <button class="btn tool-btn btn-reset empty-state-action" type="button" @click="resetFilters">重置筛选</button>
+        <InspectionButton kind="reset" class="empty-state-action" type="button" @click="resetFilters">重置筛选</InspectionButton>
       </div>
 
       <div v-else class="mobile-issue-cards">
@@ -114,9 +114,9 @@
             </button>
           </div>
 
-          <button class="issue-flow-history-trigger mobile" type="button" @click="openIssueFlowHistory(item)">
+          <InspectionButton kind="history" compact class="issue-flow-history-trigger mobile" type="button" @click="openIssueFlowHistory(item)">
             查看问题流转记录
-          </button>
+          </InspectionButton>
 
           <div v-if="canManageIssues || canAuditIssues" class="mobile-card-actions">
             <template v-if="canAuditIssueRow(item)">
@@ -124,30 +124,30 @@
                 <span class="audit-submitting-spinner"></span>后台提交中
               </span>
               <template v-else-if="isIssueAuditPending(item)">
-                <button class="btn btn-success" type="button"
+                <InspectionButton kind="approve" type="button"
                   @click="auditIssue(item, 'approved')">
                   通过
-                </button>
-                <button class="btn btn-danger" type="button"
+                </InspectionButton>
+                <InspectionButton kind="reject" type="button"
                   @click="auditIssue(item, 'rejected')">
                   否决
-                </button>
+                </InspectionButton>
               </template>
               <template v-else>
                 <span :class="auditStatusClass(item)">{{ auditStatusLabel(item) }}</span>
-                <button class="btn btn-secondary" type="button"
+                <InspectionButton kind="reset" type="button"
                   @click="auditIssue(item, 'pending')">
                   重新判定
-                </button>
+                </InspectionButton>
               </template>
             </template>
-            <button v-if="canOpenIssueEditDialog(item)" class="btn btn-secondary" type="button" @click="openEditDialog(item)">
+            <InspectionButton kind="edit" v-if="canOpenIssueEditDialog(item)" type="button" @click="openEditDialog(item)">
               {{ canEditIssueRow(item) ? '编辑问题' : '调整检查人' }}
-            </button>
-            <button v-if="canDeleteIssueRow(item)" class="btn btn-danger" type="button"
+            </InspectionButton>
+            <InspectionButton kind="delete" v-if="canDeleteIssueRow(item)" type="button"
               :disabled="deletingIssueId === item.id" @click="deleteIssue(item)">
               {{ deletingIssueId === item.id ? '删除中...' : '删除问题' }}
-            </button>
+            </InspectionButton>
             <span v-if="issueOperationLockReason(item)" class="locked-action">{{ issueOperationLockReason(item)
               }}</span>
             <span v-else-if="issueAuditLockReason(item)" class="locked-action">{{ issueAuditLockReason(item) }}</span>
@@ -167,28 +167,28 @@
             </select>
           </div>
           <div class="pagination-nav-row">
-            <button class="btn btn-secondary pagination-btn" :disabled="page <= 1" @click="goToPage(1)">首页</button>
-            <button class="btn btn-secondary pagination-btn" :disabled="page <= 1" @click="prevPage">上一页</button>
+            <InspectionButton class="pagination-btn" :disabled="page <= 1" @click="goToPage(1)">首页</InspectionButton>
+            <InspectionButton class="pagination-btn" :disabled="page <= 1" @click="prevPage">上一页</InspectionButton>
           </div>
           <div class="pagination-page-list" aria-label="巡检问题页码">
             <template v-for="item in visiblePageItems" :key="`mobile-${item.key}`">
               <span v-if="item.type === 'ellipsis'" class="pagination-ellipsis">...</span>
-              <button v-else class="pagination-page-btn" :class="{ active: item.value === page }" type="button"
+              <InspectionButton kind="page" v-else class="pagination-page-btn" :class="{ active: item.value === page }" type="button"
                 @click="goToPage(item.value)">
                 {{ item.value }}
-              </button>
+              </InspectionButton>
             </template>
           </div>
           <div class="pagination-nav-row">
-            <button class="btn btn-secondary pagination-btn" :disabled="page >= totalPage" @click="nextPage">下一页</button>
-            <button class="btn btn-secondary pagination-btn" :disabled="page >= totalPage"
-              @click="goToPage(totalPage)">末页</button>
+            <InspectionButton class="pagination-btn" :disabled="page >= totalPage" @click="nextPage">下一页</InspectionButton>
+            <InspectionButton class="pagination-btn" :disabled="page >= totalPage"
+              @click="goToPage(totalPage)">末页</InspectionButton>
           </div>
           <div class="pagination-jump">
             <span>跳至</span>
             <input v-model="pageJumpInput" type="number" min="1" :max="totalPage" :placeholder="`1-${totalPage}`"
               @keyup.enter="jumpToInputPage" />
-            <button class="btn btn-primary pagination-jump-btn" type="button" @click="jumpToInputPage">跳转</button>
+            <InspectionButton kind="primary" class="pagination-jump-btn" type="button" @click="jumpToInputPage">跳转</InspectionButton>
           </div>
         </div>
       </div>
@@ -202,10 +202,10 @@
         </div>
         <div class="filter-head-actions">
           <span v-if="activeFilterCount" class="active-filter-pill">已选 {{ activeFilterCount }} 项</span>
-          <button v-if="isMobileView" class="btn btn-secondary mobile-filter-toggle" type="button"
-            @click="showMobileFilters = !showMobileFilters">
+          <InspectionButton kind="filter" v-if="isMobileView" class="mobile-filter-toggle" type="button"
+            @click="showMobileFilters = !showMobileFilters" :aria-expanded="showMobileFilters">
             {{ showMobileFilters ? '收起筛选' : '展开筛选' }}
-          </button>
+          </InspectionButton>
         </div>
       </div>
       <FilterSummary :fields="filterSummaryFields" manual />
@@ -439,22 +439,16 @@
 
       <div class="filter-actions">
         <div class="filter-quick-actions">
-          <TodayFilterButton @click="filterMyTodayIssues">只看我今天检查的问题</TodayFilterButton>
+          <InspectionButton kind="today" @click="filterMyTodayIssues">只看我今天检查的问题</InspectionButton>
         </div>
         <div class="filter-main-actions">
           <span v-if="issueFilterDraftDirty" class="filter-pending-hint">筛选条件已调整，点击开始筛选后生效</span>
-          <button class="btn tool-btn btn-export" type="button" :disabled="loading || totalRecords === 0"
-            @click="exportPanel.open()">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>
-            导出数据
-          </button>
-          <button class="btn tool-btn btn-reset" type="button" @click="resetFilters">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7" /></svg>
-            重置筛选
-          </button>
-          <button class="btn btn-primary filter-submit-btn" @click="startIssueFilter" :disabled="loading">
+          <InspectionButton kind="export" type="button" :disabled="loading || totalRecords === 0"
+            @click="exportPanel.open()">导出数据</InspectionButton>
+          <InspectionButton kind="reset" type="button" @click="resetFilters">重置筛选</InspectionButton>
+          <InspectionButton kind="search" class="filter-submit-btn" @click="startIssueFilter" :disabled="loading">
             {{ loading ? '筛选中...' : '开始筛选' }}
-          </button>
+          </InspectionButton>
         </div>
       </div>
     </div>
@@ -473,9 +467,9 @@
               aria-label="表格缩放" @input="rememberTableZoom" />
           </label>
           <div ref="columnSettingsRef" class="column-settings-wrap">
-            <button class="btn btn-secondary column-settings-btn" type="button" @click.stop="toggleColumnSettings">
+            <InspectionButton kind="columns" class="column-settings-btn" type="button" @click.stop="toggleColumnSettings" :aria-expanded="columnSettingsOpen">
               字段显示 {{ visibleIssueColumns.length }}/{{ issueColumnDefinitions.length }}
-            </button>
+            </InspectionButton>
             <div v-if="columnSettingsOpen" class="column-settings-panel card-surface" @click.stop>
               <div class="column-settings-header">
                 <div>
@@ -485,9 +479,9 @@
                 <button class="close-btn" type="button" @click="columnSettingsOpen = false">×</button>
               </div>
               <div class="column-settings-actions">
-                <button class="btn btn-primary btn-sm" type="button" @click="showAllIssueColumns">全部显示</button>
-                <button class="btn btn-secondary btn-sm" type="button" @click="applyCompactIssueColumns">常用精简</button>
-                <button class="btn btn-secondary btn-sm" type="button" @click="resetIssueColumns">恢复默认</button>
+                <InspectionButton kind="primary" compact type="button" @click="showAllIssueColumns">全部显示</InspectionButton>
+                <InspectionButton compact type="button" @click="applyCompactIssueColumns">常用精简</InspectionButton>
+                <InspectionButton compact type="button" @click="resetIssueColumns">恢复默认</InspectionButton>
               </div>
               <div class="column-settings-groups">
                 <section v-for="group in groupedIssueColumns" :key="group.name" class="column-settings-group">
@@ -502,12 +496,7 @@
               </div>
             </div>
           </div>
-          <button class="btn tool-btn btn-fullscreen" type="button" :aria-pressed="tableFullscreen" @click="toggleTableFullscreen">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path :d="tableFullscreen ? 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6' : 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6'" />
-            </svg>
-            {{ tableFullscreen ? '退出全屏' : '全屏显示' }}
-          </button>
+          <InspectionButton :kind="tableFullscreen ? 'restore' : 'fullscreen'" type="button" :aria-pressed="tableFullscreen" @click="toggleTableFullscreen">{{ tableFullscreen ? '退出全屏' : '全屏显示' }}</InspectionButton>
         </div>
       </div>
       <div v-if="loading" class="table-loading-state">
@@ -525,8 +514,8 @@
           <div class="empty-state-kicker">暂无记录</div>
           <h3>当前没有符合条件的问题记录</h3>
           <p>可以调整筛选条件，然后点击“开始筛选”重新查询。</p>
-          <button class="btn tool-btn btn-reset btn-sm empty-state-action" type="button"
-            @click="resetFilters">重置筛选</button>
+          <InspectionButton kind="reset" compact class="empty-state-action" type="button"
+            @click="resetFilters">重置筛选</InspectionButton>
         </div>
       </div>
       <div v-else class="table-scroll-wrap">
@@ -633,9 +622,7 @@
                 </template>
                 <td v-if="isIssueColumnVisible('status')" class="nowrap-col status-col">
                   <span :class="statusClass(item.status)">{{ item.status }}</span>
-                  <button class="issue-flow-history-trigger" type="button" @click="openIssueFlowHistory(item)">
-                    流转记录
-                  </button>
+                  <InspectionButton kind="history" compact class="issue-flow-history-trigger" type="button" @click="openIssueFlowHistory(item)">查看流转</InspectionButton>
                 </td>
                 <td v-if="isIssueColumnVisible('audit')" class="nowrap audit-col">
                   <div class="audit-actions">
@@ -644,17 +631,17 @@
                         <span class="audit-submitting-spinner"></span>后台提交中
                       </span>
                       <template v-else-if="isIssueAuditPending(item)">
-                        <button class="btn btn-success btn-sm" type="button"
-                          @click="auditIssue(item, 'approved')">通过</button>
-                        <button class="btn btn-danger btn-sm" type="button"
-                          @click="auditIssue(item, 'rejected')">否决</button>
+                        <InspectionButton kind="approve" compact type="button"
+                          @click="auditIssue(item, 'approved')">通过</InspectionButton>
+                        <InspectionButton kind="reject" compact type="button"
+                          @click="auditIssue(item, 'rejected')">否决</InspectionButton>
                       </template>
                       <template v-else>
                         <span :class="auditStatusClass(item)">{{ auditStatusLabel(item) }}</span>
                         <span v-if="isAutoAudited(item)" class="auto-audit-indicator"
                           :title="autoAuditTitle(item)">自动审核</span>
-                        <button class="btn btn-secondary btn-sm" type="button"
-                          @click="auditIssue(item, 'pending')">重新判定</button>
+                        <InspectionButton kind="reset" compact type="button"
+                          @click="auditIssue(item, 'pending')">重新判定</InspectionButton>
                       </template>
                     </template>
                     <template v-else>
@@ -670,14 +657,14 @@
                 </td>
                 <td v-if="canManageIssues" class="nowrap operation-col">
                   <div class="table-actions">
-                    <button v-if="canOpenIssueEditDialog(item)" class="btn btn-secondary btn-sm" type="button"
+                    <InspectionButton kind="edit" compact v-if="canOpenIssueEditDialog(item)" type="button"
                       @click="openEditDialog(item)">
                       {{ canEditIssueRow(item) ? '编辑' : '调检查人' }}
-                    </button>
-                    <button v-if="canDeleteIssueRow(item)" class="btn btn-danger btn-sm" type="button"
+                    </InspectionButton>
+                    <InspectionButton kind="delete" compact v-if="canDeleteIssueRow(item)" type="button"
                       :disabled="deletingIssueId === item.id" @click="deleteIssue(item)">
                       {{ deletingIssueId === item.id ? '删除中' : '删除' }}
-                    </button>
+                    </InspectionButton>
                     <span v-if="issueOperationLockReason(item)" class="locked-action">{{ issueOperationLockReason(item)
                       }}</span>
                     <span v-else-if="isClosedIssue(item) && currentRole !== 'root'" class="locked-action">已闭环锁定</span>
@@ -710,28 +697,28 @@
             </select>
           </div>
           <div class="pagination-nav-row">
-            <button class="btn btn-secondary pagination-btn" :disabled="page <= 1" @click="goToPage(1)">首页</button>
-            <button class="btn btn-secondary pagination-btn" :disabled="page <= 1" @click="prevPage">上一页</button>
+            <InspectionButton class="pagination-btn" :disabled="page <= 1" @click="goToPage(1)">首页</InspectionButton>
+            <InspectionButton class="pagination-btn" :disabled="page <= 1" @click="prevPage">上一页</InspectionButton>
           </div>
           <div class="pagination-page-list" aria-label="巡检问题页码">
             <template v-for="item in visiblePageItems" :key="`desktop-${item.key}`">
               <span v-if="item.type === 'ellipsis'" class="pagination-ellipsis">...</span>
-              <button v-else class="pagination-page-btn" :class="{ active: item.value === page }" type="button"
+              <InspectionButton kind="page" v-else class="pagination-page-btn" :class="{ active: item.value === page }" type="button"
                 @click="goToPage(item.value)">
                 {{ item.value }}
-              </button>
+              </InspectionButton>
             </template>
           </div>
           <div class="pagination-nav-row">
-            <button class="btn btn-secondary pagination-btn" :disabled="page >= totalPage" @click="nextPage">下一页</button>
-            <button class="btn btn-secondary pagination-btn" :disabled="page >= totalPage"
-              @click="goToPage(totalPage)">末页</button>
+            <InspectionButton class="pagination-btn" :disabled="page >= totalPage" @click="nextPage">下一页</InspectionButton>
+            <InspectionButton class="pagination-btn" :disabled="page >= totalPage"
+              @click="goToPage(totalPage)">末页</InspectionButton>
           </div>
           <div class="pagination-jump">
             <span>跳至</span>
             <input v-model="pageJumpInput" type="number" min="1" :max="totalPage" :placeholder="`1-${totalPage}`"
               @keyup.enter="jumpToInputPage" />
-            <button class="btn btn-primary pagination-jump-btn" type="button" @click="jumpToInputPage">跳转</button>
+            <InspectionButton kind="primary" class="pagination-jump-btn" type="button" @click="jumpToInputPage">跳转</InspectionButton>
           </div>
         </div>
       </div>
@@ -866,12 +853,11 @@
               <div class="upload-card issue-edit-upload-card">
                 <input id="edit-issue-photo-upload" class="upload-input" type="file" accept="image/*" multiple
                   @change="handleIssuePhotoChange" />
-                <input id="edit-issue-photo-camera" class="upload-input" type="file" accept="image/*"
+                <input ref="issueCamera" id="edit-issue-photo-camera" class="upload-input" type="file" accept="image/*"
                   capture="environment" @change="handleIssuePhotoChange" />
 
-                <div class="upload-dropzone" :class="{ 'drag-active': editIssuePhotoDragActive }" role="button"
-                  tabindex="0" @click="openEditIssuePhotoPicker" @keydown.enter.prevent="openEditIssuePhotoPicker"
-                  @keydown.space.prevent="openEditIssuePhotoPicker" @dragenter.prevent="handleEditIssuePhotoDragEnter"
+                <div class="upload-dropzone" :class="{ 'drag-active': editIssuePhotoDragActive }"
+                  @click="openEditIssuePhotoPicker" @dragenter.prevent="handleEditIssuePhotoDragEnter"
                   @dragover.prevent="handleEditIssuePhotoDragOver" @dragleave.prevent="handleEditIssuePhotoDragLeave"
                   @drop.prevent="handleEditIssuePhotoDrop" @paste="handleEditIssuePhotoPaste">
                   <div class="upload-icon">↑</div>
@@ -884,9 +870,8 @@
                     <span class="desktop-drop-hint">桌面端可拖拽多张图片，也可复制图片后在此处粘贴上传。</span>
                   </div>
                   <div class="upload-trigger-group">
-                    <label for="edit-issue-photo-camera" class="upload-trigger upload-trigger-secondary"
-                      @click.stop>拍照添加</label>
-                    <label for="edit-issue-photo-upload" class="upload-trigger" @click.stop>相册选择</label>
+                    <InspectionButton @click.stop="$refs.issueCamera.click()">拍照添加</InspectionButton>
+                    <InspectionButton kind="primary" @click.stop="openEditIssuePhotoPicker">相册选择</InspectionButton>
                   </div>
                 </div>
 
@@ -897,10 +882,10 @@
                       <div class="image-preview-title">当前问题照片</div>
                       <div class="image-preview-name">未选择新照片时将继续保留</div>
                       <div class="image-preview-actions">
-                        <button class="btn btn-light image-action-btn" type="button"
+                        <InspectionButton kind="view" compact class="image-action-btn" type="button"
                           @click="preview(resolveImage(editDialog.issue.issue_photo), '当前问题照片')">
                           查看原图
-                        </button>
+                        </InspectionButton>
                       </div>
                     </div>
                   </div>
@@ -922,12 +907,12 @@
                         </span>
                       </div>
                       <div class="image-preview-actions">
-                        <button v-if="editIssueSourcePhotos.length" class="btn btn-secondary image-action-btn"
-                          type="button" @click="openEditIssuePhotoEditor">图片编辑</button>
-                        <label for="edit-issue-photo-camera" class="btn btn-light image-action-btn">继续拍照</label>
-                        <label for="edit-issue-photo-upload" class="btn btn-light image-action-btn">继续添加</label>
-                        <button class="btn btn-secondary image-action-btn" type="button"
-                          @click="clearIssuePhoto">移除图片</button>
+                        <InspectionButton kind="edit" compact v-if="editIssueSourcePhotos.length" class="image-action-btn"
+                          type="button" @click="openEditIssuePhotoEditor">图片编辑</InspectionButton>
+                        <InspectionButton compact class="image-action-btn" @click="$refs.issueCamera.click()">继续拍照</InspectionButton>
+                        <InspectionButton compact class="image-action-btn" @click="openEditIssuePhotoPicker">继续添加</InspectionButton>
+                        <InspectionButton kind="delete" compact class="image-action-btn" type="button"
+                          @click="clearIssuePhoto">移除图片</InspectionButton>
                       </div>
                     </div>
                   </div>
@@ -978,12 +963,12 @@
           <div v-if="editDialog.error" class="form-error">{{ editDialog.error }}</div>
 
           <div class="issue-edit-actions">
-            <button class="btn btn-secondary" type="button" :disabled="editDialog.saving" @click="closeEditDialog">
+            <InspectionButton type="button" :disabled="editDialog.saving" @click="closeEditDialog">
               放弃修改
-            </button>
-            <button class="btn btn-primary" type="submit" :disabled="editDialog.saving">
+            </InspectionButton>
+            <InspectionButton kind="primary" type="submit" :disabled="editDialog.saving">
               {{ editDialog.saving ? '保存中...' : '保存修改' }}
-            </button>
+            </InspectionButton>
           </div>
         </form>
       </div>
@@ -1047,9 +1032,9 @@
             </label>
 
             <div class="editor-actions-stack">
-              <button class="btn btn-light" type="button" @click="resetEditIssuePhotoComposition">自动重新拼接</button>
-              <button class="btn btn-light" type="button" :disabled="!editIssuePhotoComposition.circles.length"
-                @click="undoEditIssueEditorCircle">撤销画圈</button>
+              <InspectionButton type="button" @click="resetEditIssuePhotoComposition">自动重新拼接</InspectionButton>
+              <InspectionButton type="button" :disabled="!editIssuePhotoComposition.circles.length"
+                @click="undoEditIssueEditorCircle">撤销画圈</InspectionButton>
             </div>
           </aside>
 
@@ -1062,11 +1047,11 @@
         </div>
 
         <div class="photo-editor-foot">
-          <button class="btn btn-secondary" type="button" @click="closeEditIssuePhotoEditor">取消</button>
-          <button class="btn btn-primary" type="button" :disabled="editIssuePhotoEditor.saving"
+          <InspectionButton type="button" @click="closeEditIssuePhotoEditor">取消</InspectionButton>
+          <InspectionButton kind="primary" type="button" :disabled="editIssuePhotoEditor.saving"
             @click="saveEditIssuePhotoEditor">
             {{ editIssuePhotoEditor.saving ? '生成中...' : '保存拼接照片' }}
-          </button>
+          </InspectionButton>
         </div>
       </div>
     </div>
@@ -1132,6 +1117,7 @@
 </template>
 
 <script setup>
+import InspectionButton from '@/components/InspectionButton.vue'
 import IssueStandardIds from '@/components/IssueStandardIds.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
@@ -1139,7 +1125,6 @@ import IssueFlowTimeline from '../../components/IssueFlowTimeline.vue'
 import { isSupervisorRole } from '@/utils/roles'
 import { reviewOptionsFor, rectificationResultLabel } from '../../utils/issueWorkflow'
 import FilterSummary from '@/components/FilterSummary.vue'
-import TodayFilterButton from '@/components/TodayFilterButton.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
 import TableHorizontalNavigator from '@/components/TableHorizontalNavigator.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
@@ -3274,7 +3259,7 @@ onBeforeUnmount(() => {
   font-weight: 900;
 }
 
-.mobile-filter-toggle {
+.mobile-filter-toggle.inspection-action {
   display: none;
 }
 
@@ -3575,77 +3560,6 @@ onBeforeUnmount(() => {
 
 .excellent-filter-toggle .star-filter-btn.muted {
   color: #94a3b8;
-}
-
-.btn {
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 10px;
-  border: 1px solid #d1d5db;
-  background: #fff;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.btn-sm {
-  height: 34px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.btn-primary {
-  border-color: #1d4ed8;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  color: #fff;
-  font-weight: 800;
-  box-shadow: 0 10px 22px rgba(37, 99, 235, 0.2);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
-}
-
-.btn-light {
-  background: #fff;
-  color: #334155;
-  border-color: #cbd5e1;
-  font-weight: 800;
-}
-
-.btn-light:hover:not(:disabled) {
-  background: #f8fafc;
-}
-
-.btn-danger {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #b91c1c;
-  font-weight: 800;
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: #fee2e2;
-}
-
-.btn-success {
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #15803d;
-  font-weight: 800;
-}
-
-.btn-success:hover:not(:disabled) {
-  background: #dcfce7;
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.58;
 }
 
 .audit-center-notice {
@@ -4141,38 +4055,6 @@ onBeforeUnmount(() => {
   }
 }
 
-.btn-secondary:hover {
-  background: #f9fafb;
-}
-
-.tool-btn {
-  gap: 7px;
-  border-color: var(--edge);
-  color: var(--ink);
-  background: linear-gradient(175deg, #fff, var(--wash));
-  font-size: 14px;
-  font-weight: 750;
-  box-shadow: 0 2px 4px rgb(15 23 42 / 5%);
-  transition: border-color .16s, box-shadow .16s;
-}
-.tool-btn svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.btn-export { --ink: #08745b; --edge: #9dd8c6; --wash: #daf6ea; }
-.btn-reset { --ink: #92460d; --edge: #ecc996; --wash: #fff0d7; }
-.btn-fullscreen { --ink: #3448a5; --edge: #bac8f7; --wash: #e4ebff; }
-.tool-btn:is(:hover, :focus-visible):not(:disabled) {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 3px var(--wash);
-}
-.btn-fullscreen[aria-pressed="true"] { background: var(--ink); color: #fff; }
-
 .table-card-head {
   display: flex;
   align-items: flex-start;
@@ -4198,13 +4080,6 @@ onBeforeUnmount(() => {
 
 .column-settings-wrap {
   position: relative;
-}
-
-.column-settings-btn {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-weight: 900;
 }
 
 .column-settings-panel {
@@ -4376,28 +4251,8 @@ onBeforeUnmount(() => {
   min-width: 92px;
 }
 
-.issue-flow-history-trigger {
-  display: block;
-  margin: 8px auto 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: #2563eb;
-  font-size: 11px;
-  font-weight: 900;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.issue-flow-history-trigger.mobile {
-  width: 100%;
-  min-height: 40px;
-  margin-top: 12px;
-  border: 1px solid #dbeafe;
-  border-radius: 13px;
-  background: #eff6ff;
-  font-size: 13px;
-}
+.issue-flow-history-trigger { margin: 8px auto 0; }
+.issue-flow-history-trigger.mobile { width: 100%; margin-top: 12px; }
 
 .operation-col {
   width: 1%;
@@ -4778,30 +4633,6 @@ onBeforeUnmount(() => {
   border: 1px solid #e2e8f0;
   border-radius: 14px;
   background: #f8fafc;
-}
-
-.pagination-page-btn {
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: #475569;
-  font-size: 13px;
-  font-weight: 900;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.pagination-page-btn:hover {
-  background: #e0edff;
-  color: #1d4ed8;
-}
-
-.pagination-page-btn.active {
-  background: #2563eb;
-  color: #fff;
-  box-shadow: 0 8px 16px rgba(37, 99, 235, 0.22);
 }
 
 .pagination-ellipsis {
@@ -5627,36 +5458,6 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-.upload-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 96px;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: 10px;
-  background: #2563eb;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.upload-trigger-secondary {
-  background: #eef4ff;
-  color: #1d4ed8;
-  border: 1px solid #bfd3ff;
-}
-
-.upload-trigger:hover {
-  filter: brightness(0.98);
-}
-
-.upload-trigger-secondary:hover {
-  background: #e0edff;
-  border-color: #93c5fd;
-}
-
 .issue-edit-photo-grid {
   display: grid;
   gap: 12px;
@@ -5722,13 +5523,6 @@ onBeforeUnmount(() => {
   gap: 8px;
   margin-top: 10px;
   flex-wrap: wrap;
-}
-
-.image-action-btn {
-  min-height: 34px;
-  height: 34px;
-  padding: 0 12px;
-  font-size: 12px;
 }
 
 .issue-edit-hint {
@@ -5994,7 +5788,7 @@ onBeforeUnmount(() => {
     gap: 8px;
   }
 
-  .mobile-filter-toggle {
+  .mobile-filter-toggle.inspection-action {
     display: inline-flex;
     min-height: 38px;
     width: auto;
@@ -6038,15 +5832,22 @@ onBeforeUnmount(() => {
   }
 
   .filter-quick-actions,
-  .filter-main-actions {
+  .filter-quick-actions .btn {
     width: 100%;
-    flex-direction: column;
-    align-items: stretch;
   }
 
-  .filter-quick-actions .btn,
-  .filter-main-actions .btn {
+  .filter-main-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
+  }
+
+  .filter-main-actions > :is(.filter-pending-hint, .action-export) {
+    grid-column: 1 / -1;
+  }
+
+  .filter-submit-btn {
+    min-width: 0;
   }
 
   .pagination-bar {
@@ -6239,7 +6040,7 @@ onBeforeUnmount(() => {
     width: 100%;
   }
 
-  .upload-trigger,
+  .upload-trigger-group .btn,
   .image-action-btn {
     flex: 1;
     min-width: 0;

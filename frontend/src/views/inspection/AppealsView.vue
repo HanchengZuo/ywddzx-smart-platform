@@ -89,10 +89,9 @@
         <span v-if="filterError" class="error" role="alert">{{ filterError }}</span
         ><span v-else class="muted">申诉日期按发起时间筛选，结束日期包含当天。</span>
         <div>
-          <button type="button" :disabled="loading" @click="resetFilters">重置条件</button
-          ><button class="primary" :disabled="loading">
+          <InspectionButton kind="reset" type="button" :disabled="loading" @click="resetFilters">重置筛选</InspectionButton><InspectionButton kind="search" class="primary" :disabled="loading" type="submit">
             {{ loading ? '正在筛选…' : '开始筛选' }}
-          </button>
+          </InspectionButton>
         </div>
       </footer>
     </form>
@@ -118,7 +117,7 @@
       <div v-else-if="error" class="surface empty" role="alert">
         <h3>暂时无法读取记录</h3>
         <p class="error">{{ error }}</p>
-        <button @click="load">重新加载</button>
+        <InspectionButton kind="refresh" @click="load">重新加载</InspectionButton>
       </div>
       <template v-else>
         <article v-for="item in items" :key="item.id" :class="['surface appeal-card', item.status]">
@@ -179,7 +178,7 @@
               item.timeout_stage === 'area_pending' ? item.area_reason : item.quality_reason
             }}
           </p>
-          <button
+          <InspectionButton kind="view" compact
             v-if="archive"
             class="result-toggle"
             :aria-expanded="expanded.has(item.id)"
@@ -189,7 +188,7 @@
             {{ expanded.has(item.id) ? '收起处理结果' : '查看处理结果'
             }}<span v-if="item.unread" class="count-badge">未读</span
             ><span aria-hidden="true">{{ expanded.has(item.id) ? '−' : '+' }}</span>
-          </button>
+          </InspectionButton>
           <AppealProgress
             v-if="!archive || expanded.has(item.id)"
             :item="item"
@@ -198,7 +197,7 @@
           <footer class="card-footer">
             <span class="muted"
               >当前问题状态 <strong>{{ item.issue_status }}</strong></span
-            ><button
+            ><InspectionButton kind="primary"
               v-if="item.can_decide"
               class="primary"
               :disabled="
@@ -208,24 +207,22 @@
               "
               @click="openDecision(item)"
             >
-              审核申诉 →</button
-            ><span v-else-if="!archive" class="readonly-note">当前阶段仅可查看</span>
+              审核申诉</InspectionButton><span v-else-if="!archive" class="readonly-note">当前阶段仅可查看</span>
           </footer>
         </article>
         <div v-if="!items.length" class="surface empty">
           <span class="empty-symbol" aria-hidden="true">申</span>
           <h3>暂无符合条件的申诉</h3>
           <p>可切换处理分类，或调整筛选条件后重新查询。</p>
-          <button v-if="hasAppliedFilters" @click="resetFilters">清空筛选条件</button>
+          <InspectionButton kind="reset" v-if="hasAppliedFilters" @click="resetFilters">重置筛选</InspectionButton>
         </div>
       </template>
     </section>
     <nav class="pagination" aria-label="申诉分页">
       <span>共 {{ total }} 条 · 每页 20 条</span>
       <div>
-        <button :disabled="loading || page <= 1" @click="changePage(-1)">上一页</button
-        ><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span
-        ><button :disabled="loading || page * 20 >= total" @click="changePage(1)">下一页</button>
+        <InspectionButton :disabled="loading || page <= 1" @click="changePage(-1)">上一页</InspectionButton><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span
+        ><InspectionButton :disabled="loading || page * 20 >= total" @click="changePage(1)">下一页</InspectionButton>
       </div>
     </nav>
     <Teleport to="body">
@@ -291,10 +288,9 @@
           ><span class="text-count">{{ reason.length }} / 4000</span>
           <p v-if="decisionError" class="error" role="alert">{{ decisionError }}</p>
           <footer>
-            <button type="button" :disabled="saving" @click="selected = null">取消</button
-            ><button class="primary" :disabled="saving || !decision || !reason.trim()">
+            <InspectionButton type="button" :disabled="saving" @click="selected = null">取消</InspectionButton><InspectionButton kind="primary" class="primary" :disabled="saving || !decision || !reason.trim()" type="submit">
               {{ saving ? '正在提交…' : '确认提交审核结果' }}
-            </button>
+            </InspectionButton>
           </footer>
         </form>
       </div>
@@ -304,6 +300,7 @@
 </template>
 
 <script setup>
+import InspectionButton from '@/components/InspectionButton.vue'
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
@@ -681,7 +678,7 @@ p {
   color: #6a7f91;
   font-size: 12px;
 }
-button {
+button:not(.inspection-action) {
   border: 1px solid #c9d8e5;
   background: #fff;
   color: #294b65;
@@ -695,11 +692,11 @@ button {
     background 0.16s,
     border-color 0.16s;
 }
-button:hover:not(:disabled) {
+button:not(.inspection-action):hover:not(:disabled) {
   border-color: #438caa;
   background: #eef7fb;
 }
-button:disabled {
+button:not(.inspection-action):disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -709,15 +706,6 @@ select:focus-visible,
 textarea:focus-visible {
   outline: 3px solid #7ebbd6;
   outline-offset: 2px;
-}
-.primary {
-  background: #1b6c90;
-  border-color: #1b6c90;
-  color: #fff;
-}
-.primary:hover:not(:disabled) {
-  background: #145776;
-  color: #fff;
 }
 .stage-tabs {
   display: grid;

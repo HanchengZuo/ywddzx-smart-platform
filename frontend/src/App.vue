@@ -32,9 +32,7 @@
 
         <div class="login-release-row">
           <span>当前版本 v{{ appVersion }}</span>
-          <button class="login-version-history-btn" type="button" @click="loginVersionModalOpen = true">
-            查看版本历史
-          </button>
+          <LoginVersionHistory />
         </div>
       </section>
 
@@ -109,34 +107,6 @@
           </button>
         </template>
       </form>
-    </div>
-
-    <div v-if="loginVersionModalOpen" class="login-version-modal" @click.self="loginVersionModalOpen = false">
-      <div class="login-version-dialog">
-        <div class="login-version-dialog-header">
-          <div>
-            <span>版本记录</span>
-            <h2>业务督导中心更新历史</h2>
-          </div>
-          <button type="button" class="login-version-close" @click="loginVersionModalOpen = false">×</button>
-        </div>
-
-        <div class="login-version-history">
-          <div v-for="entry in versionHistory" :key="entry.version" class="login-version-history-item">
-            <div class="login-version-history-main">
-              <strong>{{ entry.version }}</strong>
-              <span>{{ entry.date }}</span>
-            </div>
-            <div class="login-version-history-content">
-              <h3>{{ entry.title }}</h3>
-              <p>{{ entry.summary }}</p>
-              <ul>
-                <li v-for="item in entry.items" :key="item">{{ item }}</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -675,7 +645,8 @@ import axios from 'axios'
 import { createAdaptivePolling } from './utils/adaptivePolling'
 import { useRoute, useRouter } from 'vue-router'
 import { notificationTarget } from './utils/notificationTarget'
-import { appVersion, versionHistory } from './config/versionInfo'
+import { appVersion } from './config/versionInfo'
+import LoginVersionHistory from './components/LoginVersionHistory.vue'
 import { operationsPages, getVisibleOperationsPages } from './config/operationsCatalog'
 import { schedulingMenuPages } from './config/schedulingCatalog'
 import { certificatePages, canAccessCertificates } from './config/certificateCatalog'
@@ -799,7 +770,6 @@ const passwordChangeSuccess = ref('')
 const passwordChangeSaving = ref(false)
 const sidebarCollapsed = ref(false)
 const mobileMenuOpen = ref(false)
-const loginVersionModalOpen = ref(false)
 const sessionCheckIntervalMs = 60 * 1000
 const notificationRefreshIntervalMs = 60 * 1000
 const messageUnreadCount = ref(0)
@@ -818,7 +788,6 @@ const MY_PENDING_RECTIFICATION_REFRESH_EVENT = 'my-pending-rectification-refresh
 const BIRTHDAY_BLESSING_PREVIEW_EVENT = 'birthday-blessing-preview'
 const idleActivityEvents = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'input']
 const floatingModalCloseButtonSelector = [
-  '.login-version-dialog-header > button',
   '.image-modal-header > button',
   '.dialog-header > button',
   '.dialog-head > button',
@@ -833,7 +802,6 @@ const floatingModalCloseButtonSelector = [
   '.mobile-detail-sheet > .modal-close'
 ].join(',')
 const floatingModalPanelSelector = [
-  '.login-version-dialog',
   '.image-modal-content',
   '.dialog-card',
   '.modal-panel',
@@ -2215,7 +2183,6 @@ const handleLogout = async () => {
   box-sizing: border-box;
 }
 
-.login-version-dialog-header,
 .image-modal-header,
 .dialog-header,
 .dialog-head,
@@ -2233,7 +2200,6 @@ const handleLogout = async () => {
   -webkit-backdrop-filter: none !important;
 }
 
-.login-version-dialog-header > button,
 .image-modal-header > button,
 .dialog-header > button,
 .dialog-head > button,
@@ -2274,7 +2240,6 @@ const handleLogout = async () => {
   transform: translate(-50%, -50%);
 }
 
-.login-version-dialog-header > button::before,
 .image-modal-header > button::before,
 .dialog-header > button::before,
 .dialog-head > button::before,
@@ -2294,7 +2259,6 @@ const handleLogout = async () => {
   line-height: 1;
 }
 
-.login-version-dialog-header > button:hover:not(:disabled),
 .image-modal-header > button:hover:not(:disabled),
 .dialog-header > button:hover:not(:disabled),
 .dialog-head > button:hover:not(:disabled),
@@ -2313,7 +2277,6 @@ const handleLogout = async () => {
   transform: translate(-50%, -50%) scale(1.04);
 }
 
-.login-version-dialog-header > button:disabled,
 .image-modal-header > button:disabled,
 .dialog-header > button:disabled,
 .dialog-head > button:disabled,
@@ -2333,7 +2296,6 @@ const handleLogout = async () => {
 
 @media (max-width: 768px) {
 
-  .login-version-dialog-header > button,
   .image-modal-header > button,
   .dialog-header > button,
   .dialog-head > button,
@@ -2354,7 +2316,6 @@ const handleLogout = async () => {
     min-height: 44px !important;
   }
 
-  .login-version-dialog-header > button::before,
   .image-modal-header > button::before,
   .dialog-header > button::before,
   .dialog-head > button::before,
@@ -2665,25 +2626,6 @@ textarea {
   font-weight: 900;
 }
 
-.login-version-history-btn {
-  width: fit-content;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(147, 197, 253, 0.24);
-  background: rgba(255, 255, 255, 0.08);
-  color: #dbeafe;
-  font-size: 12px;
-  font-weight: 900;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.login-version-history-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(147, 197, 253, 0.38);
-}
-
 .login-card {
   padding: 42px 38px;
   display: flex;
@@ -2722,127 +2664,6 @@ textarea {
   margin: 0;
   font-size: 14px;
   color: var(--text-sub);
-}
-
-.login-version-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 1400;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 22px;
-  background: rgba(15, 23, 42, 0.46);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-.login-version-dialog {
-  width: min(860px, calc(100vw - 44px));
-  max-height: min(720px, calc(100vh - 44px));
-  overflow: auto;
-  border-radius: 28px;
-  background:
-    radial-gradient(circle at top right, rgba(37, 99, 235, 0.11), transparent 34%),
-    #fff;
-  border: 1px solid rgba(203, 213, 225, 0.9);
-  box-shadow: 0 30px 80px rgba(15, 23, 42, 0.26);
-}
-
-.login-version-dialog-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 24px 24px 18px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(226, 232, 240, 0.82);
-}
-
-.login-version-dialog-header span {
-  display: inline-flex;
-  margin-bottom: 8px;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-}
-
-.login-version-dialog-header h2 {
-  margin: 0;
-  color: #0f172a;
-  font-size: 24px;
-  letter-spacing: -0.6px;
-}
-
-.login-version-close {
-  width: 38px;
-  height: 38px;
-  border-radius: 14px;
-  border: 1px solid #dbe4ee;
-  background: #f8fafc;
-  color: #334155;
-  font-size: 24px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.login-version-history {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px 24px 24px;
-}
-
-.login-version-history-item {
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
-  gap: 22px;
-  padding: 18px;
-  border-radius: 22px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-}
-
-.login-version-history-main strong {
-  display: block;
-  margin-bottom: 6px;
-  color: #1d4ed8;
-  font-size: 22px;
-  line-height: 1;
-  font-weight: 900;
-}
-
-.login-version-history-main span {
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.login-version-history-content h3 {
-  margin: 0 0 8px;
-  color: #0f172a;
-  font-size: 18px;
-}
-
-.login-version-history-content p {
-  margin: 0 0 12px;
-  color: #475569;
-  font-size: 14px;
-  line-height: 1.75;
-}
-
-.login-version-history-content ul {
-  margin: 0;
-  padding-left: 18px;
-  color: #334155;
-  font-size: 14px;
-  line-height: 1.85;
 }
 
 .form-item {
@@ -4856,11 +4677,6 @@ textarea:focus {
     padding-top: 10px;
   }
 
-  .login-version-history-btn {
-    height: 30px;
-    padding: 0 10px;
-  }
-
   .login-card {
     flex: none;
     justify-content: flex-start;
@@ -4888,35 +4704,6 @@ textarea:focus {
 
   .login-btn {
     height: 48px;
-  }
-
-  .login-version-modal {
-    align-items: flex-end;
-    padding: 12px;
-  }
-
-  .login-version-dialog {
-    width: 100%;
-    max-height: calc(100vh - 24px);
-    border-radius: 24px;
-  }
-
-  .login-version-dialog-header {
-    padding: 20px 18px 16px;
-  }
-
-  .login-version-dialog-header h2 {
-    font-size: 21px;
-  }
-
-  .login-version-history {
-    padding: 16px 18px 18px;
-  }
-
-  .login-version-history-item {
-    grid-template-columns: 1fr;
-    gap: 12px;
-    padding: 16px;
   }
 
   .force-password-overlay {

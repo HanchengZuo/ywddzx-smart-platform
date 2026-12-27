@@ -73,10 +73,10 @@
           </div>
           <div class="export-field-actions">
             <span>已选 {{ selectedExportFieldCount }} / {{ exportFieldOptions.length }}</span>
-            <button class="btn btn-secondary btn-sm" type="button" :disabled="Boolean(exportDialog.taskId || exportDialog.submitting)"
-              @click="setAllExportFields(true)">一键全选</button>
-            <button class="btn btn-secondary btn-sm" type="button" :disabled="Boolean(exportDialog.taskId || exportDialog.submitting)"
-              @click="invertExportFields">一键反选</button>
+            <InspectionButton compact type="button" :disabled="Boolean(exportDialog.taskId || exportDialog.submitting)"
+              @click="setAllExportFields(true)">一键全选</InspectionButton>
+            <InspectionButton compact type="button" :disabled="Boolean(exportDialog.taskId || exportDialog.submitting)"
+              @click="invertExportFields">一键反选</InspectionButton>
           </div>
         </div>
 
@@ -130,32 +130,33 @@
         <span>{{ ['pending', 'running'].includes(exportDialog.status) ? '任务在后台生成，关闭窗口不影响导出' : exportDialog.status === 'completed' ? '文件已就绪，可下载或重新配置导出' : hasSelectedExportPhotoField ? '含照片 · ' + (exportDialog.photoMode === 'compatible' ? '兼容模式' : '新版嵌入模式') : '仅导出文字数据' }}</span>
       </div>
       <div class="export-action-buttons">
-      <button class="btn btn-secondary" type="button" :disabled="exportDialog.submitting"
+      <InspectionButton type="button" :disabled="exportDialog.submitting"
         @click="closeExportDialog">
         关闭
-      </button>
-      <button v-if="exportDialog.taskId && ['completed', 'failed'].includes(exportDialog.status)"
-        class="btn btn-secondary" type="button" :disabled="exportDialog.downloading"
+      </InspectionButton>
+      <InspectionButton v-if="exportDialog.taskId && ['completed', 'failed'].includes(exportDialog.status)"
+        type="button" :disabled="exportDialog.downloading"
         @click="resetExportDialogForCurrentFilters">
         重新按当前筛选导出
-      </button>
-      <button v-if="exportDialog.status !== 'completed'" class="btn btn-primary" type="button"
+      </InspectionButton>
+      <InspectionButton kind="primary" v-if="exportDialog.status !== 'completed'" type="button"
         :disabled="exportDialog.submitting || exportDialog.status === 'pending' || exportDialog.status === 'running'"
         @click="submitIssueExportTask">
         {{ exportDialog.submitting || exportDialog.status === 'pending' || exportDialog.status === 'running' ?
           '生成中...'
           : '生成 Excel' }}
-      </button>
-      <button v-else class="btn btn-primary" type="button" :disabled="exportDialog.downloading"
+      </InspectionButton>
+      <InspectionButton kind="primary" v-else type="button" :disabled="exportDialog.downloading"
         @click="downloadIssueExport">
         {{ exportDialog.downloading ? '准备下载...' : '下载Excel文件' }}
-      </button>
+      </InspectionButton>
       </div>
     </footer>
   </dialog>
 </template>
 
 <script setup>
+import InspectionButton from '@/components/InspectionButton.vue'
 import { computed, nextTick, onBeforeUnmount, ref, toRefs, watch } from 'vue'
 import axios from 'axios'
 import { issueExportFilterChips, beginIssueExportDownload } from '@/utils/issueExport'
@@ -445,40 +446,6 @@ defineExpose({ open: openExportDialog, visible: computed(() => exportDialog.valu
 </script>
 
 <style scoped>
-.btn {
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 10px;
-  border: 1px solid #d1d5db;
-  background: #fff;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.btn-sm {
-  height: 34px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.btn-primary {
-  border-color: #1d4ed8;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  color: #fff;
-  font-weight: 800;
-  box-shadow: 0 10px 22px rgba(37, 99, 235, 0.2);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
-}
-.btn-secondary { color: #334155; font-weight: 700; }
-.btn:disabled { cursor: not-allowed; opacity: .55; }
 .image-modal-content {
   width: min(1000px, 100%);
   background: #fff;

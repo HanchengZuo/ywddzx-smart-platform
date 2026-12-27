@@ -98,17 +98,17 @@
         </div>
         <div class="filter-head-actions">
           <span v-if="activeFilterCount" class="active-filter-pill">已选 {{ activeFilterCount }} 项</span>
-          <button v-if="isMobileView && !isReviewQueue" class="btn btn-secondary mobile-filter-toggle" type="button"
-            @click="showMobileFilters = !showMobileFilters">
+          <InspectionButton kind="filter" v-if="isMobileView && !isReviewQueue" class="mobile-filter-toggle" type="button"
+            @click="showMobileFilters = !showMobileFilters" :aria-expanded="showMobileFilters">
             {{ showMobileFilters ? '收起筛选' : '展开筛选' }}
-          </button>
+          </InspectionButton>
         </div>
       </div>
 
       <FilterSummary :fields="filterSummaryFields" :manual="isMobileReview" />
       <div v-if="isMobileReview && notificationIssueId" class="review-scope-heading">
         <span class="handoff-badge">已定位问题 #{{ notificationIssueId }}</span>
-        <button class="btn btn-secondary btn-sm" type="button" @click="clearReviewFocus">清除定位</button>
+        <InspectionButton compact type="button" @click="clearReviewFocus">清除定位</InspectionButton>
       </div>
 
       <div v-if="currentRole === 'station_manager'" class="filter-grid">
@@ -166,9 +166,9 @@
               @focusin="cancelReviewLocation" />
             <div v-if="!notificationIssueId" class="review-station-location">
               <span role="status">{{ reviewLocationHint }}</span>
-              <button type="button" :disabled="reviewLocating" @click="locateReviewStation(true)">
+              <InspectionButton kind="refresh" compact type="button" :disabled="reviewLocating" @click="locateReviewStation(true)">
                 {{ reviewLocating ? '定位中…' : '重新定位' }}
-              </button>
+              </InspectionButton>
             </div>
           </template>
           <FilterMultiSelect v-else-if="reviewMultiOptions[key]" v-model="filters[key]" :options="reviewMultiOptions[key]" :placeholder="isMobileReview ? '搜索并多选' + label : undefined" />
@@ -180,16 +180,16 @@
         </div>
       </div>
       <div class="filter-actions">
-        <button class="btn btn-secondary" type="button" @click="resetFilters">重置筛选</button>
-        <button class="btn" :class="isMobileReview ? 'btn-primary' : 'btn-secondary'" type="button" @click="isReviewQueue ? applyFilters() : fetchMyIssues()" :disabled="loading">
+        <InspectionButton kind="reset" type="button" @click="resetFilters">重置筛选</InspectionButton>
+        <InspectionButton :kind="isReviewQueue ? 'search' : 'refresh'" type="button" @click="isReviewQueue ? applyFilters() : fetchMyIssues()" :disabled="loading">
           {{ isReviewQueue ? loading ? '筛选加载中...' : '开始筛选' : loading ? '刷新中...' : '刷新数据' }}
-        </button>
+        </InspectionButton>
       </div>
       <p v-if="optionsLoading" class="queue-hint" role="status">正在准备完整筛选选项，不影响清单加载…</p>
-      <p v-if="optionsError" class="queue-error">{{ optionsError }} <button class="btn btn-secondary" @click="fetchReviewOptions">重试筛选选项</button></p>
+      <p v-if="optionsError" class="queue-error">{{ optionsError }} <InspectionButton kind="reset" @click="fetchReviewOptions">重试筛选选项</InspectionButton></p>
     </div>
     <div v-if="loading && isReviewQueue" class="queue-progress card-surface" role="status" aria-live="polite"><span class="empty-state-orb loading"></span><div><strong>正在查询第 {{ page }} 页</strong><p>按已应用条件检索全部待复核数据，仅返回本页 {{ pageSize }} 条以内的问题。</p></div></div>
-    <div v-if="listError" class="queue-error card-surface" role="alert">{{ listError }} <button class="btn btn-secondary" @click="fetchMyIssues">重试加载</button></div>
+    <div v-if="listError" class="queue-error card-surface" role="alert">{{ listError }} <InspectionButton kind="reset" @click="fetchMyIssues">重试加载</InspectionButton></div>
     <div class="mobile-issue-list">
       <div v-if="isNonOilDepartmentQueue && isMobileView" class="mobile-review-queue card-surface">
         <NonOilReviewQueueSwitch :view="nonOilQueueView" :counts="nonOilWaitingCounts" @select="switchNonOilQueue" />
@@ -206,7 +206,7 @@
         <div class="empty-state-kicker">{{ currentRole === 'station_manager' ? '暂无整改任务' : '暂无复核任务' }}</div>
         <h3>{{ myIssuesEmptyTitle }}</h3>
         <p>{{ myIssuesEmptyDescription }}</p>
-        <button class="btn btn-secondary empty-state-action" type="button" @click="resetFilters">重置筛选</button>
+        <InspectionButton kind="reset" class="empty-state-action" type="button" @click="resetFilters">重置筛选</InspectionButton>
       </div>
 
       <div v-else class="mobile-issue-cards">
@@ -234,7 +234,7 @@
               <div class="mobile-card-standard-box">
                 <div class="mobile-card-standard-preview" :class="{ 'multiline-clamp': !isReviewQueue }">{{ getStandardDetailPreview(item.standard_detail_text, isReviewQueue ? 1 : 3)
                 }}</div>
-                <button class="text-link-btn" type="button" @click="openStandardDetail(item)">查看详情</button>
+                <InspectionButton kind="view" compact class="text-link-btn" type="button" @click="openStandardDetail(item)">查看详情</InspectionButton>
               </div>
             </div>
             <div class="mobile-card-row mobile-card-row-top">
@@ -251,7 +251,7 @@
               <p>{{ reviewReturnReason(item) }}</p>
               <div class="mobile-review-return-foot">
                 <small>{{ returnTime(item) }}</small>
-                <button class="status-flow-link" type="button" @click="openFlowDialog(item)">查看完整流转</button>
+                <InspectionButton kind="history" compact class="status-flow-link" type="button" @click="openFlowDialog(item)">查看完整流转</InspectionButton>
               </div>
             </div>
 
@@ -270,7 +270,7 @@
             </template>
           </div>
 
-          <button v-if="!isReturnedForRectification(item)" class="status-flow-link" type="button" @click="openFlowDialog(item)">查看流转</button>
+          <InspectionButton kind="history" compact v-if="!isReturnedForRectification(item)" class="status-flow-link" type="button" @click="openFlowDialog(item)">查看流转</InspectionButton>
           <div class="mobile-card-images">
             <button class="mobile-image-btn" type="button" @click="preview(resolveImage(item.issue_photo), '问题照片')">
               <img :src="resolveImage(item.issue_photo)" class="mobile-thumb" alt="问题照片" />
@@ -296,15 +296,15 @@
               <strong>督导中心转交</strong>
               <span>{{ item.quality_review_handoff_reason }}</span>
             </div>
-            <button class="btn" :class="reviewIsReadOnly(item) ? 'btn-secondary' : 'btn-primary'" type="button" @click="openActionDrawer(item)"
+            <InspectionButton :kind="reviewIsReadOnly(item) ? 'view' : 'primary'" type="button" @click="openActionDrawer(item)"
               :disabled="(!canSubmitQueue && !reviewIsReadOnly(item)) || (currentRole === 'station_manager' && !isInspectionSigned(item))">
               {{ currentRole === 'station_manager'
                 ? (isReturnedForRectification(item) ? '重新提交整改' : '提交整改')
                 : reviewActionText(item) }}
-            </button>
-            <button v-if="item.can_transfer_to_quality" class="btn btn-secondary" type="button" @click="openTransfer(item)">转交质安部</button>
+            </InspectionButton>
+            <InspectionButton kind="transfer" v-if="item.can_transfer_to_quality" type="button" @click="openTransfer(item)">转交质安部</InspectionButton>
             <template v-if="currentRole === 'station_manager' && item.can_appeal">
-              <button class="btn appeal-action" type="button" :disabled="appealExpired(item)" @click="appealItem = item">{{ appealExpired(item) ? '申诉期限已结束' : '发起申诉' }}</button>
+              <InspectionButton kind="appeal" class="appeal-action" type="button" :disabled="appealExpired(item)" @click="appealItem = item">{{ appealExpired(item) ? '申诉期限已结束' : '发起申诉' }}</InspectionButton>
               <WorkflowDeadline v-if="item.appeal_deadline_enabled" :deadline="item.appeal_deadline_ms" :server-now="item.server_now_ms" title="申诉申请时限"
                 hint="从验收后进入待整改开始计时，逾期不能发起申诉。" expired-hint="申诉入口已关闭，请继续提交整改。"
                 @expired="expiredAppeals.add(appealDeadlineKey(item))" />
@@ -323,16 +323,16 @@
           <select v-model.number="pageSize">
             <option v-for="size in pageSizeOptions" :key="`mobile-${size}`" :value="size">{{ size }}</option>
           </select>
-          <button class="btn btn-secondary" :disabled="page <= 1" @click="prevPage">上一页</button>
+          <InspectionButton :disabled="page <= 1" @click="prevPage">上一页</InspectionButton>
           <div class="page-jump-strip mobile-page-track" :class="{ 'is-scrollable': mobilePageNumbers.length > 5 }"
             aria-label="页码跳转">
-            <button v-for="pageNumber in mobilePageNumbers" :key="`mobile-page-${pageNumber}`" type="button"
+            <InspectionButton kind="page" v-for="pageNumber in mobilePageNumbers" :key="`mobile-page-${pageNumber}`" type="button"
               class="page-number-btn" :class="{ active: pageNumber === page }" @click="goToPage(pageNumber)">
               {{ pageNumber }}
-            </button>
+            </InspectionButton>
           </div>
           <span class="page-total-label">{{ page }} / {{ totalPage }}</span>
-          <button class="btn btn-secondary" :disabled="page >= totalPage" @click="nextPage">下一页</button>
+          <InspectionButton :disabled="page >= totalPage" @click="nextPage">下一页</InspectionButton>
         </div>
       </div>
     </div>
@@ -353,9 +353,9 @@
           <NonOilReviewQueueSwitch v-if="isNonOilDepartmentQueue && !isMobileView" :view="nonOilQueueView"
             :counts="nonOilWaitingCounts" @select="switchNonOilQueue" />
         <div ref="columnSettingsRef" class="column-settings-wrap">
-          <button class="btn btn-secondary column-settings-btn" type="button" :aria-expanded="columnSettingsOpen" @click.stop="toggleColumnSettings">
+          <InspectionButton kind="columns" class="column-settings-btn" type="button" :aria-expanded="columnSettingsOpen" @click.stop="toggleColumnSettings">
             字段显示 <span>{{ visibleMyIssueColumns.length }}/{{ myIssueColumnDefinitions.length }}</span>
-          </button>
+          </InspectionButton>
           <div v-if="columnSettingsOpen" class="column-settings-panel card-surface" @click.stop>
             <div class="column-settings-header">
               <div>
@@ -365,9 +365,9 @@
               <button class="close-btn" type="button" aria-label="关闭字段显示设置" @click="columnSettingsOpen = false">×</button>
             </div>
             <div class="column-settings-actions">
-              <button class="btn btn-primary btn-sm" type="button" @click="showAllMyIssueColumns">全部显示</button>
-              <button class="btn btn-secondary btn-sm" type="button" @click="applyCompactMyIssueColumns">常用精简</button>
-              <button class="btn btn-secondary btn-sm" type="button" @click="resetMyIssueColumns">恢复默认</button>
+              <InspectionButton kind="primary" compact type="button" @click="showAllMyIssueColumns">全部显示</InspectionButton>
+              <InspectionButton compact type="button" @click="applyCompactMyIssueColumns">常用精简</InspectionButton>
+              <InspectionButton compact type="button" @click="resetMyIssueColumns">恢复默认</InspectionButton>
             </div>
             <div class="column-settings-groups">
               <section v-for="group in groupedMyIssueColumns" :key="group.name" class="column-settings-group">
@@ -382,7 +382,7 @@
             </div>
           </div>
         </div>
-          <button v-if="isReviewQueue && !isMobileView" class="btn btn-secondary" type="button" :aria-pressed="tableFullscreen" @click="toggleTableFullscreen">{{ tableFullscreen ? '退出全屏' : '全屏显示' }}</button>
+          <InspectionButton :kind="tableFullscreen ? 'restore' : 'fullscreen'" v-if="isReviewQueue && !isMobileView" type="button" :aria-pressed="tableFullscreen" @click="toggleTableFullscreen">{{ tableFullscreen ? '退出全屏' : '全屏显示' }}</InspectionButton>
       </div>
       </div>
       <div class="table-scroll-wrap">
@@ -435,7 +435,7 @@
                   <div class="standard-detail-box">
                     <div class="standard-detail-preview multiline-clamp">{{ getStandardDetailPreview(item.standard_detail_text)
                     }}</div>
-                    <button class="text-link-btn" type="button" @click="openStandardDetail(item)">查看详情</button>
+                    <InspectionButton kind="view" compact class="text-link-btn" type="button" @click="openStandardDetail(item)">查看详情</InspectionButton>
                   </div>
                 </td>
                 <td v-if="isMyIssueColumnVisible('description')" class="long-text">{{ item.description }}</td>
@@ -473,25 +473,25 @@
                       <p>{{ reviewReturnReason(item) }}</p>
                       <small>{{ returnTime(item) }}</small>
                     </template>
-                    <button v-if="currentRole === 'station_manager' || item.quality_review_handoff_id" class="status-flow-link" type="button"
+                    <InspectionButton kind="history" compact v-if="currentRole === 'station_manager' || item.quality_review_handoff_id" class="status-flow-link" type="button"
                       @click="openFlowDialog(item)">
                       {{ isReturnedForRectification(item) ? '查看完整流转' : '查看流转' }}
-                    </button>
+                    </InspectionButton>
                   </div>
                 </td>
                 <td v-if="isMyIssueColumnVisible('action')" class="nowrap-col action-col">
                   <div class="action-stack">
                   <span v-if="item.non_oil_review_stage" class="handoff-badge">{{ nonOilStageLabel(item) }}</span>
-                  <button class="btn btn-sm" :class="reviewIsReadOnly(item) ? 'btn-secondary' : 'btn-primary'" type="button" @click="openActionDrawer(item)"
+                  <InspectionButton :kind="reviewIsReadOnly(item) ? 'view' : 'primary'" compact type="button" @click="openActionDrawer(item)"
                     :disabled="(!canSubmitQueue && !reviewIsReadOnly(item)) || (currentRole === 'station_manager' && !isInspectionSigned(item))">
                     {{ currentRole === 'station_manager'
                       ? (isReturnedForRectification(item) ? '重新提交整改' : '提交整改')
                       : reviewActionText(item) }}
-                  </button>
-                  <button v-if="item.can_transfer_to_quality" class="btn btn-secondary btn-sm" type="button" @click="openTransfer(item)">转交质安部</button>
+                  </InspectionButton>
+                  <InspectionButton kind="transfer" compact v-if="item.can_transfer_to_quality" type="button" @click="openTransfer(item)">转交质安部</InspectionButton>
                   <span v-if="item.quality_review_handoff_id" class="handoff-badge">督导中心转交</span>
                   <template v-if="currentRole === 'station_manager' && item.can_appeal">
-                    <button class="btn btn-sm appeal-action" type="button" :disabled="appealExpired(item)" @click="appealItem = item">{{ appealExpired(item) ? '申诉期限已结束' : '发起申诉' }}</button>
+                    <InspectionButton kind="appeal" compact class="appeal-action" type="button" :disabled="appealExpired(item)" @click="appealItem = item">{{ appealExpired(item) ? '申诉期限已结束' : '发起申诉' }}</InspectionButton>
                     <WorkflowDeadline v-if="item.appeal_deadline_enabled" :deadline="item.appeal_deadline_ms" :server-now="item.server_now_ms" title="申诉申请时限"
                       hint="到期关闭申诉入口，整改流程继续。" expired-hint="申诉期限已结束，请继续整改。" @expired="expiredAppeals.add(appealDeadlineKey(item))" />
                   </template>
@@ -508,7 +508,7 @@
                     <div class="empty-state-kicker">{{ currentRole === 'station_manager' ? '暂无整改任务' : '暂无复核任务' }}</div>
                     <h3>{{ myIssuesEmptyTitle }}</h3>
                     <p>{{ myIssuesEmptyDescription }}</p>
-                    <button class="btn btn-secondary btn-sm empty-state-action" type="button" @click="resetFilters">重置筛选</button>
+                    <InspectionButton kind="reset" compact class="empty-state-action" type="button" @click="resetFilters">重置筛选</InspectionButton>
                   </div>
                 </td>
               </tr>
@@ -537,15 +537,15 @@
           <select v-model.number="pageSize">
             <option v-for="size in pageSizeOptions" :key="`desktop-${size}`" :value="size">{{ size }}</option>
           </select>
-          <button class="btn btn-secondary" :disabled="page <= 1" @click="prevPage">上一页</button>
+          <InspectionButton :disabled="page <= 1" @click="prevPage">上一页</InspectionButton>
           <div class="page-jump-strip" aria-label="页码跳转">
-            <button v-for="pageNumber in visiblePageNumbers" :key="`desktop-page-${pageNumber}`" type="button"
+            <InspectionButton kind="page" v-for="pageNumber in visiblePageNumbers" :key="`desktop-page-${pageNumber}`" type="button"
               class="page-number-btn" :class="{ active: pageNumber === page }" @click="goToPage(pageNumber)">
               {{ pageNumber }}
-            </button>
+            </InspectionButton>
           </div>
           <span class="page-total-label">{{ page }} / {{ totalPage }}</span>
-          <button class="btn btn-secondary" :disabled="page >= totalPage" @click="nextPage">下一页</button>
+          <InspectionButton :disabled="page >= totalPage" @click="nextPage">下一页</InspectionButton>
         </div>
       </div>
       <div ref="overlayHostRef" class="fullscreen-overlay-host"></div>
@@ -567,8 +567,8 @@
           </div>
           <p v-if="transferError" class="queue-error" role="alert">{{ transferError }}</p>
           <div class="drawer-actions">
-            <button class="btn btn-primary" type="submit" :disabled="transferring || !transferReason.trim()">{{ transferring ? '正在转交…' : '确认转交' }}</button>
-            <button class="btn btn-secondary" type="button" :disabled="transferring" @click="transferItem = null">取消</button>
+            <InspectionButton kind="primary" type="submit" :disabled="transferring || !transferReason.trim()">{{ transferring ? '正在转交…' : '确认转交' }}</InspectionButton>
+            <InspectionButton type="button" :disabled="transferring" @click="transferItem = null">取消</InspectionButton>
           </div>
         </div>
       </form>
@@ -640,23 +640,22 @@
             <div v-if="shouldShowRectificationPhotoUpload" class="form-item">
               <label for="rectification-photo-upload">整改照片 <span class="required-field-tag">必填</span></label>
               <div class="drawer-upload-card">
-                <input id="rectification-photo-upload" class="drawer-upload-input" type="file" accept="image/*" aria-required="true"
+                <input ref="rectificationAlbum" id="rectification-photo-upload" class="drawer-upload-input" type="file" accept="image/*" aria-required="true"
                   @change="handleRectificationFileChange" />
-                <input id="rectification-photo-camera" class="drawer-upload-input" type="file" accept="image/*"
+                <input ref="rectificationCamera" id="rectification-photo-camera" class="drawer-upload-input" type="file" accept="image/*"
                   capture="environment" @change="handleRectificationFileChange" />
 
-                <label for="rectification-photo-upload" class="drawer-upload-dropzone">
+                <div class="drawer-upload-dropzone" @click="$refs.rectificationAlbum.click()">
                   <div class="drawer-upload-icon">↑</div>
                   <div class="drawer-upload-title">选择或更换整改照片</div>
                   <div class="drawer-upload-desc">
                     请上传能够清晰反映整改完成情况的现场照片，建议画面完整、重点明确。
                   </div>
                   <div class="drawer-upload-trigger-group">
-                    <label for="rectification-photo-camera"
-                      class="drawer-upload-trigger drawer-upload-trigger-secondary">拍照上传</label>
-                    <label for="rectification-photo-upload" class="drawer-upload-trigger">相册选择</label>
+                    <InspectionButton @click.stop="$refs.rectificationCamera.click()">拍照上传</InspectionButton>
+                    <InspectionButton kind="primary" @click.stop="$refs.rectificationAlbum.click()">相册选择</InspectionButton>
                   </div>
-                </label>
+                </div>
 
                 <div v-if="actionForm.rectificationPhotoPreview" class="drawer-image-preview-panel">
                   <button type="button" class="drawer-photo-trigger" aria-label="放大整改照片"
@@ -667,12 +666,10 @@
                     <div class="drawer-preview-title">已选择整改照片</div>
                     <div class="drawer-preview-name">{{ actionForm.rectificationPhotoFile?.name || '已上传图片' }}</div>
                     <div class="drawer-preview-actions">
-                      <label for="rectification-photo-camera"
-                        class="btn btn-light btn-sm drawer-preview-btn">重新拍照</label>
-                      <label for="rectification-photo-upload"
-                        class="btn btn-light btn-sm drawer-preview-btn">相册重选</label>
-                      <button class="btn btn-secondary btn-sm drawer-preview-btn" type="button"
-                        @click="clearRectificationFile">移除图片</button>
+                      <InspectionButton compact class="drawer-preview-btn" @click="$refs.rectificationCamera.click()">重新拍照</InspectionButton>
+                      <InspectionButton compact class="drawer-preview-btn" @click="$refs.rectificationAlbum.click()">相册重选</InspectionButton>
+                      <InspectionButton kind="delete" compact class="drawer-preview-btn" type="button"
+                        @click="clearRectificationFile">移除图片</InspectionButton>
                     </div>
                   </div>
                 </div>
@@ -719,15 +716,15 @@
 
           <StationLocationReminder ref="stationLocationRef" :locator="stationLocator" />
           <div class="drawer-actions">
-            <button v-if="!reviewIsReadOnly(actionDrawer.item)" class="btn btn-primary" type="button" @click="submitAction" :disabled="submittingAction || reviewPhotoProcessing">
+            <InspectionButton kind="primary" v-if="!reviewIsReadOnly(actionDrawer.item)" type="button" @click="submitAction" :disabled="submittingAction || reviewPhotoProcessing">
               <span v-if="submittingAction" class="submit-spinner" aria-hidden="true"></span>{{ submittingAction ? '正在提交，请稍候…' : (currentRole === 'station_manager' ? '确认提交整改' : '确认提交复核') }}
-            </button>
-            <button v-if="actionDrawer.item.can_transfer_to_quality" class="btn btn-secondary" type="button"
-              :disabled="submittingAction || reviewPhotoProcessing" @click="openTransferFromReview">转交质安部</button>
-            <button v-if="actionDrawer.item.can_transfer_to_field && !reviewIsReadOnly(actionDrawer.item)" class="btn btn-secondary" type="button"
-              :disabled="submittingAction || reviewPhotoProcessing" @click="openTransferFromReview">转交盛大现场复核</button>
-            <button class="btn btn-secondary" type="button" @click="closeActionDrawer"
-              :disabled="submittingAction">{{ reviewIsReadOnly(actionDrawer.item) ? '关闭' : '取消' }}</button>
+            </InspectionButton>
+            <InspectionButton kind="transfer" v-if="actionDrawer.item.can_transfer_to_quality" type="button"
+              :disabled="submittingAction || reviewPhotoProcessing" @click="openTransferFromReview">转交质安部</InspectionButton>
+            <InspectionButton kind="transfer" v-if="actionDrawer.item.can_transfer_to_field && !reviewIsReadOnly(actionDrawer.item)" type="button"
+              :disabled="submittingAction || reviewPhotoProcessing" @click="openTransferFromReview">转交盛大现场复核</InspectionButton>
+            <InspectionButton type="button" @click="closeActionDrawer"
+              :disabled="submittingAction">{{ reviewIsReadOnly(actionDrawer.item) ? '关闭' : '取消' }}</InspectionButton>
           </div>
 
         </div>
@@ -766,6 +763,7 @@
 </template>
 
 <script setup>
+import InspectionButton from '@/components/InspectionButton.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import TableHorizontalNavigator from '@/components/TableHorizontalNavigator.vue'
@@ -1873,16 +1871,7 @@ onBeforeUnmount(() => {
   color: #466278;
   font-size: 12px;
 }
-.review-station-location button {
-  flex: none;
-  padding: 7px 11px;
-  font-size: 13px;
-  font-weight: 700;
-  background: #effbf8;
-  border: 1px solid #a7e4d8;
-  border-radius: 10px;
-  color: #0f766e;
-}
+.review-station-location .btn { flex: none; width: auto; }
 .review-overview { overflow:hidden; border:1px solid #cfdde6; border-radius:18px; background:#fff; }
 .review-overview-main { display:flex; justify-content:space-between; align-items:center; gap:24px; padding:24px 28px; color:#fff; background:linear-gradient(112deg,#123552,#216779); }
 .review-overview-kicker { color:#b9dce6; font-size:12px; font-weight:600; letter-spacing:.08em; }
@@ -1921,14 +1910,7 @@ onBeforeUnmount(() => {
 .scope-checklists > span { display:inline-flex; align-items:center; gap:5px; padding:6px 10px; border:1px solid #cbdde8; border-radius:8px; background:#eaf3f8; color:#244e69; font-size:12px; font-weight:600; line-height:1.5; }
 .scope-checklists small { color:#64748b; font-weight:400; }
 .table-view-actions {
-  --review-tool-height: 38px;
-  --review-tool-font: 13px;
   display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap;
-}
-.table-view-actions > .btn, .table-view-actions .column-settings-btn {
-  display:inline-flex; align-items:center; gap:6px; height:var(--review-tool-height);
-  padding:6px 11px; border-radius:10px; font-size:var(--review-tool-font); font-weight:700;
-  line-height:1.3; white-space:nowrap;
 }
 .mobile-review-queue { padding:10px; }
 .review-table-card .table-scroll { max-height:none; overflow-x:auto; }
@@ -1949,9 +1931,6 @@ onBeforeUnmount(() => {
 .queue-progress .empty-state-orb { flex: 0 0 30px; width: 30px; height: 30px; margin: 0; }
 .queue-progress p { margin: 4px 0 0; color: #64748b; font-size: 13px; }
 .action-stack { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-.action-stack .btn.appeal-action { margin: 0; color: #fff; background: #dc3545; border-color: #dc3545; }
-.action-stack .btn.appeal-action:hover { background: #bd2433; border-color: #bd2433; }
-.action-stack .btn.appeal-action:disabled { background: #e2e8f0; border-color: #cbd5e1; color: #64748b; cursor: not-allowed; }
 .review-date-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .review-date-range input { flex: 1 1 120px; min-width: 0; width: 100%; }
 
@@ -2600,13 +2579,6 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.column-settings-btn {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-.column-settings-btn span { font-variant-numeric: tabular-nums; }
-
 .column-settings-panel {
   position: absolute;
   top: calc(100% + 12px);
@@ -2795,22 +2767,6 @@ onBeforeUnmount(() => {
   font-size: 11px;
 }
 
-.status-flow-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 900;
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.status-flow-link:hover {
-  color: #1d4ed8;
-  text-decoration: underline;
-}
-
 .action-lock-tip {
   margin-top: 6px;
   font-size: 12px;
@@ -2854,16 +2810,6 @@ onBeforeUnmount(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-.text-link-btn {
-  border: none;
-  background: transparent;
-  padding: 0;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
 }
 
 .thumb {
@@ -2944,67 +2890,10 @@ onBeforeUnmount(() => {
   padding: 2px;
 }
 
-.page-number-btn {
-  min-width: 36px;
-  height: 36px;
-  border: 1px solid #dbe4ee;
-  border-radius: 10px;
-  background: #fff;
-  color: #475569;
-  font-size: 13px;
-  font-weight: 900;
-  cursor: pointer;
-  flex: 0 0 auto;
-}
-
-.page-number-btn.active {
-  border-color: #2563eb;
-  background: #2563eb;
-  color: #fff;
-  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.18);
-}
-
 .page-total-label {
   color: #64748b;
   font-size: 13px;
   font-weight: 800;
-}
-
-.btn {
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 10px;
-  border: 1px solid #d1d5db;
-  background: #fff;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.btn-sm {
-  height: 34px;
-  padding: 0 12px;
-  font-size: 13px;
-}
-
-.btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #fff;
-}
-
-.btn-primary:hover {
-  background: #1d4ed8;
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background: #f8fafc;
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 
 .empty-row {
@@ -3456,36 +3345,6 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-.drawer-upload-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 96px;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 10px;
-  background: #2563eb;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.drawer-upload-trigger-secondary {
-  background: #eef4ff;
-  color: #1d4ed8;
-  border: 1px solid #bfd3ff;
-}
-
-.drawer-upload-trigger:hover {
-  filter: brightness(0.98);
-}
-
-.drawer-upload-trigger-secondary:hover {
-  background: #e0edff;
-  border-color: #93c5fd;
-}
-
 .drawer-photo-skip-note {
   margin-top: -2px;
   padding: 14px 16px;
@@ -3778,19 +3637,18 @@ onBeforeUnmount(() => {
     font-size: 15px;
   }
 
-  .filter-actions,
   .drawer-actions {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .mobile-review-filters .filter-actions {
+  .filter-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
 
-  .mobile-review-filters .filter-actions .btn {
+  .filter-actions .btn {
     min-height: 44px;
     width: 100%;
   }
