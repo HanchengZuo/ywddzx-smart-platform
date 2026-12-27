@@ -34882,6 +34882,8 @@ from inspection_schedule import register_inspection_schedule, sync_personnel_pla
 
 
 register_inspection_schedule(app, connect=get_db_connection, has_permission=has_permission)
+from schedule_calendar import register_schedule_calendar, start_calendar_worker
+register_schedule_calendar(app, get_db_connection, has_permission)
 from inspection_schedule_dispatch import register_schedule_dispatch
 register_schedule_dispatch(app, connect=get_db_connection, has_permission=has_permission)
 from staff_availability import register_staff_availability
@@ -34985,5 +34987,6 @@ push_recipients = recipient_resolver(can_sign=can_sign_inspection_records,has_pe
 
 if __name__ == "__main__":
     from web_push_worker import start_push_worker
+    start_calendar_worker(get_db_connection)
     start_push_worker(get_db_connection, app.config['SECRET_KEY'], app.logger, recipients=push_recipients)
     app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False)

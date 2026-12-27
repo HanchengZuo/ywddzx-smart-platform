@@ -47,9 +47,9 @@ class FutureSchedulingTests(unittest.TestCase):
 
     def prepare(self,*days,more_stations=False):
         for day in days:
-            self.cur.execute('''INSERT INTO staff_availability(person_name,day,available,revision,updated_by)
-              SELECT person_name,%s,available,1,1 FROM staff_availability WHERE day='2026-10-19'
-              ON CONFLICT(person_name,day) DO UPDATE SET available=EXCLUDED.available''',(day,))
+            self.cur.execute('''INSERT INTO staff_availability(user_id,person_name,day,available,revision,updated_by)
+              SELECT user_id,person_name,%s,available,1,1 FROM staff_availability WHERE day='2026-10-19'
+              ON CONFLICT(user_id,day) DO UPDATE SET available=EXCLUDED.available''',(day,))
         if more_stations:
             from inspection_schedule_catalog import roster
             for uid,(region,name) in enumerate(list(roster('offline'))[:40],100):
@@ -85,15 +85,19 @@ class FutureSchedulingTests(unittest.TestCase):
             result.append([r['item'] for r in self.cur.fetchall()])
         return result
 
-    def test_only_fully_confirmed_working_dates_are_selectable_and_permissions_remain_independent(self):
+    def test_published_workdays_default_to_available_and_permissions_remain_independent(self):
         self.prepare('2026-10-20','2026-10-21','2026-10-24','2027-01-04')
+        self.cur.execute("DELETE FROM quality_work_calendar WHERE day='2027-01-04'")
         self.cur.execute("DELETE FROM staff_availability WHERE day='2026-10-21' AND person_name='吕泽昆'")
         self.admin.commit()
         response=self.client.get('/api/staff-availability/inspection-dates')
         self.assertEqual(response.status_code,200,response.json)
-        self.assertEqual([d['day'] for d in response.json['dates']],['2026-10-19','2026-10-20'])
+        dates=[d['day'] for d in response.json['dates']]
+        self.assertEqual(dates[:3],['2026-10-19','2026-10-20','2026-10-21'])
+        self.assertNotIn('2026-10-24',dates)
+        self.assertNotIn('2027-01-04',dates)
         self.assertEqual(response.headers['Cache-Control'],'private, no-store')
-        self.assertEqual(self.post(day='2026-10-21').status_code,409)
+        self.assertEqual(self.post(day='2026-10-21').status_code,200)
         self.assertEqual(self.post(day='2026-10-24').status_code,400)
         self.assertEqual(self.post(day='2027-01-04').status_code,400)
         self.assertEqual(self.client.get('/api/inspection-schedule/inspection-dates').json['dates'],[])

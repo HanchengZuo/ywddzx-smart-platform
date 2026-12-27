@@ -67,7 +67,7 @@
         </p>
       </details>
       <p v-if="board && !board.calendar_known" class="warning">
-        此周官方工作日日历不完整，未发布的日期不会猜测为工作日。请同步法定节假日日历后再安排。
+        本周日历尚未补齐，暂只显示已核实的工作日。可请排班人员在「巡检排班 → 工作日历」中立即更新。
       </p>
       <p v-if="board && !board.people.length" class="warning">暂无参与人员，请在用户数据管理中开启“参与巡检排班”。</p>
       <div v-if="error" class="error" role="alert">
