@@ -70,6 +70,8 @@ class AreaPolicyTests(unittest.TestCase):
             ('GET','/api/station-map/1/issues'): 'get_station_map_issues',
             ('GET','/api/event-feed'): 'get_event_feed',
             ('GET','/api/inspection-table-originals'): 'get_inspection_table_originals',
+            ('GET','/api/inspection-table-originals/1/external-standards/export'): 'export_inspection_table_external_standards',
+            ('POST','/api/inspection-table-originals/external-standards/export'): 'export_inspection_table_external_standards',
             ('GET','/api/checklist-versions/1/original'): 'version_original',
             ('GET','/api/operations/expert/meta'): 'expert_meta',
             ('POST','/api/operations/expert/questions'): 'expert_questions',

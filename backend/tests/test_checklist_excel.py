@@ -27,6 +27,79 @@ def fill(template, cells):
     return output.getvalue()
 
 
+class ExportTest(unittest.TestCase):
+    def test_separate_sheets_keep_version_columns_and_literal_values(self):
+        name = "检查表/名称:[]?" * 5
+        a = dict(VERSION, table_name=name, is_active=True,
+                 rows=[dict(standard_id=100, topic='=1+1', notes='换行\n' + '长文本' * 20)])
+        b = dict(a, version_number=1, is_active=False, fields=[VERSION['fields'][0]],
+                 rows=[dict(standard_id=99, topic='001')])
+        book = load_workbook(excel.make_export([a, b, dict(b, table_name=name + '乙')], str))
+        self.assertEqual(len(book.worksheets), 3)
+        self.assertTrue(all(len(s.title) <= 31 and '/' not in s.title for s in book))
+        current, old, duplicate = book.worksheets
+        self.assertTrue(current.title.endswith('v2'))
+        self.assertNotEqual(old.title, duplicate.title)
+        self.assertIn('当前启用', current['A2'].value)
+        self.assertIn('未启用', old['A2'].value)
+        self.assertEqual([c.value for c in current[3]], ['外部规范ID', '检查主题', '评分说明'])
+        self.assertEqual([c.value for c in old[4]], [99, '001'])
+        self.assertEqual((current['B4'].value, current['B4'].data_type), ('=1+1', 's'))
+        self.assertEqual(current.freeze_panes, 'B4')
+        self.assertEqual(current.auto_filter.ref, 'A3:C4')
+        self.assertEqual(current['C4'].border.right.style, 'thin')
+        self.assertGreater(current.row_dimensions[4].height, old.row_dimensions[4].height)
+
+    def test_reject_invalid_selection_and_unauthorized_user(self):
+        import app as api
+        for ids in (None, '1', [], [False], [0], [1.2], [None], [2**35]):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                api.checklist_export_versions(None, ids)
+        with api.app.test_request_context('/api/inspection-table-originals/external-standards/export',
+                                          method='POST', json={'version_ids': [1]}), \
+                patch.object(api, 'get_current_request_user', return_value={'id': 17}), \
+                patch.object(api, 'get_db_connection'), patch.object(api, 'can_view_checklist_originals', return_value=False):
+            self.assertEqual(api.export_inspection_table_external_standards()[1], 403)
+
+    @unittest.skipUnless(os.getenv('CHECKLIST_EXPORT_DB_TEST') == '1', 'isolated PostgreSQL temporary tables')
+    def test_batch_endpoint_keeps_physical_data_in_its_own_version(self):
+        import app as api
+        from psycopg2.extras import Json
+        conn = api.get_db_connection()
+        self.addCleanup(conn.close)
+        cur = conn.cursor()
+        cur.execute("""
+            CREATE TEMP TABLE inspection_tables(id int, table_name text, table_code text, is_active bool, active_version_id int);
+            CREATE TEMP TABLE inspection_checklist_versions(id int, inspection_table_id int, version_number int, version_name text, fields jsonb);
+            CREATE TEMP TABLE checklist_standard_registry(standard_id int, inspection_table_id int, checklist_version_id int, is_deleted bool);
+            CREATE TEMP TABLE inspection_table_qa_test(standard_id int, topic text, notes text);
+            CREATE TEMP TABLE inspection_table_qa_other(standard_id int, notes text);
+            INSERT INTO inspection_tables VALUES (1,'甲表','qa_test',true,2),(2,'乙表','qa_other',true,3);
+            INSERT INTO inspection_checklist_versions VALUES
+                (1,1,1,'旧版',%s),(2,1,2,'新版',%s),(3,2,1,'初版',%s),(4,2,2,'空版',%s);
+            INSERT INTO checklist_standard_registry VALUES (99,1,1,false),(100,1,2,false),(101,1,2,true),(102,2,3,false);
+            INSERT INTO inspection_table_qa_test VALUES (99,'原内容','无关'),(100,'新规范','说明'),(101,'已删','已删');
+            INSERT INTO inspection_table_qa_other VALUES (102,'另一张');
+        """, (Json(VERSION['fields'][:1]), Json(VERSION['fields']), Json(VERSION['fields'][1:]), Json([])))
+        with patch.object(api, 'checklist_physical_table_exists', return_value=True):
+            for ids in ([1, 4], [1, 888]):
+                with self.assertRaises(ValueError):
+                    api.checklist_export_versions(cur, ids)
+            with api.app.test_request_context('/api/inspection-table-originals/external-standards/export',
+                                              method='POST', json={'version_ids': [1, 1, 2, 3]}), \
+                    patch.object(api, 'get_current_request_user', return_value={'id': 17}), \
+                    patch.object(api, 'get_db_connection', return_value=conn), \
+                    patch.object(api, 'can_view_checklist_originals', return_value=True):
+                response = api.export_inspection_table_external_standards()
+        self.assertEqual(response.headers['X-External-Standard-Count'], '3')
+        response.direct_passthrough = False
+        book = load_workbook(BytesIO(response.get_data()))
+        self.assertEqual(book.sheetnames, ['甲表 v2', '甲表 v1', '乙表 v1'])
+        self.assertEqual([[c.value for c in s[4]] for s in book],
+                         [[100, '新规范', '说明'], [99, '原内容'], [102, '另一张']])
+        self.assertTrue(all(s.max_row == 4 for s in book))
+
+
 class TemplateTest(unittest.TestCase):
     def setUp(self):
         self.template = excel.make_template(VERSION, 'test').getvalue()

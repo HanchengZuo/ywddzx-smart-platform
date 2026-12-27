@@ -3,12 +3,14 @@ import hashlib
 import hmac
 import json
 import re
+from unicodedata import east_asian_width
 from datetime import date, datetime, time
 from io import BytesIO
 from zipfile import ZipFile
 
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font, PatternFill, Protection
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Protection, Side
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.utils import get_column_letter
 from psycopg2 import sql
 from psycopg2.extras import Json, execute_values
@@ -23,6 +25,111 @@ MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 class InvalidTemplate(ValueError):
     pass
+
+
+def _sheet_name(name, version, used):
+    base = re.sub(r'[\\/:*?\[\]]', '_', name).strip(" '") or '检查表'
+    index = 1
+    while True:
+        suffix = f' v{version}' + (f' ({index})' if index > 1 else '')
+        title = base[:31 - len(suffix)].rstrip() + suffix
+        if title.casefold() not in used:
+            used.add(title.casefold())
+            return title
+        index += 1
+
+
+def _text_width(line):
+    return sum(2 if east_asian_width(c) in 'WFA' else 1 for c in line)
+
+
+def make_export(editions, sanitize):
+    """A readable reference workbook, distinct from the signed import template."""
+    def text(value):
+        clean = ILLEGAL_CHARACTERS_RE.sub('', sanitize(str(value)) if value is not None else '')
+        if len(clean) > 32767:
+            raise ValueError('规范内容超过 Excel 单元格上限，无法完整导出。')
+        return clean if clean.strip() else '-'
+
+    def font(color, size=10, bold=False):
+        return Font(name='微软雅黑', size=size, color=color, bold=bold)
+
+    book = Workbook()
+    book.remove(book.active)
+    book.properties.title = '检查表外部规范'
+    book.properties.creator = '业务督导中心数智管理平台'
+    edge = Side(style='thin', color='CDDDE5')
+    border = Border(left=edge, right=edge, top=edge, bottom=edge)
+    center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    left = Alignment(horizontal='left', vertical='center', wrap_text=True, indent=1)
+    zebra = [PatternFill('solid', fgColor=c) for c in ('FFFFFF', 'F3F8FB')]
+    body_font = font('243B50')
+    used = set()
+    for edition in editions:
+        name = text(edition['table_name'])
+        number = edition['version_number']
+        active = edition['is_active']
+        accent = '08756C' if active else '506784'
+        status = '当前启用' if active else '历史 / 未启用'
+        sheet = book.create_sheet(_sheet_name(name, number, used))
+        sheet.sheet_properties.tabColor = accent
+        sheet.sheet_view.showGridLines = False
+        sheet.freeze_panes = 'B4'
+        sheet.print_title_rows = '1:3'
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+        sheet.page_setup.orientation = 'landscape'
+        sheet.page_setup.fitToWidth = 1
+        sheet.page_setup.fitToHeight = 0
+        sheet.oddFooter.center.text = '第 &P 页 / 共 &N 页'
+        fields = edition['fields']
+        rows = edition['rows']
+        labels = ['外部规范ID', *(text(f['field_label']) for f in fields)]
+        values = [[int(r['standard_id']), *(text(r[f['field_key']]) for f in fields)] for r in rows]
+        subtitles = [
+            (f'{name}    /    v{number}', '15344B', font('FFFFFF', 14, True)),
+            (f"{status}    ·    {text(edition['version_name'])}    ·    {len(rows)} 条外部规范",
+             'E8F5F2' if active else 'EDF2F8', font(accent, 10, True)),
+        ]
+        for i, (label, color, style) in enumerate(subtitles, 1):
+            sheet.merge_cells(start_row=i, start_column=1, end_row=i, end_column=len(labels))
+            cell = sheet.cell(i, 1, label)
+            cell.data_type = 's'
+            cell.fill = PatternFill('solid', fgColor=color)
+            cell.font, cell.alignment = style, left
+            sheet.row_dimensions[i].height = 36 if i == 1 else 26
+        widths = [17]
+        for j, field in enumerate(fields, 1):
+            widest = max((_text_width(line) for row in values for line in row[j].splitlines()), default=0)
+            cap = 54 if field.get('is_long_text') or widest > 42 else 34
+            widths.append(min(cap, max(16, _text_width(labels[j]) + 7, widest + 5)))
+        for col, label in enumerate(labels, 1):
+            cell = sheet.cell(3, col, label)
+            cell.data_type = 's'
+            cell.font, cell.alignment, cell.border = font('FFFFFF', 11, True), center, border
+            cell.fill = PatternFill('solid', fgColor=accent)
+            sheet.column_dimensions[get_column_letter(col)].width = widths[col - 1]
+        sheet.row_dimensions[3].height = 32
+        id_font = font(accent, 11, True)
+        for i, row in enumerate(values, 4):
+            lines = 1
+            for j, value in enumerate(row, 1):
+                cell = sheet.cell(i, j, value)
+                if j > 1:
+                    # Never let Excel interpret standard text as formulas or error codes.
+                    cell.data_type = 's'
+                    capacity = widths[j - 1] - 4
+                    lines = max(lines, sum(max(1, (_text_width(line) + capacity - 1) // capacity)
+                                           for line in value.splitlines()))
+                cell.fill, cell.border = zebra[i % 2], border
+                cell.font = id_font if j == 1 else body_font
+                cell.alignment = center if j == 1 or widths[j - 1] <= 18 else left
+            sheet.row_dimensions[i].height = min(408, 12 + 18 * lines)
+        sheet.auto_filter.ref = f'A3:{get_column_letter(len(labels))}{len(rows) + 3}'
+    output = BytesIO()
+    book.save(output)
+    book.close()
+    output.seek(0)
+    return output
 
 
 def schema_id(version, secret):

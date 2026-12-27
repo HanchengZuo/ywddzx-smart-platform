@@ -30,9 +30,10 @@ SPECIALIST_READ_ENDPOINTS = frozenset({
     "list_issue_appeals", "operations",
     "get_station_map", "get_station_map_issues", "get_event_feed",
     "get_inspection_table_originals", "get_inspection_table_fields", "get_external_standards",
-    "get_inspection_table_standards", "export_inspection_table_external_standards", "expert_meta", "expert_question",
+    "get_inspection_table_standards", "expert_meta", "expert_question",
 })
 SPECIALIST_EXPORT_ENDPOINTS = frozenset({
+    "export_inspection_table_external_standards",
     "create_issue_export_task", "get_issue_export_task",
     "prepare_issue_export_download", "download_issue_export_task",
 })

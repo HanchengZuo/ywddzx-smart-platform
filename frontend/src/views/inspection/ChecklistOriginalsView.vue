@@ -11,6 +11,8 @@
         <span class="status-pill success">已上传 {{ uploadedCount }}</span>
         <span class="status-pill standard-count">外部规范 {{ externalStandardCount }}</span>
         <span v-if="canManage && !isMobileView" class="status-pill manager">可维护原件</span>
+        <ChecklistStandardsExport :groups="versionsByTable" :loading="loading"
+          @exported="setActionMessage($event, 'success')" />
       </div>
     </div>
 
@@ -126,11 +128,6 @@
               <p>{{ activeItem.original_filename || '当前检查表暂未上传 PDF 原件。' }}</p>
             </div>
             <div class="preview-actions">
-              <button class="btn btn-primary export-standards-btn" type="button"
-                :disabled="!activeExternalStandards.length || exportingTableId === activeItem.inspection_table_id"
-                @click="exportActiveStandards">
-                {{ exportingTableId === activeItem.inspection_table_id ? '正在导出...' : '导出外部规范' }}
-              </button>
               <a v-if="activeItem.has_pdf" class="btn btn-secondary" :href="activeItem.file_url" target="_blank"
                 rel="noopener">
                 新窗口打开
@@ -252,6 +249,7 @@
 import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ExternalStandardCard from '@/components/ExternalStandardCard.vue'
+import ChecklistStandardsExport from '@/components/ChecklistStandardsExport.vue'
 import { paginateByHeight } from '@/utils/heightPagination'
 import { groupOriginalVersions, selectedOriginalVersions } from '@/utils/checklistOriginalVersions'
 
@@ -266,7 +264,6 @@ try {
 }
 const loading = ref(false)
 const uploadingId = ref(null)
-const exportingTableId = ref(null)
 const pageError = ref('')
 const actionMessage = ref('')
 const actionMessageType = ref('info')
@@ -429,63 +426,6 @@ const formatFileSize = (size) => {
   if (!bytes) return '-'
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
-}
-
-const getExcelDownloadFileName = (disposition, fallback) => {
-  const value = String(disposition || '')
-  const utf8Matched = value.match(/filename\*=UTF-8''([^;]+)/i)
-  const fallbackMatched = value.match(/filename="?([^";]+)"?/i)
-  const encodedName = utf8Matched?.[1] || fallbackMatched?.[1] || ''
-  try {
-    return decodeURIComponent(encodedName) || fallback
-  } catch {
-    return encodedName || fallback
-  }
-}
-
-const getDownloadErrorMessage = async (error, fallback) => {
-  const data = error?.response?.data
-  if (data instanceof Blob) {
-    try {
-      const payload = JSON.parse(await data.text())
-      return payload.error || payload.message || fallback
-    } catch {
-      return fallback
-    }
-  }
-  return data?.error || data?.message || fallback
-}
-
-const exportActiveStandards = async () => {
-  const item = activeItem.value
-  if (!item?.inspection_table_id || !activeExternalStandards.value.length) {
-    setActionMessage('当前检查表暂无可导出的外部规范。', 'error')
-    return
-  }
-
-  try {
-    exportingTableId.value = item.inspection_table_id
-    const response = await axios.get(
-      `/api/inspection-table-originals/${item.logical_table_id}/external-standards/export`,
-      { responseType: 'blob', params: { version_id: item.version_id } }
-    )
-    const blobUrl = window.URL.createObjectURL(response.data)
-    const link = document.createElement('a')
-    link.href = blobUrl
-    link.download = getExcelDownloadFileName(
-      response.headers?.['content-disposition'],
-      `${item.table_name || '检查表'}_外部规范.xlsx`
-    )
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.URL.revokeObjectURL(blobUrl)
-    setActionMessage(`已导出 ${activeExternalStandards.value.length} 条外部规范。`, 'success')
-  } catch (error) {
-    setActionMessage(await getDownloadErrorMessage(error, '外部规范导出失败，请稍后重试。'), 'error')
-  } finally {
-    exportingTableId.value = null
-  }
 }
 
 const selectItem = (item) => {
@@ -744,6 +684,7 @@ onBeforeUnmount(() => {
 }
 
 .header-badges {
+  align-items: center;
   display: flex;
   justify-content: flex-end;
   gap: 10px;
@@ -940,10 +881,6 @@ onBeforeUnmount(() => {
   gap: 10px;
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-.export-standards-btn {
-  min-width: 132px;
 }
 
 .pdf-preview-shell {

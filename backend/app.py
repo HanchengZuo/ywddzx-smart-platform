@@ -3722,94 +3722,51 @@ def fetch_checklist_standard_rows(cur, physical_table_name, fields):
     return [dict(row) for row in cur.fetchall()]
 
 
-def build_checklist_external_standards_workbook(checklist, fields, rows):
-    try:
-        from openpyxl import Workbook
-        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-        from openpyxl.utils import get_column_letter
-    except ImportError as exc:
-        raise RuntimeError("服务器缺少 openpyxl 组件，暂时无法导出 Excel。") from exc
+def checklist_export_versions(cur, version_ids):
+    if not isinstance(version_ids, list) or not version_ids:
+        raise ValueError("请至少选择一个检查表版本。")
+    if any(type(vid) is not int or not 0 < vid <= 2147483647 for vid in version_ids):
+        raise ValueError("检查表版本参数不正确。")
+    selected = list(dict.fromkeys(version_ids))
+    cur.execute("""
+        SELECT v.id, v.version_number, v.version_name, v.fields, t.table_code, t.table_name,
+               t.id AS inspection_table_id, (t.is_active AND t.active_version_id = v.id) AS is_active
+        FROM inspection_checklist_versions v
+        JOIN inspection_tables t ON t.id = v.inspection_table_id
+        WHERE v.id = ANY(%s)
+        ORDER BY t.id, v.version_number DESC
+    """, (selected,))
+    editions = [dict(row) for row in cur.fetchall()]
+    if len(editions) != len(selected):
+        raise ValueError("所选版本已变更，请刷新检查表原件库后重新选择。")
 
-    workbook = Workbook()
-    worksheet = workbook.active
-    worksheet.title = "外部规范"
-    worksheet.freeze_panes = "A2"
-    worksheet.sheet_view.showGridLines = False
-    worksheet.print_title_rows = "1:1"
-    worksheet.page_setup.orientation = "landscape"
-    worksheet.page_setup.fitToWidth = 1
-    worksheet.page_setup.fitToHeight = 0
-    worksheet.sheet_properties.pageSetUpPr.fitToPage = True
-
-    display_table_name = sanitize_display_string(checklist.get("table_name") or "检查表")
-    workbook.properties.title = f"{display_table_name}外部规范"
-    workbook.properties.subject = "由检查表拆解得到的外部规范"
-    workbook.properties.creator = "业务督导中心数智管理平台"
-
-    header_fill = PatternFill("solid", fgColor="1D4ED8")
-    header_font = Font(bold=True, color="FFFFFF")
-    thin_border = Border(
-        left=Side(style="thin", color="CBD5E1"),
-        right=Side(style="thin", color="CBD5E1"),
-        top=Side(style="thin", color="CBD5E1"),
-        bottom=Side(style="thin", color="CBD5E1"),
-    )
-    center_alignment = Alignment(vertical="center", horizontal="center", wrap_text=True)
-    text_alignment = Alignment(vertical="center", horizontal="left", wrap_text=True)
-
-    columns = [
-        {"key": "standard_id", "label": "外部规范ID", "is_long_text": False},
-        *[
-            {
-                "key": field["field_key"],
-                "label": field["field_label"],
-                "is_long_text": bool(field.get("is_long_text")),
-            }
-            for field in fields
-        ],
-    ]
-
-    for column_index, column in enumerate(columns, start=1):
-        cell = worksheet.cell(row=1, column=column_index, value=column["label"])
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.border = thin_border
-        cell.alignment = center_alignment
-    worksheet.row_dimensions[1].height = 28
-
-    for row_index, row in enumerate(rows, start=2):
-        for column_index, column in enumerate(columns, start=1):
-            raw_value = row.get(column["key"])
-            if column["key"] == "standard_id":
-                value = int(raw_value) if raw_value is not None else "-"
-            else:
-                value = str(raw_value).strip() if raw_value is not None else ""
-                value = sanitize_display_string(value) if value else "-"
-                if value != "-" and value[:1] in {"=", "+", "-", "@"}:
-                    value = f"'{value}"
-
-            cell = worksheet.cell(row=row_index, column=column_index, value=value)
-            cell.border = thin_border
-            cell.alignment = center_alignment if column["key"] == "standard_id" else text_alignment
-        worksheet.row_dimensions[row_index].height = 34
-
-    last_column = get_column_letter(len(columns))
-    worksheet.auto_filter.ref = f"A1:{last_column}{max(len(rows) + 1, 1)}"
-    worksheet.column_dimensions["A"].width = 16
-    for column_index, column in enumerate(columns[1:], start=2):
-        label_length = len(str(column["label"] or ""))
-        sampled_values = [
-            len(str(row.get(column["key"]) or ""))
-            for row in rows[:200]
-        ]
-        content_width = max(sampled_values, default=0)
-        width_cap = 48 if column["is_long_text"] else 30
-        width = min(max(label_length * 2, content_width + 2, 14), width_cap)
-        if column["is_long_text"]:
-            width = max(width, 34)
-        worksheet.column_dimensions[get_column_letter(column_index)].width = width
-
-    return workbook
+    # Versions of one checklist share physical storage, but not necessarily columns.
+    by_table = {}
+    for edition in editions:
+        edition['rows'] = []
+        by_table.setdefault(edition['inspection_table_id'], {})[edition['id']] = edition
+    for table_id, versions in by_table.items():
+        sample = next(iter(versions.values()))
+        physical = get_physical_table_name_by_code(sample['table_code'])
+        if not physical or not checklist_physical_table_exists(cur, physical):
+            raise ValueError(f"{sample['table_name']} 缺少规范数据表，请刷新后重试。")
+        cur.execute(sql.SQL("""
+            SELECT r.checklist_version_id, to_jsonb(p) AS data
+            FROM checklist_standard_registry r
+            LEFT JOIN {} p ON p.standard_id = r.standard_id
+            WHERE r.inspection_table_id = %s AND r.checklist_version_id = ANY(%s) AND NOT r.is_deleted
+            ORDER BY r.standard_id
+        """).format(sql.Identifier(physical)), (table_id, list(versions)))
+        for record in cur.fetchall():
+            edition = versions[record['checklist_version_id']]
+            row = record['data']
+            if not row or any(f['field_key'] not in row for f in edition['fields']):
+                raise ValueError(f"{edition['table_name']} v{edition['version_number']} 规范或字段缺失，请检查数据。")
+            edition['rows'].append(row)
+        for edition in versions.values():
+            if not edition['rows']:
+                raise ValueError(f"{edition['table_name']} v{edition['version_number']} 暂无外部规范，请重新选择。")
+    return editions
 
 
 def insert_checklist_standard_rows(cur, physical_table_name, fields, rows):
@@ -25078,6 +25035,7 @@ def get_inspection_table_originals():
                 for edition in checklist_editions.versions(cur, table['id']):
                     doc = edition['original_document'] or {}
                     items.append(dict(doc, inspection_table_id=table['id'], version_id=edition['id'],
+                        standard_count=edition['standard_count'],
                         version_number=edition['version_number'], version_name=edition['version_name'],
                         table_name=table['table_name'], description=edition['description'], is_active=edition['is_active'],
                         has_pdf=bool(doc.get('file_path') or doc.get('asset')),
@@ -25147,11 +25105,12 @@ def get_inspection_table_originals():
         close_db_resources(cur, conn)
 
 
+@app.route("/api/inspection-table-originals/external-standards/export", methods=["POST"])
 @app.route(
     "/api/inspection-table-originals/<int:inspection_table_id>/external-standards/export",
     methods=["GET"],
 )
-def export_inspection_table_external_standards(inspection_table_id):
+def export_inspection_table_external_standards(inspection_table_id=None):
     conn = None
     cur = None
     try:
@@ -25162,40 +25121,19 @@ def export_inspection_table_external_standards(inspection_table_id):
         if not can_view_checklist_originals(cur, user):
             return jsonify({"success": False, "error": "当前账号无权导出检查表外部规范。"}), 403
 
-        inspection_table = get_inspection_table_record(cur, inspection_table_id)
-        if not inspection_table:
-            return jsonify({"success": False, "error": "检查表不存在或未启用。"}), 404
-
-        edition = checklist_editions.version(cur, inspection_table_id, request.args.get('version_id'))
-        fields = edition['fields']
-        physical_table_name = get_physical_table_name_by_code(inspection_table.get("table_code"))
-        rows = (
-            fetch_checklist_standard_rows(cur, physical_table_name, fields)
-            if physical_table_name
-            else []
-        )
-        ids = checklist_editions.standard_ids(cur, edition['id'])
-        rows = [r for r in rows if int(r['standard_id']) in ids]
-        if not rows:
-            return jsonify({"success": False, "error": "该检查表暂未维护外部规范，无法导出。"}), 400
-
-        workbook = build_checklist_external_standards_workbook(inspection_table, fields, rows)
-        output = BytesIO()
-        workbook.save(output)
-        workbook.close()
-        output.seek(0)
-
-        display_table_name = sanitize_display_string(inspection_table.get("table_name") or "检查表")
-        safe_table_name = re.sub(r'[\\/:*?"<>|]+', "_", display_table_name).strip(" ._") or "检查表"
-        filename = f"{safe_table_name}_外部规范_{beijing_now().strftime('%Y%m%d_%H%M')}.xlsx"
-        response = send_file(
-            output,
-            as_attachment=True,
-            download_name=filename,
-            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
+        if inspection_table_id is not None:
+            edition = checklist_editions.version(cur, inspection_table_id, request.args.get("version_id"))
+            version_ids = [edition["id"]]
+        else:
+            payload = request.get_json(silent=True)
+            version_ids = payload.get("version_ids") if isinstance(payload, dict) else None
+        editions = checklist_export_versions(cur, version_ids)
+        output = standard_excel.make_export(editions, sanitize_display_string)
+        filename = f"检查表外部规范_{len(editions)}个版本_{beijing_now().strftime('%Y%m%d_%H%M')}.xlsx"
+        response = send_file(output, as_attachment=True, download_name=filename, mimetype=standard_excel.MIME)
         response.headers["Cache-Control"] = "no-store"
-        response.headers["X-External-Standard-Count"] = str(len(rows))
+        response.headers["X-External-Standard-Count"] = str(sum(len(e["rows"]) for e in editions))
+        response.headers["X-Checklist-Version-Count"] = str(len(editions))
         return response
     except PermissionError as exc:
         return jsonify({"success": False, "error": str(exc)}), 401
