@@ -13,6 +13,17 @@ from issue_description_filter import (
 
 
 class IssueListFilterTests(unittest.TestCase):
+    def test_issue_cards_prefer_recorded_codes_and_their_own_snapshot(self):
+        row = {'standard_id': 100, **api.internal_reference_snapshot([
+            {'internal_standard_id': 'CS1', 'content': '第一条\n附加说明'},
+            {'internal_standard_id': 'CS2', 'content': '第二条'},
+        ])}
+        cards = api.issue_standard_cards(row, {'CS1': {'code': 'CS1', 'tags': [1], 'content': '新内容'}},
+                                         {100: [{'code': 'CS3'}]})
+        self.assertEqual([(c['code'], c['content'], c['tags']) for c in cards],
+                         [('CS1', '第一条\n附加说明', [1]), ('CS2', '第二条', [])])
+        self.assertEqual(api.issue_standard_cards({}, {}, {}), [])
+
     def test_month_becomes_an_inclusive_calendar_range(self):
         filters = normalize_issue_list_filters(
             {
@@ -236,6 +247,31 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
             response = api.get_issues()
         self.assertEqual(response.status_code, 200)
         return response.get_json()
+
+    def test_issue_current_links_and_tag_filter_match_without_overwriting_history(self):
+        self.cur.execute("""
+            CREATE TEMP TABLE inspection_internal_standards (id int, internal_standard_id text, content text, is_active bool);
+            CREATE TEMP TABLE inspection_internal_standard_links (internal_standard_id int, external_standard_id int, external_inspection_table_id int);
+            CREATE TEMP TABLE inspection_internal_standard_tag_links (internal_standard_id int, tag_id int);
+            CREATE TEMP TABLE inspection_internal_standard_tags (id int, group_id int, tag_name text, tag_key text, sort_order int);
+            CREATE TEMP TABLE inspection_internal_standard_tag_groups (id int, group_name text, group_type text, is_system bool, color text, sort_order int);
+            INSERT INTO inspection_internal_standards VALUES (1,'CS10','甲',true),(2,'CS2','乙',false);
+            INSERT INTO inspection_internal_standard_links VALUES (1,100,1),(2,100,1),(2,101,1);
+            INSERT INTO inspection_internal_standard_tag_links VALUES (2,10);
+            INSERT INTO inspection_internal_standard_tags VALUES (10,1,'防火','fire',1);
+            INSERT INTO inspection_internal_standard_tag_groups VALUES (1,'安全','custom',false,'#000000',1);
+            UPDATE issues SET standard_id=100 WHERE id IN (11,12);
+            UPDATE issues SET internal_standard_id='CS10' WHERE id=12;
+        """)
+        by_code, by_external = api.fetch_issue_standard_cards(self.cur, [], [100])
+        row = {'standard_id': 100}
+        cards = api.issue_standard_cards(row, by_code, by_external)
+        self.assertEqual([c['code'] for c in cards], ['CS2', 'CS10'])
+        self.assertNotIn('internal_standard_id', row)
+        self.assertFalse(cards[0]['is_active'])
+        self.assertEqual([t['tag_name'] for t in cards[0]['tags']], ['防火', '100', '101', '测试检查表'])
+        self.assertEqual([t['tag_name'] for t in cards[1]['tags']], ['100', '测试检查表'])
+        self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, {'standard_tags': ['安全：防火']}), [11])
 
     def test_list_filter_counts_and_export_share_statuses(self):
         for status, ids in {

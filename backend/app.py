@@ -6979,7 +6979,7 @@ def fetch_issue_row_for_response(
     row = cur.fetchone()
     if not row:
         return None
-    attach_internal_standard_tags_to_issue_rows(cur, [row], user)
+    attach_internal_standard_tags_to_issue_rows(cur, [row], user, include_standards=True)
     return normalize_issue_row_for_response(
         row,
         user,
@@ -16857,61 +16857,96 @@ def build_internal_system_tags_from_links(linked_externals):
     return external_tags + table_tags
 
 
-def fetch_internal_standard_tags_by_codes(cur, internal_standard_ids):
-    codes = sorted({code for item in internal_standard_ids
-                    for code in str(item or "").strip().upper().split("、") if code})
-    if not codes:
-        return {}
+def issue_internal_codes(value):
+    return list(dict.fromkeys(part.strip().upper() for part in str(value or "").split("、") if part.strip()))
+
+
+def fetch_issue_standard_cards(cur, internal_standard_ids, external_ids=()):
+    """Load only the relevant library entries, including archived links, in two queries."""
+    codes = sorted({code for item in internal_standard_ids for code in issue_internal_codes(item)})
+    external_ids = sorted({int(item) for item in external_ids if item})
+    if not codes and not external_ids:
+        return {}, {}
     cur.execute(
         """
-        SELECT
-            id,
-            internal_standard_id,
-            path_values,
-            field_values,
-            content,
-            notes,
-            is_active,
-            TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') AS created_at,
-            TO_CHAR(updated_at, 'YYYY-MM-DD HH24:MI') AS updated_at
-        FROM inspection_internal_standards
-        WHERE UPPER(internal_standard_id) = ANY(%s);
+        SELECT s.id, UPPER(s.internal_standard_id) AS code, s.content, s.is_active,
+               l.external_standard_id, l.external_inspection_table_id, t.table_name AS inspection_table_name
+        FROM inspection_internal_standards s
+        LEFT JOIN inspection_internal_standard_links l ON l.internal_standard_id = s.id
+        LEFT JOIN inspection_tables t ON t.id = l.external_inspection_table_id
+        WHERE UPPER(s.internal_standard_id) = ANY(%s)
+           OR s.id IN (SELECT internal_standard_id FROM inspection_internal_standard_links
+                       WHERE external_standard_id = ANY(%s))
+        ORDER BY LENGTH(s.internal_standard_id), s.internal_standard_id, l.external_standard_id
         """,
-        (codes,),
+        (codes, external_ids),
     )
-    rows = cur.fetchall()
-    if not rows:
-        return {}
-    link_map = fetch_internal_standard_links(cur, [row["id"] for row in rows])
-    tag_map = fetch_internal_standard_custom_tags(cur, [row["id"] for row in rows])
-    result = {}
-    for row in rows:
-        item = serialize_internal_standard(
-            row,
-            link_map.get(row["id"], []),
-            [],
-            tag_map.get(row["id"], []),
-        )
-        result[item["internal_standard_id"]] = item["tags"]
-    return result
+    entries, links = {}, {}
+    for row in cur.fetchall():
+        entries[row["id"]] = row
+        if row["external_standard_id"] is not None:
+            links.setdefault(row["id"], []).append(row)
+    custom = fetch_internal_standard_custom_tags(cur, list(entries))
+    by_code, by_external = {}, {}
+    for pk, entry in entries.items():
+        linked = links.get(pk, [])
+        card = {
+            "code": entry["code"], "content": entry["content"], "is_active": entry["is_active"],
+            "tags": custom.get(pk, []) + build_internal_system_tags_from_links(linked),
+        }
+        by_code[entry["code"]] = card
+        for link in linked:
+            by_external.setdefault(link["external_standard_id"], []).append(card)
+    return by_code, by_external
 
 
-def attach_internal_standard_tags_to_issue_rows(cur, rows, user=None):
+def fetch_internal_standard_tags_by_codes(cur, internal_standard_ids, external_ids=()):
+    cards, _ = fetch_issue_standard_cards(cur, internal_standard_ids, external_ids)
+    return {code: card["tags"] for code, card in cards.items()}
+
+
+def issue_standard_cards(row, by_code, by_external):
+    # Recorded references win. Never write inferred links back into the issue's edit payload.
+    codes = issue_internal_codes(row.get("internal_standard_id"))
+    if not codes:
+        return by_external.get(row.get("standard_id"), [])
+    detail = row.get("internal_standard_detail_text") or ""
+    snapshots = {}
+    if len(codes) == 1:
+        snapshots[codes[0]] = detail
+    elif detail:
+        # Multi-reference snapshots are emitted by internal_reference_snapshot.
+        for block in re.split(r"\n(?=【[a-zA-Z0-9]+】)", detail):
+            label, _, content = block.partition("】")
+            if label.startswith("【"):
+                snapshots[label[1:].upper()] = content
+    cards = []
+    for code in codes:
+        card = by_code.get(code, {"code": code, "tags": []})
+        cards.append({**card, "content": snapshots.get(code) or card.get("content")})
+    return cards
+
+
+def attach_internal_standard_tags_to_issue_rows(cur, rows, user=None, *, include_standards=False):
     if not rows:
         return rows
     attach_reviewers(cur, rows, ROLE_LABELS)
     if user:
         attach_role_reviews(cur, rows, user, ROLE_LABELS)
     checklist_editions.attach_rows(cur, rows)
-    tag_map = fetch_internal_standard_tags_by_codes(
+    by_code, by_external = fetch_issue_standard_cards(
         cur,
         [row.get("internal_standard_id") for row in rows],
+        [row.get("standard_id") for row in rows if not issue_internal_codes(row.get("internal_standard_id"))]
+        if include_standards else [],
     )
     for row in rows:
-        code = str(row.get("internal_standard_id") or "").strip().upper()
-        row["standard_tags"] = list({tag["id"]: tag for part in code.split("、")
-                                     for tag in tag_map.get(part, [])}.values())
+        cards = issue_standard_cards(row, by_code, by_external)
+        if include_standards:
+            row["internal_standards"] = cards
+        row["standard_tags"] = list({tag["id"]: tag for card in cards for tag in card["tags"]}.values())
     return rows
+
 
 
 def parse_json_field(value, fallback):
@@ -27077,7 +27112,9 @@ def get_issue_filter_options():
                     ARRAY_AGG(DISTINCT NULLIF(TRIM(t.table_name), ''))
                         FILTER (WHERE NULLIF(TRIM(t.table_name), '') IS NOT NULL) AS inspection_tables,
                     ARRAY_AGG(DISTINCT NULLIF(TRIM(i.internal_standard_id), ''))
-                        FILTER (WHERE NULLIF(TRIM(i.internal_standard_id), '') IS NOT NULL) AS internal_standard_ids
+                        FILTER (WHERE NULLIF(TRIM(i.internal_standard_id), '') IS NOT NULL) AS internal_standard_ids,
+                    ARRAY_AGG(DISTINCT i.standard_id)
+                        FILTER (WHERE NULLIF(TRIM(i.internal_standard_id), '') IS NULL) AS linked_external_ids
                 FROM issues i
                 JOIN inspections ins ON i.inspection_id = ins.id
                 JOIN stations s ON i.station_id = s.id
@@ -27090,7 +27127,7 @@ def get_issue_filter_options():
         )
         row = cur.fetchone() or {}
         tag_map = fetch_internal_standard_tags_by_codes(
-            cur, row.get("internal_standard_ids") or []
+            cur, row.get("internal_standard_ids") or [], row.get("linked_external_ids") or []
         )
         standard_tags = sorted(
             {
@@ -27308,7 +27345,13 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
                   ON filter_tag.id = filter_tag_link.tag_id
                 LEFT JOIN inspection_internal_standard_tag_groups filter_group
                   ON filter_group.id = filter_tag.group_id
-                WHERE UPPER(filter_internal.internal_standard_id) = ANY(string_to_array(UPPER(i.internal_standard_id), '、'))
+                WHERE (
+                    UPPER(filter_internal.internal_standard_id) = ANY(string_to_array(UPPER(i.internal_standard_id), '、'))
+                    OR (NULLIF(TRIM(i.internal_standard_id), '') IS NULL AND EXISTS (
+                        SELECT 1 FROM inspection_internal_standard_links matched
+                        WHERE matched.external_standard_id = i.standard_id AND matched.internal_standard_id = filter_internal.id
+                    ))
+                )
                   AND (
                       CONCAT('外部规范ID：', COALESCE(filter_external_link.external_standard_id::text, '')) = ANY(%s)
                       OR CONCAT('检查表：', COALESCE(filter_linked_table.table_name, '')) = ANY(%s)
@@ -27573,7 +27616,7 @@ def get_issues():
             query_params,
         )
         rows = cur.fetchall()
-        attach_internal_standard_tags_to_issue_rows(cur, rows, user)
+        attach_internal_standard_tags_to_issue_rows(cur, rows, user, include_standards=True)
         conn.commit()
         items = [
             normalize_issue_row_for_response(

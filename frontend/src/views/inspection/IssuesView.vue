@@ -21,7 +21,7 @@
         <div class="empty-state-kicker">暂无记录</div>
         <h3>当前没有符合条件的问题记录</h3>
         <p>可以调整筛选条件，然后点击“开始筛选”重新查询。</p>
-        <button class="btn btn-secondary empty-state-action" type="button" @click="resetFilters">重置筛选</button>
+        <button class="btn tool-btn btn-reset empty-state-action" type="button" @click="resetFilters">重置筛选</button>
       </div>
 
       <div v-else class="mobile-issue-cards">
@@ -43,12 +43,8 @@
               </div>
             </div>
             <div class="mobile-card-code">
-              <span>规范ID</span>
-              <div class="standard-id-stack compact">
-                <span v-for="part in getStandardIdParts(item)" :key="`${item.id}-${part.type}`" :class="part.type">
-                  <em>{{ part.label }}</em><strong>{{ part.value }}</strong>
-                </span>
-              </div>
+              <span>外部规范ID</span>
+              <IssueStandardIds :item="item" external @open="openStandardDetail" />
             </div>
             <div class="mobile-card-meta">{{ item.month }}｜{{ item.time }}</div>
           </div>
@@ -63,23 +59,8 @@
               auditStatusLabel(item) }}</strong></div>
 
             <div class="mobile-card-row mobile-card-row-top">
-              <span>规范详情</span>
-              <div class="mobile-card-standard-box">
-                <div class="mobile-card-standard-preview multiline-clamp">{{
-                  getStandardDetailPreview(getCombinedStandardDetailText(item))
-                  }}</div>
-                <button class="text-link-btn" type="button" @click="openStandardDetail(item)">查看详情</button>
-              </div>
-            </div>
-            <div class="mobile-card-row mobile-card-row-top">
-              <span>规范标签</span>
-              <div class="standard-tag-cloud compact">
-                <span v-for="tag in getIssueStandardTags(item)" :key="`${item.id}-mobile-tag-${tag.group_name}-${tag.tag_name}`"
-                  class="standard-tag-chip" :style="{ '--tag-color': tag.color || '#2563eb' }">
-                  <em>{{ tag.group_name }}</em>{{ tag.tag_name }}
-                </span>
-                <span v-if="!getIssueStandardTags(item).length" class="tag-empty">暂无</span>
-              </div>
+              <span>内部规范ID</span>
+              <IssueStandardIds :item="item" @open="openStandardDetail" />
             </div>
             <div class="mobile-card-row mobile-card-row-top">
               <span>问题描述</span>
@@ -462,11 +443,15 @@
         </div>
         <div class="filter-main-actions">
           <span v-if="issueFilterDraftDirty" class="filter-pending-hint">筛选条件已调整，点击开始筛选后生效</span>
-          <button class="btn btn-export" type="button" :disabled="loading || totalRecords === 0"
+          <button class="btn tool-btn btn-export" type="button" :disabled="loading || totalRecords === 0"
             @click="exportPanel.open()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>
             导出数据
           </button>
-          <button class="btn btn-secondary" @click="resetFilters">重置筛选</button>
+          <button class="btn tool-btn btn-reset" type="button" @click="resetFilters">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7" /></svg>
+            重置筛选
+          </button>
           <button class="btn btn-primary filter-submit-btn" @click="startIssueFilter" :disabled="loading">
             {{ loading ? '筛选中...' : '开始筛选' }}
           </button>
@@ -517,7 +502,10 @@
               </div>
             </div>
           </div>
-          <button class="btn btn-secondary" type="button" @click="toggleTableFullscreen">
+          <button class="btn tool-btn btn-fullscreen" type="button" :aria-pressed="tableFullscreen" @click="toggleTableFullscreen">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path :d="tableFullscreen ? 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6' : 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6'" />
+            </svg>
             {{ tableFullscreen ? '退出全屏' : '全屏显示' }}
           </button>
         </div>
@@ -537,7 +525,7 @@
           <div class="empty-state-kicker">暂无记录</div>
           <h3>当前没有符合条件的问题记录</h3>
           <p>可以调整筛选条件，然后点击“开始筛选”重新查询。</p>
-          <button class="btn btn-secondary btn-sm empty-state-action" type="button"
+          <button class="btn tool-btn btn-reset btn-sm empty-state-action" type="button"
             @click="resetFilters">重置筛选</button>
         </div>
       </div>
@@ -556,9 +544,8 @@
                 <th v-if="isIssueColumnVisible('inspector')" class="nowrap">检查人员</th>
                 <th v-if="isIssueColumnVisible('inspector_phone')" class="nowrap">检查人员手机号</th>
                 <th v-if="isIssueColumnVisible('inspection_table_name')" class="nowrap">检查表</th>
-                <th v-if="isIssueColumnVisible('standard_id')" class="nowrap">规范ID（内/外）</th>
-                <th v-if="isIssueColumnVisible('standard_detail')">规范详情</th>
-                <th v-if="isIssueColumnVisible('standard_tags')" class="nowrap">规范标签</th>
+                <th v-if="isIssueColumnVisible('standard_id')" class="nowrap">外部规范ID</th>
+                <th v-if="isIssueColumnVisible('internal_standard_id')" class="nowrap">内部规范ID</th>
                 <th v-if="isIssueColumnVisible('description')">问题描述</th>
                 <th v-if="isIssueColumnVisible('issue_photo')" class="nowrap">问题照片</th>
                 <th v-if="isIssueColumnVisible('rectification_result')" class="nowrap">站点整改结果</th>
@@ -591,30 +578,11 @@
                 <td v-if="isIssueColumnVisible('inspector')" class="nowrap">{{ item.inspector }}</td>
                 <td v-if="isIssueColumnVisible('inspector_phone')" class="nowrap">{{ item.inspector_phone }}</td>
                 <td v-if="isIssueColumnVisible('inspection_table_name')" class="nowrap">{{ item.inspection_table_display_name || item.inspection_table_name || '暂无' }}</td>
-                <td v-if="isIssueColumnVisible('standard_id')" class="nowrap standard-id-cell">
-                  <div class="standard-id-stack">
-                    <span v-for="part in getStandardIdParts(item)" :key="`${item.id}-table-${part.type}`"
-                      :class="part.type">
-                      <em>{{ part.label }}</em><strong>{{ part.value }}</strong>
-                    </span>
-                  </div>
+                <td v-if="isIssueColumnVisible('standard_id')" class="nowrap">
+                  <IssueStandardIds :item="item" external @open="openStandardDetail" />
                 </td>
-                <td v-if="isIssueColumnVisible('standard_detail')" class="standard-detail-cell">
-                  <div class="standard-detail-box">
-                    <div class="standard-detail-preview multiline-clamp">{{
-                      getStandardDetailPreview(getCombinedStandardDetailText(item))
-                      }}</div>
-                    <button class="text-link-btn" type="button" @click="openStandardDetail(item)">查看详情</button>
-                  </div>
-                </td>
-                <td v-if="isIssueColumnVisible('standard_tags')" class="standard-tags-cell">
-                  <div class="standard-tag-cloud">
-                    <span v-for="tag in getIssueStandardTags(item)" :key="`${item.id}-tag-${tag.group_name}-${tag.tag_name}`"
-                      class="standard-tag-chip" :style="{ '--tag-color': tag.color || '#2563eb' }">
-                      <em>{{ tag.group_name }}</em>{{ tag.tag_name }}
-                    </span>
-                    <span v-if="!getIssueStandardTags(item).length" class="tag-empty">暂无</span>
-                  </div>
+                <td v-if="isIssueColumnVisible('internal_standard_id')" class="internal-ids-cell">
+                  <IssueStandardIds :item="item" @open="openStandardDetail" />
                 </td>
                 <td v-if="isIssueColumnVisible('description')" class="long-text">{{ item.description }}</td>
                 <td v-if="isIssueColumnVisible('issue_photo')" class="nowrap">
@@ -1119,36 +1087,38 @@
       </div>
     </div>
 
-    <div v-if="standardDetailState.visible" class="image-modal" @click.self="closeStandardDetail">
-      <div class="image-modal-content standard-detail-modal">
+    <dialog ref="standardDialog" class="standard-detail-modal" aria-labelledby="standard-title"
+      @click.self="standardDialog.close()" @close="standardDetailState = null">
+      <div v-if="standardDetailState">
         <div class="image-modal-header">
-          <span>{{ standardDetailState.title }}</span>
-          <button class="close-btn" type="button" @click="closeStandardDetail">×</button>
+          <span id="standard-title">{{ standardDetailState.card ? '内部规范' : '外部规范' }} · {{ standardDetailState.card?.code || standardDetailState.item.standard_id }}</span>
+          <button class="close-btn" type="button" aria-label="关闭规范详情" @click="standardDialog.close()">×</button>
         </div>
         <div class="standard-detail-modal-body">
-          <div class="standard-detail-section" :class="{ muted: !standardDetailState.item?.internal_standard_id }">
+          <div v-if="standardDetailState.card" class="standard-detail-section">
             <div class="standard-detail-section-head">
-              <span>内部规范</span>
-              <strong>{{ standardDetailState.item?.internal_standard_id || '未关联内部规范' }}</strong>
+              <span>{{ standardDetailState.item.internal_standard_id ? '问题登记时记录的内部规范' : '当前关联外部规范 ' + standardDetailState.item.standard_id + '，非登记时选定' }}</span>
+              <span v-if="standardDetailState.card.is_active === false">已停用</span>
             </div>
-            <div v-if="standardInternalEntries.length" class="standard-detail-grid">
-              <div v-for="entry in standardInternalEntries" :key="`internal-${entry.key}`"
-                class="standard-detail-card internal">
-                <div class="standard-detail-card-label">{{ entry.label }}</div>
-                <div class="standard-detail-card-value multiline-cell">{{ entry.value }}</div>
-              </div>
+            <div class="standard-detail-card internal">
+              <div class="standard-detail-card-label">规范内容</div>
+              <div class="standard-detail-card-value multiline-cell">{{ standardDetailState.card.content || '暂无内部规范详情' }}</div>
             </div>
-            <p v-else>这条外部规范尚未关联内部规范。</p>
+            <h4>规范标签</h4>
+            <div class="standard-tag-cloud compact">
+              <span v-for="tag in standardDetailState.card.tags" :key="tag.id" class="standard-tag-chip"
+                :style="{ '--tag-color': tag.color || '#2563eb' }">
+                <em>{{ tag.group_name }}</em>{{ tag.tag_name }}
+              </span>
+              <span v-if="!standardDetailState.card.tags.length" class="tag-empty">暂无标签</span>
+            </div>
           </div>
-
-          <div class="standard-detail-section external">
+          <div v-else class="standard-detail-section external">
             <div class="standard-detail-section-head">
-              <span>外部规范</span>
-              <strong>{{ standardDetailState.item?.standard_id || '暂无外部规范ID' }}</strong>
+              <strong>{{ standardDetailState.item.inspection_table_display_name || standardDetailState.item.inspection_table_name }}</strong>
             </div>
             <div class="standard-detail-grid">
-              <div v-for="entry in standardExternalEntries" :key="`external-${entry.key}`"
-                class="standard-detail-card external">
+              <div v-for="entry in standardExternalEntries" :key="entry.key" class="standard-detail-card external">
                 <div class="standard-detail-card-label">{{ entry.label }}</div>
                 <div class="standard-detail-card-value multiline-cell">{{ entry.value }}</div>
               </div>
@@ -1156,12 +1126,13 @@
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
     </Teleport>
   </div>
 </template>
 
 <script setup>
+import IssueStandardIds from '@/components/IssueStandardIds.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import IssueFlowTimeline from '../../components/IssueFlowTimeline.vue'
@@ -1193,10 +1164,7 @@ import {
   exportIssuePhotoCompositionFile,
   renderIssuePhotoComposition
 } from '@/utils/imageComposer'
-import {
-  getStandardDetailPreview,
-  parseStandardDetailText
-} from '@/utils/standardDetail'
+import { parseStandardDetailText } from '@/utils/standardDetail'
 import {
   buildOptimisticAuditIssue,
   mergeCompletedAuditIssue,
@@ -1379,9 +1347,8 @@ const issueColumnDefinitions = [
   { key: 'inspector', label: '检查人员', group: '基础信息', width: 116 },
   { key: 'inspector_phone', label: '检查人员手机号', group: '基础信息', width: 148 },
   { key: 'inspection_table_name', label: '检查表', group: '规范问题', width: 146 },
-  { key: 'standard_id', label: '规范ID（内/外）', group: '规范问题', width: 150 },
-  { key: 'standard_detail', label: '规范详情', group: '规范问题', width: 250 },
-  { key: 'standard_tags', label: '规范标签', group: '规范问题', width: 180 },
+  { key: 'standard_id', label: '外部规范ID', group: '规范问题', width: 126 },
+  { key: 'internal_standard_id', label: '内部规范ID', group: '规范问题', width: 210 },
   { key: 'description', label: '问题描述', group: '规范问题', width: 250 },
   { key: 'issue_photo', label: '问题照片', group: '规范问题', width: 104 },
   { key: 'rectification_result', label: '站点整改结果', group: '整改复核', width: 136 },
@@ -1403,22 +1370,15 @@ const defaultIssueColumnVisibility = issueColumnDefinitions.reduce((result, colu
   return result
 }, {})
 const compactIssueColumnKeys = new Set([
-  'id',
-  'excellent',
-  'time',
-  'station',
-  'inspector',
-  'inspection_table_name',
-  'standard_id',
-  'standard_tags',
-  'description',
-  'issue_photo',
-  'status',
-  'audit'
+  'id', 'time', 'region', 'station', 'station_manager', 'inspector', 'inspection_table_name',
+  'standard_id', 'description', 'issue_photo', 'rectification_result', 'rectification_photo',
+  'review_result', 'review_photo', 'status', 'audit', 'excellent'
 ])
 const loadIssueColumnVisibility = () => {
   try {
     const parsed = JSON.parse(localStorage.getItem(ISSUE_COLUMNS_STORAGE_KEY) || '{}')
+    if (parsed.internal_standard_id == null) parsed.internal_standard_id = parsed.standard_tags
+    if (parsed.standard_detail === true) parsed.standard_id = true
     const visibility = {
       ...defaultIssueColumnVisibility,
       ...Object.fromEntries(issueColumnDefinitions.map((column) => [column.key, parsed[column.key] !== false]))
@@ -1556,8 +1516,6 @@ const getMultiFilterValues = (key) => {
   const value = filters.value[key]
   return Array.isArray(value) ? value : []
 }
-
-const getIssueStandardTags = (item = {}) => Array.isArray(item.standard_tags) ? item.standard_tags : []
 
 const filteredData = computed(() => list.value)
 
@@ -1783,12 +1741,6 @@ const issueAuditRowClass = (item) => {
   return ''
 }
 
-const getStandardIdDisplay = (item = {}) => {
-  const externalId = item?.standard_id ? `外部 ${item.standard_id}` : '外部 暂无'
-  const internalId = item?.internal_standard_id ? `内部 ${item.internal_standard_id}` : ''
-  return internalId ? `${internalId}｜${externalId}` : externalId
-}
-
 const getStandardIdParts = (item = {}) => {
   const parts = []
   if (item?.internal_standard_id) {
@@ -1804,21 +1756,6 @@ const getStandardIdParts = (item = {}) => {
     value: item?.standard_id || '暂无'
   })
   return parts
-}
-
-const getCombinedStandardDetailText = (item = {}) => {
-  const sections = []
-  if (item?.internal_standard_id || item?.internal_standard_detail_text) {
-    sections.push([
-      `内部规范ID：${item.internal_standard_id || '-'}`,
-      item.internal_standard_detail_text || '暂无内部规范详情'
-    ].join('\n'))
-  }
-  sections.push([
-    `外部规范ID：${item.standard_id || '-'}`,
-    item.standard_detail_text || '暂无外部规范详情'
-  ].join('\n'))
-  return sections.join('\n\n')
 }
 
 const standardSourceModeLabel = computed(() => (
@@ -3020,12 +2957,8 @@ const previewState = ref({
   scale: 1
 })
 
-const standardDetailState = ref({
-  visible: false,
-  title: '',
-  content: '',
-  item: null
-})
+const standardDialog = ref(null)
+const standardDetailState = shallowRef(null)
 
 const resolveImage = (path) => {
   if (!path) return ''
@@ -3094,34 +3027,14 @@ const closeIssueFlowHistory = () => {
   }
 }
 
-const openStandardDetail = (item) => {
-  standardDetailState.value = {
-    visible: true,
-    title: `规范详情｜${item.inspection_table_name || '未命名检查表'}｜${getStandardIdDisplay(item)}`,
-    content: getCombinedStandardDetailText(item),
-    item: { ...item }
-  }
+const openStandardDetail = (item, card = null) => {
+  standardDetailState.value = { item, card }
+  standardDialog.value.showModal()
 }
 
-const closeStandardDetail = () => {
-  standardDetailState.value = {
-    visible: false,
-    title: '',
-    content: '',
-    item: null
-  }
-}
-
-const standardInternalEntries = computed(() => {
-  const item = standardDetailState.value.item || {}
-  if (!item.internal_standard_id && !item.internal_standard_detail_text) return []
-  return parseStandardDetailText(item.internal_standard_detail_text || '暂无内部规范详情')
-})
-
-const standardExternalEntries = computed(() => {
-  const item = standardDetailState.value.item || {}
-  return parseStandardDetailText(item.standard_detail_text || '暂无外部规范详情')
-})
+const standardExternalEntries = computed(() =>
+  parseStandardDetailText(standardDetailState.value?.item.standard_detail_text || '暂无外部规范详情')
+)
 
 const openFilterDropdown = (key) => {
   dropdownVisible.value[key] = true
@@ -3229,7 +3142,7 @@ const updateResponsiveState = () => {
 const handleTableFullscreenKey = (event) => {
   if (event.key !== 'Escape') return
   if (columnSettingsOpen.value) { columnSettingsOpen.value = false; return }
-  if (tableFullscreen.value && !document.fullscreenElement && !previewState.value.visible && !editDialog.value.visible && !standardDetailState.value.visible && !issueFlowHistory.value.visible && !exportPanel.value?.visible) fullscreenController.exit()
+  if (tableFullscreen.value && !document.fullscreenElement && !previewState.value.visible && !editDialog.value.visible && !standardDetailState.value && !issueFlowHistory.value.visible && !exportPanel.value?.visible) fullscreenController.exit()
 }
 
 onMounted(() => {
@@ -4045,10 +3958,6 @@ onBeforeUnmount(() => {
   text-align: right;
 }
 
-.mobile-card-row .standard-id-stack {
-  align-items: flex-end;
-}
-
 .mobile-card-row-top {
   align-items: flex-start;
 }
@@ -4059,20 +3968,6 @@ onBeforeUnmount(() => {
   line-height: 1.7;
   color: #334155;
   text-align: right;
-}
-
-.mobile-card-standard-box {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.mobile-card-standard-preview {
-  width: 100%;
-  text-align: left;
-  white-space: pre-line;
 }
 
 .mobile-card-images {
@@ -4250,18 +4145,33 @@ onBeforeUnmount(() => {
   background: #f9fafb;
 }
 
-.btn-export {
-  border-color: #99f6e4;
-  background: linear-gradient(135deg, #ecfeff 0%, #f0fdf4 100%);
-  color: #0f766e;
-  font-weight: 900;
-  box-shadow: 0 10px 20px rgba(15, 118, 110, 0.12);
+.tool-btn {
+  gap: 7px;
+  border-color: var(--edge);
+  color: var(--ink);
+  background: linear-gradient(175deg, #fff, var(--wash));
+  font-size: 14px;
+  font-weight: 750;
+  box-shadow: 0 2px 4px rgb(15 23 42 / 5%);
+  transition: border-color .16s, box-shadow .16s;
 }
-
-.btn-export:hover:not(:disabled) {
-  border-color: #5eead4;
-  background: linear-gradient(135deg, #ccfbf1 0%, #dcfce7 100%);
+.tool-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
+.btn-export { --ink: #08745b; --edge: #9dd8c6; --wash: #daf6ea; }
+.btn-reset { --ink: #92460d; --edge: #ecc996; --wash: #fff0d7; }
+.btn-fullscreen { --ink: #3448a5; --edge: #bac8f7; --wash: #e4ebff; }
+.tool-btn:is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--wash);
+}
+.btn-fullscreen[aria-pressed="true"] { background: var(--ink); color: #fff; }
 
 .table-card-head {
   display: flex;
@@ -4640,13 +4550,7 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-.standard-detail-cell {
-  min-width: 300px;
-}
-
-.standard-id-cell {
-  min-width: 128px;
-}
+.internal-ids-cell { min-width: 178px; }
 
 .standard-id-stack {
   display: inline-flex;
@@ -4688,17 +4592,6 @@ onBeforeUnmount(() => {
 .standard-id-stack strong {
   color: inherit;
   font-size: 12px;
-}
-
-.standard-detail-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-
-.standard-tags-cell {
-  min-width: 180px;
 }
 
 .standard-tag-cloud {
@@ -4751,23 +4644,6 @@ onBeforeUnmount(() => {
   width: 100%;
   text-align: center;
   white-space: pre-line;
-}
-
-.multiline-clamp {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.text-link-btn {
-  border: none;
-  background: transparent;
-  padding: 0;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
 }
 
 .multiline-cell {
@@ -5947,8 +5823,17 @@ onBeforeUnmount(() => {
 }
 
 .standard-detail-modal {
-  width: min(880px, 100%);
+  width: min(880px, calc(100% - 24px));
+  padding: 0;
+  margin: auto;
+  border: 0;
+  border-radius: 18px;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
 }
+.standard-detail-modal::backdrop { background: rgb(15 23 42 / 58%); }
+.standard-detail-modal h4 { margin: 18px 0 8px; font-size: 13px; }
 
 .standard-detail-modal-body {
   padding: 20px;
@@ -5972,11 +5857,6 @@ onBeforeUnmount(() => {
 .standard-detail-section.external {
   border-color: #99f6e4;
   background: linear-gradient(180deg, #ecfeff, #ffffff);
-}
-
-.standard-detail-section.muted {
-  border-color: #e2e8f0;
-  background: #ffffff;
 }
 
 .standard-detail-section-head {
@@ -6287,8 +6167,7 @@ onBeforeUnmount(() => {
     font-weight: 900;
   }
 
-  .mobile-card-text,
-  .mobile-card-standard-box {
+  .mobile-card-text {
     width: 100%;
     text-align: left;
     align-items: stretch;

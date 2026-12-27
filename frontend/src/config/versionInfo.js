@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.3', date: '2026-12-27', title: '巡检问题规范详情与精简视图',
+    summary: '外部规范 ID 直达登记详情，内部规范 ID 分别展示规范内容和标签，区分历史登记与当前关联。调整常用精简字段、导出、重置与全屏按钮。' },
   { version: 'v17.2.1', date: '2026-12-27', title: '工作日历独立授权',
     summary: '工作日历移至巡检排班管理，自动同步设置与手动更新共用独立权限，默认仅 root 开启。' },
   { version: 'v17.2', date: '2026-12-27', title: '巡检排班工作日历自动同步',
