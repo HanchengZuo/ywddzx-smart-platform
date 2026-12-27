@@ -4,6 +4,7 @@ import logging
 from flask import g, jsonify, request
 
 from schedule_common import ScheduleConflict, lock_schedule
+from schedule_calendar import MANAGE_CALENDAR
 
 MANAGE_LOCK_POLICY = 'manage_inspection_schedule_lock_policy'
 MANAGE_PENDING_POLICY = 'manage_inspection_schedule_pending_policy'
@@ -42,7 +43,8 @@ def register_schedule_lock_policy(app, *, connect, has_permission, table_columns
             cur = conn.cursor()
             can_lock = has_permission(cur, actor, MANAGE_LOCK_POLICY)
             can_pending = has_permission(cur, actor, MANAGE_PENDING_POLICY)
-            if not (can_lock or can_pending):
+            can_calendar = has_permission(cur, actor, MANAGE_CALENDAR)
+            if not (can_lock or can_pending or can_calendar):
                 raise PermissionError('当前账号无权管理巡检排班规则。')
             cur.execute("SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='10s'")
             saving = request.method == 'PUT'
@@ -59,7 +61,8 @@ def register_schedule_lock_policy(app, *, connect, has_permission, table_columns
             pending = pending_policy(cur, actor, data if save_pending else None) if can_pending else None
             if save_pending or not can_lock:
                 conn.commit()
-                response = jsonify(success=True, can_manage_lock=can_lock, pending_policy=pending)
+                response = jsonify(success=True, can_manage_lock=can_lock, pending_policy=pending,
+                                   can_manage_calendar=can_calendar)
                 response.headers['Cache-Control'] = 'private, no-store'
                 return response
             if saving:
@@ -94,6 +97,7 @@ def register_schedule_lock_policy(app, *, connect, has_permission, table_columns
             metadata = cur.fetchone()
             conn.commit()
             response = jsonify(success=True, can_manage_lock=True, pending_policy=pending,
+                               can_manage_calendar=can_calendar,
                                checklists=list(checklists.values()), exempt_table_ids=sorted(exempt),
                                revision=revision, **metadata)
             response.headers['Cache-Control'] = 'private, no-store'

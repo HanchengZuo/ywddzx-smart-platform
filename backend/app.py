@@ -1153,6 +1153,13 @@ PERMISSION_CATALOG = [
         "defaults": {"root": True},
     },
     {
+        "key": "manage_inspection_schedule_calendar",
+        "name": "配置与手动更新工作日历",
+        "category": "巡检排班管理",
+        "description": "查看工作日历，设置每日自动同步开关和时间，并可立即更新。不授予派工或其他排班规则管理权限。",
+        "defaults": {"root": True},
+    },
+    {
         "key": "manage_inspection_schedule_lock_policy",
         "name": "管理整站锁定规则",
         "category": "巡检排班管理",

@@ -11,6 +11,7 @@
 
     <div v-if="error" class="lock-feedback error" role="alert">{{ error }}</div>
     <div v-if="loading" class="lock-feedback" role="status">正在读取排班规则…</div>
+    <ScheduleCalendar v-if="policy?.can_manage_calendar" :key="calendarRefresh" />
     <section v-if="pendingPolicy" class="lock-config cycle-config" aria-labelledby="cycle-title">
       <header>
         <div>
@@ -90,9 +91,11 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
+import ScheduleCalendar from '@/components/ScheduleCalendar.vue'
 
 const endpoint = '/api/management/inspection-schedule'
 const policy = ref(null)
+const calendarRefresh = ref(0)
 const pendingPolicy = ref(null)
 const currentCycleOnly = ref(true)
 const pendingDirty = computed(() => pendingPolicy.value && currentCycleOnly.value !== pendingPolicy.value.current_cycle_only)
@@ -139,10 +142,14 @@ async function load() {
   try {
     const { data } = await axios.get(endpoint)
     apply(data)
+    calendarRefresh.value++
     pendingPolicy.value = data.pending_policy
     currentCycleOnly.value = data.pending_policy?.current_cycle_only ?? true
     pendingNotice.value = ''
   } catch (err) {
+    if ([401, 403].includes(err.response?.status)) {
+      policy.value = pendingPolicy.value = null
+    }
     error.value = err.response?.data?.error || '无法读取排班规则，请稍后重试。'
   } finally {
     loading.value = false

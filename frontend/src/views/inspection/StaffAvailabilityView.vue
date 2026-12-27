@@ -67,7 +67,7 @@
         </p>
       </details>
       <p v-if="board && !board.calendar_known" class="warning">
-        本周日历尚未补齐，暂只显示已核实的工作日。可请排班人员在「巡检排班 → 工作日历」中立即更新。
+        本周日历尚未补齐，暂只显示已核实的工作日。请联系有权限的人员在「巡检排班管理 → 工作日历」中立即更新。
       </p>
       <p v-if="board && !board.people.length" class="warning">暂无参与人员，请在用户数据管理中开启“参与巡检排班”。</p>
       <div v-if="error" class="error" role="alert">

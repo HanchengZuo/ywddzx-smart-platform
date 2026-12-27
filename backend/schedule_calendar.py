@@ -21,6 +21,7 @@ SOURCES = (
     'https://fastly.jsdelivr.net/gh/NateScarlet/holiday-cn@master/',
 )
 LOCK_ID = 2026122701
+MANAGE_CALENDAR = 'manage_inspection_schedule_calendar'
 
 
 def annual_rows(data, year):
@@ -146,11 +147,8 @@ def register_schedule_calendar(app, connect, has_permission):
         if not actor:
             return jsonify(error='请先登录。'), 401
         with closing(connect()) as conn, conn.cursor() as cur:
-            if not has_permission(cur, actor, 'view_inspection_schedule'):
-                return jsonify(error='无权查看巡检排班。'), 403
-            edit = has_permission(cur, actor, 'edit_inspection_schedule')
-            if request.method in ('PUT', 'POST') and not edit:
-                return jsonify(error='需要巡检排班编辑权限。'), 403
+            if not has_permission(cur, actor, MANAGE_CALENDAR):
+                return jsonify(error='需要配置与手动更新工作日历权限。'), 403
             if request.method == 'PUT':
                 data = request.get_json(silent=True)
                 if (not isinstance(data, dict) or type(data.get('enabled')) is not bool
@@ -161,6 +159,6 @@ def register_schedule_calendar(app, connect, has_permission):
                 conn.commit()
             elif request.method == 'POST' and not run_sync(conn, manual=True):
                 return jsonify(error='正在同步日历，请稍后再查看。'), 409
-            response = jsonify(can_edit=edit, **calendar_status(cur))
+            response = jsonify(can_edit=True, **calendar_status(cur))
             response.headers['Cache-Control'] = 'private, no-store'
             return response

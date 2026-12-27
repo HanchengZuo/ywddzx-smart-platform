@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.2.1', date: '2026-12-27', title: '工作日历独立授权',
+    summary: '工作日历移至巡检排班管理，自动同步设置与手动更新共用独立权限，默认仅 root 开启。' },
   { version: 'v17.2', date: '2026-12-27', title: '巡检排班工作日历自动同步',
     summary: '默认每天北京时间 02:00 联网核对当年和下一年工作日历，支持调整同步时间、立即更新及查看调休补班统计。' },
   { version: 'v17.1', date: '2026-12-26', title: '人员档期保留历史派工计划',

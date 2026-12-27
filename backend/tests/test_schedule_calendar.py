@@ -11,7 +11,7 @@ from flask import Flask, g
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
-from schedule_calendar import annual_rows, download_year, register_schedule_calendar, run_sync
+from schedule_calendar import MANAGE_CALENDAR, annual_rows, download_year, register_schedule_calendar, run_sync
 
 
 def published():
@@ -93,6 +93,8 @@ class CalendarDatabaseTests(unittest.TestCase):
         with closing(self.connect()) as conn:
             self.assertFalse(run_sync(conn))
         self.assertEqual(self.fetch.call_count, 2)
+        self.assertEqual(self.client.get(self.path).status_code, 403)
+        self.permissions.add(MANAGE_CALENDAR)
         data = self.client.get(self.path).json
         self.assertEqual(data['results']['2027']['changed'], 364)
         self.assertEqual(data['years'][1]['working'], 247)
@@ -105,10 +107,14 @@ class CalendarDatabaseTests(unittest.TestCase):
         self.assertEqual(data['years'][1]['days'], 0)
 
     def test_edit_permissions_and_disabled_timer_with_manual_override(self):
-        self.assertEqual(self.client.get(self.path).json['run_at'], '02:00')
+        self.permissions.update({'edit_inspection_schedule', 'manage_inspection_schedule_lock_policy',
+                                 'manage_inspection_schedule_pending_policy'})
+        self.assertEqual(self.client.get(self.path).status_code, 403)
         self.assertEqual(self.client.post(self.path).status_code, 403)
         self.assertEqual(self.client.put(self.path).status_code, 403)
-        self.permissions.add('edit_inspection_schedule')
+        self.fetch.assert_not_called()
+        self.permissions = {MANAGE_CALENDAR}
+        self.assertEqual(self.client.get(self.path).json['run_at'], '02:00')
         self.assertEqual(self.client.put(self.path, json=dict(enabled=False, run_at='24:30')).status_code, 400)
         saved = self.client.put(self.path, json=dict(enabled=False, run_at='01:00')).json
         self.assertFalse(saved['enabled'])

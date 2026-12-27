@@ -16,6 +16,7 @@ from inspection_schedule import register_inspection_schedule, save_cell, VIEW_PE
 from inspection_schedule_dispatch import register_schedule_dispatch
 from inspection_schedule_catalog import COLUMNS, roster, roster_position
 from schedule_lock_policy import MANAGE_LOCK_POLICY, MANAGE_PENDING_POLICY
+from schedule_calendar import MANAGE_CALENDAR
 from scheduling_map import period
 
 
@@ -51,6 +52,7 @@ class ScheduleTest(unittest.TestCase):
             self.assertEqual(core.role_default_permission(role, VIEW_PERMISSION), role == 'root')
             self.assertEqual(core.role_default_permission(role, EDIT_PERMISSION), role == 'root')
             self.assertEqual(core.role_default_permission(role, MANAGE_LOCK_POLICY), role == 'root')
+            self.assertEqual(core.role_default_permission(role, MANAGE_CALENDAR), role == 'root')
         self.assertEqual(core.PERMISSION_DEPENDENCIES[EDIT_PERMISSION], VIEW_PERMISSION)
         self.assertEqual({item['key'] for item in core.PERMISSION_CATALOG if item['category'] == '巡检排班'},
                          {VIEW_PERMISSION, EDIT_PERMISSION})
@@ -76,6 +78,19 @@ class ScheduleTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv('INSPECTION_SCHEDULE_DB_TEST') == '1', 'isolated database opt-in')
 class ScheduleDatabaseTest(unittest.TestCase):
+    def test_calendar_only_entry_cannot_manage_other_rules(self):
+        url = '/api/management/inspection-schedule'
+        self.permissions = {MANAGE_CALENDAR}
+        config = self.client.get(url).json
+        self.assertTrue(config['can_manage_calendar'])
+        self.assertFalse(config['can_manage_lock'])
+        self.assertIsNone(config['pending_policy'])
+        self.assertNotIn('checklists', config)
+        for changes in (dict(current_cycle_only=False), dict(exempt_table_ids=[])):
+            self.assertEqual(self.client.put(url, json=dict(changes, revision=0)).status_code, 403)
+        self.permissions = {MANAGE_LOCK_POLICY, MANAGE_PENDING_POLICY}
+        self.assertFalse(self.client.get(url).json['can_manage_calendar'])
+
     def test_pending_policy_is_independent_of_station_locks(self):
         url = '/api/management/inspection-schedule'
         changes = dict(current_cycle_only=False, revision=0)

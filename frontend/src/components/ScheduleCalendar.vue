@@ -1,71 +1,53 @@
 <template>
-  <button type="button" class="plan-trigger calendar-trigger" @click="open">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-      <rect x="3" y="5" width="18" height="16" rx="3" />
-      <path d="M7 2v6m10-6v6M3 11h18m-13 5h3m2 0h3" />
-    </svg>
-    工作日历
-  </button>
-  <Teleport to="body">
-    <dialog ref="panel" aria-labelledby="calendar-label" :aria-busy="!!busy">
-      <header>
-        <div>
-          <h3 id="calendar-label">工作日历</h3>
-          <p>人员档期与巡检排班共用，含法定节假日及调休补班。</p>
-        </div>
-        <button type="button" aria-label="关闭工作日历" @click="panel.close()">×</button>
-      </header>
-      <main v-if="data">
+  <section class="calendar" aria-labelledby="calendar-label" :aria-busy="!!busy">
+    <header>
+      <div>
+        <h3 id="calendar-label">工作日历</h3>
+        <p>人员档期与巡检排班共用。每次核对当年和下一年的节假日及调休补班安排。</p>
+      </div>
+      <label v-if="data" class="toggle">
+        <input v-model="enabled" type="checkbox" role="switch" :disabled="!!busy" />
+        每日自动同步
+      </label>
+    </header>
+    <div v-if="data" class="years">
+      <article v-for="year in data.years" :key="year.year" :class="{ incomplete: year.days !== year.expected }">
         <div class="section-heading">
-          <strong>年度覆盖</strong>
-          <small>{{ data.checked_at ? (data.manual ? '手动' : '自动') + '检查 · ' + data.checked_at : '尚未同步' }}</small>
+          <b>{{ year.year }} 年</b>
+          <span>{{ year.days === year.expected ? '全年已覆盖' : '缺 ' + (year.expected - year.days) + ' 天' }}</span>
         </div>
-        <div class="years">
-          <article v-for="year in data.years" :key="year.year" :class="{ incomplete: year.days !== year.expected }">
-            <div class="section-heading">
-              <b>{{ year.year }} 年</b>
-              <span>{{ year.days === year.expected ? '全年已覆盖' : '缺 ' + (year.expected - year.days) + ' 天' }}</span>
-            </div>
-            <p v-if="year.days === year.expected">工作日 <b>{{ year.working }}</b> 天，含补班 {{ year.makeup }} 天</p>
-            <p v-else>已收录 {{ year.days }} / {{ year.expected }} 天</p>
-            <small v-if="data.results[year.year]" :class="{ warning: data.results[year.year].state !== 'ok' }">
-              {{ resultLabel(data.results[year.year]) }}
-            </small>
-          </article>
-        </div>
-        <div class="settings">
-          <label>
-            <input v-model="enabled" type="checkbox" role="switch" :disabled="!!busy || !data.can_edit" />
-            每日自动同步
-          </label>
-          <label>北京时间
-            <input type="time" v-model="runAt" :disabled="!!busy || !enabled || !data.can_edit" />
-          </label>
-        </div>
-        <p>通过 holiday-cn 获取国务院公布的放假安排，每次核对当年和下一年。新年度数据未发布或校验失败时保留原日历，不推算缺失日期。</p>
-        <p v-if="!data.can_edit">仅可查看，更新和设置需要巡检排班编辑权限。</p>
-      </main>
-      <p v-if="error || notice || busy" class="notice" :class="{ warning: error }" role="status">
-        {{ error || busy || notice }}
-      </p>
-      <footer v-if="data?.can_edit || (!data && error)">
-        <button v-if="!data" type="button" @click="send('get')">重新读取</button>
-        <template v-else>
-          <button type="button" :disabled="!!busy || !dirty || !runAt" @click="send('put')">保存设置</button>
-          <button class="primary" type="button" :disabled="!!busy" @click="send('post')">
-            {{ busy === syncing ? '更新中…' : '立即更新' }}
-          </button>
-        </template>
-      </footer>
-    </dialog>
-  </Teleport>
+        <p v-if="year.days === year.expected">工作日 <b>{{ year.working }}</b> 天，含补班 {{ year.makeup }} 天</p>
+        <p v-else>已收录 {{ year.days }} / {{ year.expected }} 天</p>
+        <small v-if="data.results[year.year]" :class="{ warning: data.results[year.year].state !== 'ok' }">
+          {{ resultLabel(data.results[year.year]) }}
+        </small>
+      </article>
+      <div class="settings">
+        <label>同步时间（北京时间）
+          <input type="time" v-model="runAt" :disabled="!!busy || !enabled" />
+        </label>
+        <small>{{ data.checked_at ? (data.manual ? '上次手动检查：' : '上次自动检查：') + data.checked_at : '尚未同步' }}</small>
+      </div>
+    </div>
+    <footer>
+      <div role="status" :class="{ warning: error }">
+        {{ error || busy || (dirty ? '有未保存的修改' : notice) || '通过 holiday-cn 同步，数据未发布或校验失败时保留原日历。' }}
+      </div>
+      <button v-if="!data && error" type="button" @click="send('get')">重新读取</button>
+      <div v-if="data" class="actions">
+        <button type="button" :disabled="!!busy" @click="send('post')">
+          {{ busy === syncing ? '更新中…' : '立即更新' }}
+        </button>
+        <button class="primary" type="button" :disabled="!!busy || !dirty || !runAt" @click="send('put')">保存设置</button>
+      </div>
+    </footer>
+  </section>
 </template>
 
 <script setup>
 import axios from 'axios'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
-const panel = ref(null)
 const data = ref(null)
 const busy = ref('')
 const syncing = '正在核对节假日及调休安排…'
@@ -80,13 +62,7 @@ function resultLabel(result) {
   if (result.state === 'ok') return result.changed ? '已更新 ' + result.changed + ' 天' : '无需更新'
   return { missing: '数据源暂无该年度安排', offline: '联网失败，原日历不变', invalid: '数据未通过校验，未写入' }[result.state]
 }
-function open() {
-  panel.value.showModal()
-  if (!busy.value) {
-    data.value = null
-    send('get')
-  }
-}
+onMounted(() => send('get'))
 async function send(method) {
   if (busy.value) return
   error.value = notice.value = ''
@@ -120,28 +96,27 @@ async function send(method) {
 </script>
 
 <style scoped>
-.calendar-trigger, button, label { display: inline-flex; align-items: center; gap: 7px; }
-button { cursor: pointer; border: 1px solid #cfdeea; font: inherit; font-weight: 600; background: #fff; color: #274a62; border-radius: 9px; padding: 10px 15px; white-space: nowrap; }
-button:disabled { opacity: .5; cursor: not-allowed; }
-dialog { width: min(540px, 94vw); max-height: 90dvh; padding: 0; border: 0; border-radius: 20px; box-shadow: 0 20px 70px #0b263d38; color: #18364e; font-size: 14px; }
-dialog::backdrop { background: #0c26496b; backdrop-filter: blur(3px); }
-header, footer, .section-heading, .settings { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
-header { background: linear-gradient(115deg,#102e4c,#21607a); padding: 21px; color: white; flex-wrap: nowrap; }
-h3 { margin: 0; font-size: 21px; }
-p, small { font-size: 12px; color: #56718a; line-height: 1.7; margin: 6px 0 0; }
-header p { color: #cce4ed; }
-header button { font-size: 22px; background: #ffffff16; color: white; border-color: #ffffff40; padding: 2px 10px; }
-main { padding: 20px; }
-.years { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(208px,100%),1fr)); gap: 10px; margin-top: 12px; }
-article { background: #f0faf7; border: 1px solid #cbe8e1; border-radius: 12px; padding: 13px; }
-article span, .notice { color: #087566; font-size: 12px; }
+.calendar { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: white; }
+header, footer, .section-heading, label, .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+h3 { margin: 0; font-size: 18px; }
+p, small { display: block; color: var(--muted); margin: 5px 0 0; font-size: 13px; line-height: 1.65; }
+small { font-size: 12px; }
+label { font-size: 14px; font-weight: 650; }
+.toggle { cursor: pointer; }
+input[role=switch] { appearance: none; margin: 0; width: 42px; height: 24px; border-radius: 20px; padding: 3px; background: #64788a; cursor: pointer; }
+input[role=switch]::before { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: white; transition: transform .16s ease; }
+input:checked { background: var(--accent); }
+input:checked::before { transform: translateX(18px); }
+input[type=time] { padding: 7px; background: white; border: 1px solid var(--line); border-radius: 8px; color: inherit; }
+.years { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(255px,100%),1fr)); gap: 10px; margin: 14px 0; }
+article, .settings { background: #f0f8f7; border: 1px solid #cbe8e1; border-radius: 10px; padding: 13px; }
+article span { color: var(--accent); font-size: 12px; }
 .incomplete { background: #fff9ef; border-color: #f2dfb9; }
 .incomplete span, .warning { color: #a44f0b; }
-.settings { margin: 18px 0 10px; padding-top: 16px; border-top: 1px solid #dbe7ef; }
-label { font-weight: 600; font-size: 13px; }
-input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: #107b72; }
-input[type=time] { padding: 7px; background: white; border: 1px solid #cadbe7; border-radius: 8px; color: inherit; }
-.notice { margin: 0; padding: 12px 20px; background: #f6fafc; }
-footer { padding: 14px 20px; border-top: 1px solid #dce6ee; justify-content: flex-end; }
-.primary { background: #176b74; border-color: #176b74; color: white; }
+.settings { background: #f8fbfc; border-color: var(--line); }
+footer { padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+button { min-height: 36px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; font: inherit; font-weight: 650; cursor: pointer; }
+button:disabled, input:disabled { opacity: .55; cursor: not-allowed; }
+.primary { background: var(--accent); border-color: var(--accent); color: white; }
+@media (max-width: 680px) { .calendar { padding: 14px; } }
 </style>

@@ -7,7 +7,6 @@
         <p>按站点、按检查表安排检查人，巡检记录自动反映实际检查情况。</p>
       </div>
       <div class="head-actions">
-        <ScheduleCalendar v-if="allowed" />
         <MeteringAnnualPlan v-if="allowed" @saved="refreshKey++" />
         <TodayInspectionDispatch v-if="allowed" />
         <AutomaticSchedule v-if="allowed" @scheduled="onScheduled" /><span class="access-label">{{
@@ -93,7 +92,6 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import InspectionSchedulePanel from '@/components/InspectionSchedulePanel.vue'
 import AutomaticSchedule from '@/components/AutomaticSchedule.vue'
 import MeteringAnnualPlan from '@/components/MeteringAnnualPlan.vue'
-import ScheduleCalendar from '@/components/ScheduleCalendar.vue'
 import TodayInspectionDispatch from '@/components/TodayInspectionDispatch.vue'
 import { scrollScheduleToFilters } from '@/utils/scheduleViewport'
 const focusDay = ref('')
