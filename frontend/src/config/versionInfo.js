@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.6', date: '2026-12-28', title: '非油检查报告支持批量剔除问题',
+    summary: '报告问题库可按多个内外部规范 ID 或问题描述关键词跨类别预览、批量剔除并撤销，保存后用于后续报告生成。' },
   { version: 'v17.5.3', date: '2026-12-28', title: '规范编号批量筛选与巡检方案操作优化',
     summary: '巡检问题列表、待复核和待整改支持粘贴 Excel 整列内外部规范 ID，自动去重并显示数量。智能生成巡检方案移至采用已调整方案左侧。' },
   { version: 'v17.5.2', date: '2026-12-28', title: '巡检问题与待办支持按内部规范 ID 筛选',

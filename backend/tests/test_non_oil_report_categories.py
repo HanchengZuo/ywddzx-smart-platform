@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from app import (
     NON_OIL_KEY_ISSUE_EXCLUDED,
@@ -10,6 +11,7 @@ from app import (
     filter_non_oil_report_issue_rows,
     normalize_non_oil_effective_category,
     normalize_non_oil_report_excluded_issue_ids,
+    non_oil_library_internal_codes,
     local_non_oil_key_issue_fallback,
 )
 
@@ -104,6 +106,23 @@ class NonOilReportCategoryTests(unittest.TestCase):
             filter_non_oil_report_issue_rows(rows, [2]),
             [{"id": 1}, {"id": 3}],
         )
+
+    def test_library_preserves_recorded_ids_and_resolves_missing_codes_in_bulk(self):
+        rows = [
+            {"id": 1, "internal_standard_id": "cs1、CS2", "standard_id": 55},
+            {"id": 2, "standard_id": 55},
+            {"id": 3, "standard_id": 56},
+        ]
+        links = {55: [{"code": "CS3"}, {"code": "CS4"}]}
+        with patch("app.fetch_issue_standard_cards", return_value=({}, links)) as fetch:
+            self.assertEqual(non_oil_library_internal_codes(None, rows),
+                             {1: ["CS1", "CS2"], 2: ["CS3", "CS4"], 3: []})
+            fetch.assert_called_once_with(None, (), [55, 56])
+
+    def test_large_batch_has_no_silent_cutoff(self):
+        self.assertEqual(len(normalize_non_oil_report_excluded_issue_ids(range(1, 5002))), 5001)
+        with self.assertRaises(ValueError):
+            normalize_non_oil_report_excluded_issue_ids(range(1, 5002), range(1, 5001))
 
 
 if __name__ == "__main__":

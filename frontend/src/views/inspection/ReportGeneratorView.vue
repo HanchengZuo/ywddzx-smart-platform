@@ -1390,16 +1390,21 @@
         </section>
       </div>
       <div v-if="nonOilIssueLibraryDialogVisible && hasIssueLibrary" class="flow-classification-dialog-layer non-oil-issue-library-layer">
-        <section class="flow-classification-dialog non-oil-issue-library-dialog" role="dialog" aria-modal="true" aria-label="报告问题库">
+        <section class="flow-classification-dialog non-oil-issue-library-dialog" :class="{ 'non-oil-picker': isNonOilReport }" role="dialog" aria-modal="true" aria-label="报告问题库">
           <button type="button" class="classification-dialog-close" aria-label="关闭" @click="closeNonOilIssueLibraryDialog">×</button>
           <header class="classification-dialog-head issue-library-dialog-head">
             <div>
               <span>REPORT ISSUE LIBRARY</span>
-              <h3>{{ isEquipmentFacilitiesReport ? '按所属区域选择设备设施报告问题' : '选择参与非油报告的问题' }}</h3>
-              <p>数据只包含当前日期范围内、检查人已确认且审核通过的问题。选择不会改动原始问题数据。</p>
+              <h3 v-if="exclusionOpen">非油报告 · 批量剔除</h3>
+              <h3 v-else>{{ isEquipmentFacilitiesReport ? '按所属区域选择设备设施报告问题' : '选择参与非油报告的问题' }}</h3>
+              <p v-if="!exclusionOpen">数据只包含当前日期范围内、检查人已确认且审核通过的问题。选择不会改动原始问题数据。</p>
             </div>
             <div><strong>{{ nonOilIssueSelectionDraftIds.length }}/{{ nonOilIssueLibrary.length }}</strong><span>已选问题</span></div>
           </header>
+          <NonOilIssueExclusion v-if="isNonOilReport && exclusionOpen"
+            :issues="nonOilIssueLibrary" :selected="nonOilIssueSelectionDraftSet"
+            @cancel="exclusionOpen = false" @apply="applyExclusion" />
+          <template v-else>
           <div class="issue-library-toolbar">
             <label class="issue-library-search"><span>搜索问题</span><input v-model.trim="nonOilIssueLibraryKeyword" type="search" placeholder="问题ID、站点、描述或外部规范ID" /></label>
             <label><span>参与状态</span><select v-model="nonOilIssueLibrarySelectionFilter"><option value="">全部问题</option><option value="included">仅看已选</option><option value="excluded">仅看未选</option></select></label>
@@ -1407,6 +1412,9 @@
               <button type="button" @click="selectVisibleNonOilIssues(true)">全选当前类别</button>
               <button type="button" @click="selectVisibleNonOilIssues(false)">清空当前类别</button>
               <button type="button" @click="selectAllNonOilIssues">恢复全部参与</button>
+              <button v-if="isNonOilReport" class="exclude-start" type="button"
+                :disabled="nonOilIssueLibraryLoading || nonOilIssueLibrarySaving || !nonOilIssueLibrary.length"
+                @click="exclusionOpen = true">批量剔除</button>
             </div>
           </div>
           <div v-if="nonOilIssueLibraryError" class="classification-dialog-message error">{{ nonOilIssueLibraryError }}</div>
@@ -1446,7 +1454,7 @@
                     <b>ID {{ item.issue_id }}</b><span>{{ item.category_display_name }}</span><span>{{ item.station_name }}</span><span>{{ item.unit_name }}</span><span>{{ item.report_date }}</span><button type="button" class="standard-detail-link" :disabled="!item.standard_detail_text" @click="openStandardDetail(item)">外部规范ID {{ item.external_standard_id || '-' }}</button>
                   </div>
                   <p>{{ item.description || '暂无问题描述' }}</p>
-                  <small>{{ item.table_name }}</small>
+                  <small>{{ item.table_name }}<template v-if="isNonOilReport && item.internal_standard_ids?.length"> · 内部规范ID {{ item.internal_standard_ids.join('、') }}</template></small>
                 </div>
                 <button v-if="item.issue_photo" type="button" class="issue-library-photo" @click="openImagePreview(item.issue_photo, `${item.station_name || '问题'}照片`)">
                   <img :src="resolveImage(item.issue_photo)" alt="问题照片" loading="lazy" />
@@ -1457,9 +1465,14 @@
             </div>
           </div>
           <footer class="classification-dialog-footer issue-library-dialog-footer">
-            <p>已选 {{ nonOilIssueSelectionDraftIds.length }} 条，未选 {{ nonOilIssueLibrary.length - nonOilIssueSelectionDraftIds.length }} 条；保存后供下一次生成使用。</p>
+            <p v-if="lastExclusion.length" role="status">
+              本次剔除 {{ lastExclusion.length }} 条，保存后生效。
+              <button type="button" class="exclude-undo" :disabled="nonOilIssueLibrarySaving" @click="undoExclusion">撤销本次剔除</button>
+            </p>
+            <p v-else>已选 {{ nonOilIssueSelectionDraftIds.length }} 条，未选 {{ nonOilIssueLibrary.length - nonOilIssueSelectionDraftIds.length }} 条；保存后供下一次生成使用。</p>
             <div><button type="button" class="classification-cancel-btn" @click="closeNonOilIssueLibraryDialog">关闭</button><button type="button" class="classification-save-btn" :disabled="nonOilIssueLibrarySaving || !hasNonOilIssueSelectionChanges" @click="saveNonOilIssueSelection">{{ nonOilIssueLibrarySaving ? '保存中...' : '保存问题选择' }}</button></div>
           </footer>
+          </template>
         </section>
       </div>
       <div v-if="nonOilClassificationDialogVisible && isNonOilReport" class="flow-classification-dialog-layer">
@@ -1737,6 +1750,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import AiContentBadge from '@/components/AiContentBadge.vue'
+import NonOilIssueExclusion from '@/components/NonOilIssueExclusion.vue'
 import ReportPptPreview from '@/components/ReportPptPreview.vue'
 import ReportHtmlContent from '@/components/ReportHtmlContent.vue'
 import ReportDistribution from '@/components/ReportDistribution.vue'
@@ -2002,6 +2016,8 @@ const nonOilIssueSelectionDraftIds = ref([])
 const nonOilIssueLibraryCategory = ref('')
 const nonOilIssueLibraryKeyword = ref('')
 const nonOilIssueLibrarySelectionFilter = ref('')
+const exclusionOpen = ref(false)
+const lastExclusion = ref([])
 const nonOilClassifications = ref([])
 const nonOilClassificationCategories = ref([])
 const nonOilClassificationsLoading = ref(false)
@@ -2924,6 +2940,8 @@ const saveFlowClassificationAdjustments = async () => {
 }
 
 const resetNonOilIssueLibraryState = () => {
+  exclusionOpen.value = false
+  lastExclusion.value = []
   nonOilIssueLibraryRequestId += 1
   nonOilIssueLibrary.value = []
   nonOilIssueCategories.value = []
@@ -2972,6 +2990,8 @@ const loadNonOilIssueLibrary = async (requestId = contextRequestId) => {
 }
 
 const openNonOilIssueLibraryDialog = async () => {
+  exclusionOpen.value = false
+  lastExclusion.value = []
   nonOilIssueLibraryCategory.value = ''
   nonOilIssueLibraryKeyword.value = ''
   nonOilIssueLibrarySelectionFilter.value = ''
@@ -2987,7 +3007,20 @@ const isNonOilIssueSelected = (issueId) => (
   nonOilIssueSelectionDraftSet.value.has(Number(issueId))
 )
 
+const applyExclusion = (ids) => {
+  const remove = new Set(ids)
+  lastExclusion.value = nonOilIssueSelectionDraftIds.value.filter(id => remove.has(id))
+  nonOilIssueSelectionDraftIds.value = nonOilIssueSelectionDraftIds.value.filter(id => !remove.has(id))
+  exclusionOpen.value = false
+}
+
+const undoExclusion = () => {
+  nonOilIssueSelectionDraftIds.value = [...nonOilIssueSelectionDraftIds.value, ...lastExclusion.value].sort((a, b) => a - b)
+  lastExclusion.value = []
+}
+
 const toggleNonOilIssueSelection = (issueId, selected) => {
+  lastExclusion.value = []
   const next = new Set(nonOilIssueSelectionDraftIds.value.map(Number))
   if (selected) next.add(Number(issueId))
   else next.delete(Number(issueId))
@@ -3002,6 +3035,7 @@ const selectedNonOilIssueCountForCategory = (categoryName) => (
 )
 
 const selectVisibleNonOilIssues = (selected) => {
+  lastExclusion.value = []
   const targetIds = nonOilIssueLibrary.value
     .filter((item) => !nonOilIssueLibraryCategory.value || item.category_name === nonOilIssueLibraryCategory.value)
     .map((item) => Number(item.issue_id))
@@ -3014,6 +3048,7 @@ const selectVisibleNonOilIssues = (selected) => {
 }
 
 const selectAllNonOilIssues = () => {
+  lastExclusion.value = []
   nonOilIssueSelectionDraftIds.value = nonOilIssueLibrary.value
     .map((item) => Number(item.issue_id))
     .sort((a, b) => a - b)
@@ -5000,6 +5035,16 @@ onBeforeUnmount(() => {
   grid-template-columns: 220px minmax(0, 1fr);
   overflow: hidden;
 }
+
+.issue-library-batch-actions .exclude-start {
+  color: #9a3412;
+  border-color: #fdba74;
+  background: #fff7ed;
+}
+
+.exclude-start:enabled:hover { background: #ffedd5; }
+.exclude-start:disabled { cursor: not-allowed; opacity: .55; }
+.exclude-undo { border: none; background: transparent; cursor: pointer; font: inherit; font-weight: 750; color: #0e7490; }
 
 .issue-library-categories {
   overflow: auto;
@@ -11363,6 +11408,28 @@ onBeforeUnmount(() => {
     width: 21px;
     height: 21px;
   }
+}
+
+@media (max-width: 1100px) {
+  .non-oil-picker .issue-library-toolbar { grid-template-columns: minmax(0, 1fr) minmax(100px, .45fr); gap: 8px; }
+  .non-oil-picker .issue-library-batch-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .non-oil-picker .issue-library-batch-actions .exclude-start { grid-column: auto; }
+}
+
+@media (max-width: 650px), (max-height: 720px) {
+  .non-oil-picker .issue-library-dialog-head { padding: 15px 72px 15px 14px; }
+  .non-oil-picker .issue-library-dialog-head h3 { font-size: 17px; }
+  .non-oil-picker .issue-library-dialog-head p,
+  .non-oil-picker .issue-library-dialog-head > div:first-child > span { display: none; }
+  .non-oil-picker .issue-library-workspace { min-height: 130px; }
+  .non-oil-picker .issue-library-dialog-footer p { display: block; }
+}
+
+@media (max-height: 530px) {
+  .non-oil-picker { overflow-y: auto; }
+  .non-oil-picker .issue-library-dialog-head > div:last-child { display: none; }
+  .non-oil-picker .classification-dialog-close { top: 10px; }
+  .non-oil-picker .issue-library-workspace { min-height: 280px; }
 }
 </style>
 <style scoped src="../../styles/reportStudio.css"></style>

@@ -11489,8 +11489,6 @@ def normalize_non_oil_report_excluded_issue_ids(values, eligible_issue_ids=None)
             raise ValueError(f"问题ID {issue_id} 不属于当前报告问题库。")
         seen.add(issue_id)
         normalized.append(issue_id)
-        if len(normalized) >= 5000:
-            break
     normalized.sort()
     return normalized
 
@@ -11561,19 +11559,19 @@ def replace_non_oil_report_issue_exclusions(
     target_excluded = set(excluded)
     # Insert newly excluded issues.
     to_exclude = sorted(target_excluded - currently_excluded)
-    for issue_id in to_exclude:
+    if to_exclude:
         cur.execute(
             """
             INSERT INTO inspection_report_non_oil_issue_selections (
                 issue_id, is_included, updated_by, updated_at
             )
-            VALUES (%s, FALSE, %s, CURRENT_TIMESTAMP)
+            SELECT id, FALSE, %s, CURRENT_TIMESTAMP FROM unnest(%s::bigint[]) AS ids(id)
             ON CONFLICT (issue_id) DO UPDATE SET
                 is_included = FALSE,
                 updated_by = EXCLUDED.updated_by,
                 updated_at = CURRENT_TIMESTAMP;
             """,
-            (issue_id, user_id),
+            (user_id, to_exclude),
         )
     # Restore issues that were previously excluded but are now included.
     to_restore = sorted(currently_excluded - target_excluded)
@@ -12121,6 +12119,7 @@ def fetch_non_oil_report_issue_rows(
                 s.address,
                 t.table_name,
                 i.standard_id,
+                i.internal_standard_id,
                 i.standard_detail_text,
                 i.description,
                 i.photo_path AS issue_photo,
@@ -29943,6 +29942,18 @@ def manage_quality_report_flow_classifications():
         close_db_resources(cur, conn)
 
 
+def non_oil_library_internal_codes(cur, rows):
+    # Match the issue list: recorded codes take precedence over inferred library links.
+    codes = {row["id"]: issue_internal_codes(row.get("internal_standard_id")) for row in rows}
+    _, by_external = fetch_issue_standard_cards(
+        cur, (), [row.get("standard_id") for row in rows if not codes[row["id"]]]
+    )
+    for row in rows:
+        if not codes[row["id"]]:
+            codes[row["id"]] = [card["code"] for card in by_external.get(row.get("standard_id"), [])]
+    return codes
+
+
 @app.route(
     "/api/inspection-reports/non-oil-issue-selection",
     methods=["GET", "PUT"],
@@ -30007,6 +30018,7 @@ def manage_non_oil_report_issue_selection():
             cur,
             eligible_issue_ids,
         )
+        internal_codes = non_oil_library_internal_codes(cur, issue_rows)
         serialized_rows = [
             serialize_non_oil_report_issue(row, classification_map)
             for row in issue_rows
@@ -30025,6 +30037,7 @@ def manage_non_oil_report_issue_selection():
                     "unit_name": item.get("unit_name"),
                     "table_name": item.get("table_name"),
                     "external_standard_id": item.get("external_standard_id"),
+                    "internal_standard_ids": internal_codes[item["issue_id"]],
                     "standard_detail_text": item.get("standard_detail_text") or "",
                     "category_name": category_name,
                     "category_display_name": NON_OIL_REPORT_CATEGORY_DISPLAY_NAMES.get(
