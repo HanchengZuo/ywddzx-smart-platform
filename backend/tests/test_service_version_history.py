@@ -12,6 +12,15 @@ from service_report_analysis import read_phrases, normalize_settings
 
 
 class ServiceFieldTests(unittest.TestCase):
+    def test_snapshot_wins_even_without_a_catalog_entry(self):
+        raw = {'id': 1, 'station_id': 1, 'standard_id': 11039,
+               'standard_detail_text': '项目：历史项目（10分）\n内容：原环节\n检查评比标准：原条款'}
+        for catalog in ([], [{'key': 'onsite:11039', 'fields': {'项目': '现项目', '内容': '现环节'}}]):
+            row = serialize([raw], catalog)[0]
+            self.assertEqual((row['category'], row['content']), ('历史项目', '原环节'))
+        video = dict(raw, checklist_mode='online', standard_detail_text='检查类别:服务\n检查内容:问候')
+        self.assertEqual(serialize([video], [])[0]['category'], '服务')
+
     def test_both_schemas_and_field_precedence(self):
         self.assertEqual(onsite_category({'项目':'新项目','考察类别区域':'旧项目'}),'新项目')
         self.assertEqual(onsite_stage({'内容':'新内容','考察类别项目':'旧内容'}),'新内容')
@@ -122,12 +131,13 @@ class ServiceHistoryTests(unittest.TestCase):
             self.cur.execute('SELECT id FROM issues WHERE inspection_id=%s AND standard_id=11000',(self.records[1],))
             old=self.cur.fetchone()['id'];self.assertIn(old,{r['issue_id'] for r in rows})
             self.cur.execute('UPDATE inspection_tables SET active_version_id=%s WHERE id=%s',(self.versions[1],self.family))
-            editions.report_guard(self.cur,['现场检查明细表（现场）'])
             rows_again,_,_=api.fetch_service_report_inputs(self.cur,user,date(2026,10,1),date(2026,11,1))
             self.assertTrue(set(self.targets)<={r['id'] for r in rows_again})
             self.cur.execute('''INSERT INTO inspection_checklist_versions(inspection_table_id,version_number,version_name,fields)
                 VALUES(%s,99,'未知后续版本','[]') RETURNING id''',(self.family,))
             future=self.cur.fetchone()['id']
             self.cur.execute('UPDATE inspection_tables SET active_version_id=%s WHERE id=%s',(future,self.family))
-            with self.assertRaisesRegex(ValueError,'版本与报告模板不兼容'):
-                editions.report_guard(self.cur,['现场检查明细表（现场）'])
+            self.cur.execute('UPDATE inspection_tables SET is_active=false WHERE id=%s', (self.family,))
+            catalog = api.fetch_service_report_catalog(self.cur, user)
+            raw, _, _ = api.fetch_service_report_inputs(self.cur, user, date(2026,10,1), date(2026,11,1))
+            self.assertTrue({*self.targets, old} <= {r['issue_id'] for r in serialize(raw, catalog)})

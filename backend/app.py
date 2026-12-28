@@ -6182,9 +6182,6 @@ def get_effective_inspection_table_scope_ids(cur, user, scope_key, permissions=N
 
 
 def append_inspection_table_scope_filter(cur, user, where_clauses, params, column_sql, scope_key, permissions=None):
-    if permissions and permissions.get('_report_version_scope') and column_sql in {'i.inspection_table_id','ins.inspection_table_id'} and checklist_editions.available(cur):
-        alias = column_sql.split('.')[0]
-        where_clauses.append(f'{alias}.checklist_version_id IN ({checklist_editions.report_supported_versions_sql()})')
     scope_ids = get_effective_inspection_table_scope_ids(cur, user, scope_key, permissions)
     if scope_ids is None:
         return True
@@ -7614,7 +7611,7 @@ ON_SITE_SERVICE_REPORT_VIDEO_TABLE = "现场检查明细表（视频）"
 ON_SITE_SERVICE_REPORT_ONSITE_TABLE = "现场检查明细表（现场）"
 ON_SITE_SERVICE_REPORT_SOURCE_NOTE = (
     "站点覆盖按所选日期内已确认完成的视频与现场巡检记录统计；"
-    "本期问题与分类仅使用有效规范下审核通过的问题，累计整改按报告截止日还原历史状态。"
+    "本期统计审核通过的问题，按登记时的规范归类；累计整改按报告截止日还原历史状态。"
 )
 NON_OIL_REPORT_GROUP_PURCHASE_TABLE = "非油合规性检查（团购）"
 NON_OIL_REPORT_ONSITE_TABLE = "非油检查表（现场）"
@@ -8390,10 +8387,23 @@ def append_inspection_report_station_filter(
 # Reports and their configuration are shared; business pages retain their own scopes.
 # Report endpoints must still authorize view/generation permissions separately.
 REPORT_SHARED_SCOPE_PERMISSIONS = {
-    "_report_version_scope": True,
     "limit_plan_inspection_table_scope": False,
     "limit_plan_station_region_scope": False,
 }
+
+
+def report_issue_rows(cur):
+    """Keep recorded evidence; only legacy rows without a snapshot need a catalog lookup."""
+    rows = [dict(row) for row in cur.fetchall()]
+    missing = [row for row in rows if row.get('standard_id')
+               and str(row.get('standard_detail_text') or '').strip() in ('', '-')]
+    if missing:
+        standards = fetch_external_standard_map(cur, {row['standard_id'] for row in missing})
+        for row in missing:
+            standard = standards.get(int(row['standard_id']))
+            if standard:
+                row['standard_detail_text'] = standard['standard_detail_text']
+    return rows
 
 
 def get_inspection_report_source_station_options(
@@ -10920,7 +10930,7 @@ def fetch_equipment_report_issue_library(cur, user, start, end):
         FROM issues i JOIN inspections ins ON ins.id=i.inspection_id
         JOIN stations s ON s.id=i.station_id JOIN inspection_tables t ON t.id=i.inspection_table_id
         WHERE {' AND '.join(where)} ORDER BY i.id''', params)
-    return [dict(row) for row in cur.fetchall()]
+    return report_issue_rows(cur)
 
 
 @app.route('/api/inspection-reports/equipment-issue-selection', methods=['GET', 'PUT'])
@@ -11045,11 +11055,8 @@ def fetch_equipment_report_catalog(cur, user):
     for table in tables:
         physical=get_physical_table_name_by_code(table['table_code'])
         if not physical or not checklist_physical_table_exists(cur,physical):continue
-        fields=get_checklist_field_meta(cur,table['id'])
-        cur.execute(sql.SQL('SELECT * FROM {} ORDER BY standard_id').format(sql.Identifier(physical)))
-        for row in cur.fetchall():
-            rows.append({'external_standard_id':str(row['standard_id']),
-                'fields':{label:str(row.get(key) or '').strip() for key,label in fields}})
+        for row, fields in checklist_editions.report_standard_rows(cur, table['id'], physical, get_checklist_field_meta):
+            rows.append({'external_standard_id':str(row['standard_id']), 'fields':fields})
     return rows
 
 
@@ -11067,7 +11074,7 @@ def manage_equipment_phrases():
             if source.get('data_signature')!=signature:raise ValueError('规范数据已变化，请重新读取。')
             if not isinstance(values,dict) or any(k not in {r['external_standard_id'] for r in catalog}
                     or not isinstance(v,str) or not v.strip() or len(v.strip())>100 for k,v in values.items()):
-                raise ValueError('短语必须对应有效规范，且为100字以内的非空文本。')
+                raise ValueError('短语必须对应报告规范目录中的编号，且为100字以内的非空文本。')
             settings=dict(meta['settings'],phrases={**meta['settings']['phrases'],**{k:v.strip() for k,v in values.items()}})
             save(cur,settings,source.get('revision'),user)
             save_report_workspace(cur,REPORT_SNAPSHOT_TYPE_EQUIPMENT_FACILITIES,user,section='equipment_analysis')
@@ -12143,7 +12150,7 @@ def fetch_non_oil_report_issue_rows(
         ).format(where_clause=sql.SQL(where_clause)),
         params,
     )
-    return [dict(row) for row in cur.fetchall()]
+    return report_issue_rows(cur)
 
 
 def non_oil_unit_sort_key(item):
@@ -26914,10 +26921,6 @@ def build_pending_review_filters(source, *, hide_inspector=False):
         where.append("i.rectification_result = ANY(%s)")
         params.append(values)
     filters['rectification_result'] = ''
-    issue_id = filters['issue_id']
-    filters['issue_id'] = ''
-    if issue_id:
-        where.append('i.id::text = %s'); params.append(issue_id)
     # Month and explicit date bounds are intersected, just like the former client filter.
     for key, predicate in (('date_from', 'i.created_at >= %s::date'),
                            ('date_to', "i.created_at < (%s::date + INTERVAL '1 day')")):
@@ -27142,7 +27145,7 @@ def _issue_list_source_values(source, *names):
 
 
 def normalize_issue_list_filters(source):
-    def standard_ids(*names):
+    def id_values(*names):
         return list(dict.fromkeys(
             code.upper() for part in _issue_list_source_values(source, *names)
             for code in re.split(r"[\s,，、;；]+", part) if code
@@ -27176,7 +27179,7 @@ def normalize_issue_list_filters(source):
         month = ""
 
     return {
-        "issue_id": first_value("issue_id", "issueId"),
+        "issue_id": id_values("issue_id", "issueId"),
         "month": month,
         "date_from": date_from,
         "date_to": date_to,
@@ -27191,8 +27194,8 @@ def normalize_issue_list_filters(source):
             "inspection_table_name",
             "inspectionTableName",
         ),
-        "standard_id": standard_ids("standard_id", "standardId"),
-        "internal_standard_id": standard_ids("internal_standard_id", "internalStandardId"),
+        "standard_id": id_values("standard_id", "standardId"),
+        "internal_standard_id": id_values("internal_standard_id", "internalStandardId"),
         "standard_detail": first_value("standard_detail", "standardDetail"),
         "standard_tags": _issue_list_source_values(source, "standard_tags", "standardTags"),
         "issue_description": description,
@@ -27246,8 +27249,8 @@ def build_issue_list_visibility_scope(cur, user, *, include_pending_area=False, 
 
 def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspector_contact=False):
     if filters["issue_id"]:
-        where_clauses.append("i.id::text ILIKE %s")
-        params.append(f"%{filters['issue_id']}%")
+        where_clauses.append("i.id::text = ANY(%s)")
+        params.append(filters["issue_id"])
     if filters["date_from"]:
         where_clauses.append("i.created_at >= %s::date")
         params.append(filters["date_from"])
@@ -27737,7 +27740,7 @@ def generate_quality_measurement_report_job(
                 ).format(where_clause=sql.SQL(where_clause)),
                 params,
             )
-            candidate_rows = [dict(row) for row in cur.fetchall()]
+            candidate_rows = report_issue_rows(cur)
             rows = filter_quality_measurement_report_rows(candidate_rows)
             classification_map = get_quality_report_flow_classification_map(
                 cur,
@@ -27915,14 +27918,11 @@ def fetch_safety_standard_catalog(cur, user):
     for table in cur.fetchall():
         physical = get_physical_table_name_by_code(table['table_code'])
         if not physical or not checklist_physical_table_exists(cur,physical): continue
-        metadata = get_checklist_field_meta(cur,table['id'])
-        cur.execute(sql.SQL('SELECT * FROM {} ORDER BY standard_id').format(sql.Identifier(physical)))
         mode = 'video' if table['checklist_mode']=='online' else 'onsite'
-        for row in cur.fetchall():
+        for row, fields in checklist_editions.report_standard_rows(cur, table['id'], physical, get_checklist_field_meta):
             standard_id = str(row['standard_id'])
             result.append({'key':mode+':'+standard_id,'mode':mode,'external_standard_id':standard_id,
-                'fields':{'检查表':table['table_name'],'规范ID':standard_id,
-                    **{label:('' if row.get(key) is None else str(row[key]).strip()) for key,label in metadata}}})
+                'fields':{'检查表':table['table_name'],'规范ID':standard_id, **fields}})
     return result
 
 
@@ -27937,20 +27937,11 @@ def fetch_safety_phrases(cur, user, settings):
 
 
 def fetch_safety_report_topics(cur, user):
-    from safety_report_data import TABLES
-    cur.execute("SELECT id,table_code FROM inspection_tables WHERE REPLACE(table_name,%s,'')=%s AND is_active=TRUE ORDER BY id LIMIT 1",
-        (DISPLAY_REMOVED_STATION_PHRASE, TABLES['onsite']))
-    table = cur.fetchone()
-    if not table: return []
-    physical = get_physical_table_name_by_code(table['table_code'])
-    if not physical or not checklist_physical_table_exists(cur, physical): return []
-    cur.execute("SELECT field_key FROM inspection_table_fields WHERE inspection_table_id=%s AND TRIM(field_label)='检查主题' ORDER BY sort_order,id LIMIT 1", (table['id'],))
-    field = cur.fetchone()
-    if not field: return []
-    cur.execute(sql.SQL('SELECT {} AS topic FROM {} ORDER BY standard_id').format(sql.Identifier(field['field_key']),sql.Identifier(physical)))
     result = {}
-    for row in cur.fetchall():
-        label = str(row['topic'] or '').strip()
+    for row in fetch_safety_standard_catalog(cur, user):
+        if row['mode'] != 'onsite':
+            continue
+        label = row['fields'].get('检查主题', '').strip()
         if not label: continue
         name = '其他隐患类' if label == '其他对生产经营有影响的问题隐患' else label
         result.setdefault(name, {'name': name, 'label': label})
@@ -27983,7 +27974,7 @@ def fetch_safety_report_inputs(cur, user, start, end, cumulative=False):
         FROM issues i JOIN inspections ins ON ins.id=i.inspection_id
         JOIN stations s ON s.id=i.station_id JOIN inspection_tables t ON t.id=i.inspection_table_id
         WHERE {' AND '.join(clauses)} ORDER BY i.id""", params)
-    rows = [dict(row) for row in cur.fetchall()]
+    rows = report_issue_rows(cur)
     if cumulative:
         cur.execute("""SELECT issue_id,action_type,to_status,created_at FROM inspection_issue_flow_history
             WHERE issue_id=ANY(%s) AND created_at<%s ORDER BY created_at,id""",
@@ -28056,7 +28047,6 @@ def generate_safety_quality_report_job(task_id,user_id,report_month,snapshot_sco
 
 def fetch_service_report_catalog(cur,user):
     from service_report_repository import fetch_catalog
-    checklist_editions.report_guard(cur, INSPECTION_REPORT_TYPE_CONFIGS[REPORT_SNAPSHOT_TYPE_ON_SITE_SERVICE]['target_tables'])
     return fetch_catalog(cur,user,removed=DISPLAY_REMOVED_STATION_PHRASE,
         table_scope=append_inspection_table_scope_filter,permissions=REPORT_SHARED_SCOPE_PERMISSIONS,
         physical_name=get_physical_table_name_by_code,exists=checklist_physical_table_exists,metadata=get_checklist_field_meta)
@@ -28075,7 +28065,7 @@ def generate_on_site_service_report_job(task_id,user_id,report_month,snapshot_sc
     from service_report_units import unit_discoveries
     from service_report_conclusion import generate_conclusion
     start,end=resolve_inspection_report_period(REPORT_SNAPSHOT_TYPE_ON_SITE_SERVICE,report_month,generation_options)
-    update_inspection_report_job(task_id,'running',12,'正在读取现场服务有效规范、视频与现场问题数据')
+    update_inspection_report_job(task_id,'running',12,'正在读取现场服务历史规范、视频与现场问题数据')
     conn=get_db_connection();cur=conn.cursor()
     try:
         user=get_user_by_id(cur,user_id)
@@ -28227,7 +28217,7 @@ def generate_finance_report_job(
                 ).format(where_clause=sql.SQL(where_clause)),
                 params,
             )
-            rows = [dict(row) for row in cur.fetchall()]
+            rows = report_issue_rows(cur)
         conn.commit()
     finally:
         close_db_resources(cur, conn)
@@ -28416,7 +28406,7 @@ def generate_equipment_facilities_report_job(
                 ).format(where_clause=sql.SQL(issue_where_clause)),
                 issue_params,
             )
-            issue_rows = [dict(row) for row in cur.fetchall()]
+            issue_rows = report_issue_rows(cur)
 
         inspection_where_clauses = [
             "COALESCE(ins.inspection_date::date, ins.created_at::date) >= %s",
@@ -29016,9 +29006,6 @@ def run_owned_inspection_report_generation_job(task_id):
     metering_token = set_ai_metering_actor(job.get("requested_by"))
     try:
         report_type = job.get("report_type")
-        with closing(get_db_connection()) as guard_conn:
-            with guard_conn.cursor() as guard_cur:
-                checklist_editions.report_guard(guard_cur, INSPECTION_REPORT_TYPE_CONFIGS[report_type]['target_tables'])
         memory_token = begin_report_ai_memory(get_db_connection, task_id, report_type)
         if report_type == REPORT_SNAPSHOT_TYPE_QUALITY_MEASUREMENT:
             generate_quality_measurement_report_job(
@@ -29304,14 +29291,7 @@ def get_inspection_report_types():
         cur = conn.cursor()
         user = get_authorized_inspection_report_user(cur, allow_department=True)
         permitted = allowed_report_types(user, get_effective_permissions(cur, user), INSPECTION_REPORT_TYPE_CONFIGS)
-        report_types = []
-        for key in permitted:
-            item = dict(INSPECTION_REPORT_TYPE_CONFIGS[key])
-            try:
-                checklist_editions.report_guard(cur, item['target_tables'])
-            except ValueError as exc:
-                item['version_warning'] = str(exc)
-            report_types.append(item)
+        report_types = [dict(INSPECTION_REPORT_TYPE_CONFIGS[key]) for key in permitted]
         return jsonify({
             "success": True,
             "report_types": report_types,
@@ -29767,7 +29747,7 @@ def get_quality_report_flow_classification_rows(cur, user, month_start, month_en
         ).format(where_clause=sql.SQL(where_clause)),
         [DISPLAY_REMOVED_STATION_PHRASE, *params],
     )
-    candidate_rows = [dict(row) for row in cur.fetchall()]
+    candidate_rows = report_issue_rows(cur)
     scoped_rows = filter_quality_measurement_report_rows(candidate_rows)
     other_rows = [
         row
@@ -30440,7 +30420,6 @@ def create_inspection_report_generation_job():
         user = get_authorized_inspection_report_user(cur)
         if not has_permission(cur, user, "generate_inspection_reports"):
             raise PermissionError("当前账号只有AI报告查看权限，不能生成或重新生成报告。")
-        checklist_editions.report_guard(cur, config['target_tables'])
         if data.get("use_saved_configuration") is True:
             saved_dates = get_report_workspace(cur, report_type)["generation_options"]
             if saved_dates.get("date_from") and saved_dates.get("date_to"):

@@ -21,11 +21,12 @@ ALIASES = [('车间站队组织开展危害因素辨识', '危害因素识别'),
     ('常用计量器具管理', '液位仪')]
 
 
-def fields(value):
+def fields(value, extra_labels=()):
     """A field starts only at a labelled line; multiline scoring requirements stay intact."""
     result, key = {}, None
     labels = {'序号', '类别', '检查主题', '检查项', '检查内容', '依据', '评分项', '分值', '评分说明',
         '检查方式', '检查方法', '总分值', '规范ID', '考核标准', '评分标准', '适用范围', '规范标签', '是否禁止项'}
+    labels.update(extra_labels)
     for line in str(value or '').replace('\\n', '\n').splitlines():
         match = re.match(r'^\s*([^：:]{1,32})[：:](.*)$', line)
         if match and match[1].strip() in labels:

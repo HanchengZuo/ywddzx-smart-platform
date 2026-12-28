@@ -17,12 +17,12 @@ const valueLabels = {
 
 export const buildFilterSummary = (definitions, draft, applied = draft) => definitions.map(([key, label]) => {
   const dateRange = (source) => [source.dateFrom || '', source.dateTo || '']
-  const isStandard = key === 'standardId' || key === 'internalStandardId'
-  const read = source => key === 'dateRange' ? dateRange(source) : isStandard ? splitStandardIds(source[key]) : source[key]
+  const isId = ['issueId', 'id', 'standardId', 'internalStandardId'].includes(key)
+  const read = source => key === 'dateRange' ? dateRange(source) : isId ? splitStandardIds(source[key]) : source[key]
   const raw = read(draft)
   const previous = read(applied)
   const display = (value) => {
-    if (isStandard) return standardIdSummary(value)
+    if (isId) return standardIdSummary(value)
     if (key === 'dateRange') {
       return value.some(Boolean) ? `${value[0] || '不限开始'} 至 ${value[1] || '不限结束'}` : ''
     }

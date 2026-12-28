@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 from datetime import timedelta
 import re
-from safety_report_data import unit_name, unit_key, REGION_ORDER, period_label, is_before
+from safety_report_data import unit_name, unit_key, REGION_ORDER, period_label, is_before, fields
 
 TABLES = {'video': '现场检查明细表（视频）', 'onsite': '现场检查明细表（现场）'}
 POLICY = 'service-first-chapter-124-1'
@@ -27,14 +27,24 @@ def serialize(rows, catalog):
     standards = {item['key']:item for item in catalog}
     result=[]
     for row in rows:
-        standard=standards.get(standard_key(row))
-        if not standard: continue  # Unknown standards cannot supply a classification.
-        data=standard['fields']; mode=standard['mode']
-        category=category_label(data.get('检查类别') if mode=='video' else onsite_category(data))
-        content=data.get('检查内容','') if mode=='video' else onsite_stage(data)
+        key = standard_key(row)
+        mode, identifier = key.split(':', 1)
+        data = standards.get(key, {}).get('fields', {})
+        snapshot = fields(row.get('standard_detail_text'), {
+            '检查类别', '考察类别区域', '考察类别项目', '评价条款', '条款解释', '条款属性',
+            '权重', '应得分', '项目', '内容', '检查评比标准', '扣分', '单项得分', *data,
+        })
+        if not data and not snapshot:
+            continue
+        if mode == 'video':
+            category = category_label(snapshot.get('检查类别') or data.get('检查类别'))
+            content = snapshot.get('检查内容') or data.get('检查内容', '')
+        else:
+            category = category_label(onsite_category(snapshot) or onsite_category(data))
+            content = onsite_stage(snapshot) or onsite_stage(data)
         result.append({'issue_id':int(row['id']), 'station_id':row['station_id'],
             'station_name':row.get('station_name') or '', 'unit_name':unit_name(row.get('region')),
-            'mode':mode,'standard_key':standard['key'],'external_standard_id':standard['external_standard_id'],
+            'mode':mode,'standard_key':key,'external_standard_id':identifier,
             'category':category,'content':content,'description':row.get('description') or '',
             'issue_photo':row.get('issue_photo') or '', 'report_date':str(row.get('report_date') or '')})
     return result

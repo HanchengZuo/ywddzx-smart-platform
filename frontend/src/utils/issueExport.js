@@ -29,7 +29,7 @@ const highlightLabels = { issueId: '亮点ID', issueDescription: '亮点描述',
 
 export function issueExportFilterChips(summary = {}, highlight = false) {
   return Object.entries(summary).flatMap(([key, raw]) => {
-    const text = ['standardId', 'internalStandardId', 'standard_id', 'internal_standard_id'].includes(key)
+    const text = ['issueId', 'issue_id', 'standardId', 'internalStandardId', 'standard_id', 'internal_standard_id'].includes(key)
       ? standardIdSummary(splitStandardIds(raw))
       : (Array.isArray(raw) ? raw.join('、') : String(raw ?? '')).trim()
     return text ? [{ key, label: (highlight && highlightLabels[key]) || labels[key] || '其他筛选条件', value: values[key]?.[text] || text }] : []

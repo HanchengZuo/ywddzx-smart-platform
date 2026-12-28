@@ -136,7 +136,8 @@ class VersionDatabaseTests(unittest.TestCase):
         editions.append_filter(clauses,params,[f'{self.code} · v1'])
         self.cur.execute('SELECT i.id FROM issues i JOIN inspection_tables t ON t.id=i.inspection_table_id WHERE '+' AND '.join(clauses),params)
         self.assertEqual([r['id'] for r in self.cur.fetchall()],[issue])
-        with self.assertRaisesRegex(ValueError,'报告模板'):editions.report_guard(self.cur,[self.code])
+        self.cur.execute('SELECT id,standard_id,standard_detail_text FROM issues WHERE id=%s', (issue,))
+        self.assertEqual(api.report_issue_rows(self.cur)[0]['standard_detail_text'], '旧字段：旧规范原文')
 
     def test_permission_denial_and_empty_version_do_not_change_activation(self):
         self.user = {'id':999999,'role':'station_manager','username':'denied'}
@@ -235,8 +236,6 @@ class VersionDatabaseTests(unittest.TestCase):
                     self.assertFalse(service.get('version_warning'))
                 if path=='/api/issues':
                     self.assertIn(' · v1',response.json['items'][0]['inspection_table_display_name'])
-            # Check the same gate used by generation without starting a paid job.
-            editions.report_guard(self.cur,['现场检查明细表（现场）','现场检查明细表（视频）'])
             self.cur.execute("SELECT v.id FROM inspection_checklist_versions v JOIN inspection_tables t ON t.id=v.inspection_table_id WHERE v.source_key='service-onsite-20260707'")
             pdf_version=self.cur.fetchone()['id']; self.conn.rollback()
             response=client.get(f'/api/checklist-versions/{pdf_version}/original',headers=headers)

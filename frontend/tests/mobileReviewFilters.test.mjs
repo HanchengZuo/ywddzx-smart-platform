@@ -17,16 +17,21 @@ test('mobile apply uses visible draft fields, fetches page one and leaves deskto
   const appliedFilters = { value: structuredClone(old) }
   const page = { value: 4 }
   let calls = 0
+  const notificationIssueId = { value: '18' }
+  let cleared = 0
   action('applyFilters', 'fetchReviewOptions', {
+    notificationIssueId, clearReviewFocus: () => cleared++,
     isMobileReview: { value: true }, filters: { value: draft }, appliedFilters, page,
     acceptingPage: false, mobileReviewFilterDefinitions, fetchMyIssues: () => calls++,
     showActionToast: () => assert.fail('hidden desktop dates must not block mobile filters'),
   })
   assert.equal(calls, 1)
   assert.equal(page.value, 1)
-  assert.deepEqual(plain(appliedFilters.value), { ...old, standardId: '100', internalStandardId: 'CS2', station: ['杨思'], checklistMode: 'offline', inspectionTableName: ['现场表'], keyword: '接地 锈蚀' })
+  assert.deepEqual(plain(appliedFilters.value), { ...old, id: '99', standardId: '100', internalStandardId: 'CS2', station: ['杨思'], checklistMode: 'offline', inspectionTableName: ['现场表'], keyword: '接地 锈蚀' })
+  assert.equal(notificationIssueId.value, '')
+  assert.equal(cleared, 1)
   assert.equal(draft.id, '99')
-  assert.equal(reviewRequestParams(mobileReviewFilters(appliedFilters.value)).issue_id, '')
+  assert.equal(reviewRequestParams(mobileReviewFilters(appliedFilters.value)).issue_id, '99')
   assert.notEqual(appliedFilters.value.station, draft.station)
 })
 
@@ -36,6 +41,7 @@ test('desktop apply still validates dates and applies all fields', () => {
   let calls = 0
   let errors = 0
   const context = {
+    notificationIssueId: { value: '' },
     isMobileReview: { value: false }, filters, appliedFilters, page: { value: 4 },
     acceptingPage: false, fetchMyIssues: () => calls++, showActionToast: () => errors++,
   }
@@ -61,7 +67,7 @@ test('mobile reset clears visible fields only; desktop and station-manager reset
       closeAllDropdowns: () => closed++, getMobileStationStorageKey: () => 'station-filter',
       localStorage: { removeItem: key => { assert.equal(key, 'station-filter'); removed++ } },
     })
-    const expected = mobile ? { ...emptyReviewFilters(), id: '18' }
+    const expected = mobile ? emptyReviewFilters()
       : role === 'station_manager' ? emptyRectificationFilters() : emptyReviewFilters()
     assert.deepEqual(plain(filters.value), expected)
     assert.equal(closed, 1)

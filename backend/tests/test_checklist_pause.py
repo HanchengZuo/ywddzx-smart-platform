@@ -1,6 +1,7 @@
 """Integration test using a transaction-local schema on a disposable PostgreSQL database."""
 import os
 import unittest
+from datetime import date
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,7 @@ import app as api
 import checklist_versions as editions
 from checklist_version_http import register_checklist_versions
 from external_standard_status import require_active_standards
+from service_report_data import serialize
 
 
 @unittest.skipUnless(os.getenv('ISSUE_LIFECYCLE_DB_TEST') == '1', 'local database opt-in')
@@ -85,6 +87,42 @@ class ChecklistPauseTests(unittest.TestCase):
         self.assertEqual(self.cur.fetchall(), [])
         self.cur.execute('SELECT action FROM checklist_version_events ORDER BY id')
         self.assertEqual([r['action'] for r in self.cur.fetchall()], ['停用检查表', '启用检查表', '启用版本'])
+
+    def test_report_keeps_approved_history_and_confirmed_visits_after_pause(self):
+        cur = self.cur
+        cur.execute("""
+            ALTER TABLE inspection_tables ADD checklist_mode text DEFAULT 'offline';
+            UPDATE inspection_tables SET table_name='现场检查明细表（现场）', table_code='history';
+            UPDATE inspection_checklist_versions SET fields = jsonb_build_array(
+                jsonb_build_object('field_key','topic','field_label',
+                    CASE version_number WHEN 1 THEN '考察类别区域' ELSE '项目' END));
+            CREATE TABLE inspection_table_history(standard_id int, checklist_version_id int, topic text);
+            INSERT INTO inspection_table_history VALUES (101,1,'原项目'),(103,2,'新版项目');
+            CREATE TABLE stations(id int,station_name text,region text);
+            INSERT INTO stations VALUES (1,'测试站','测试片区'),(2,'空表站','测试片区');
+            CREATE TABLE inspections(id int, station_id int, inspection_table_id int, checklist_version_id int,
+                inspection_date date,inspector_completion_status text,station_manager_signed_at timestamp);
+            INSERT INTO inspections VALUES (1,1,1,1,'2026-10-05','已确认完成'),(2,2,1,1,'2026-10-06','已确认完成');
+            CREATE TABLE issues(id int, inspection_id int,station_id int,inspection_table_id int,
+                checklist_version_id int, standard_id int, audit_status text, standard_detail_text text,
+                created_at timestamp, description text, photo_path text, status text, audited_at timestamp,
+                rectification_at timestamp, review_at timestamp, review_result text);
+            INSERT INTO issues VALUES (1,1,1,1,1,101,'approved',NULL),(2,1,1,1,1,101,'pending',NULL);
+        """)
+        user = {'id':1, 'role':'root'}
+        def evidence():
+            with patch.object(api, 'checklist_physical_table_exists', return_value=True):
+                catalog = api.fetch_service_report_catalog(cur, user)
+            rows, visits, _ = api.fetch_service_report_inputs(cur, user, date(2026,10,1), date(2026,11,1))
+            return [(r['issue_id'], r['category']) for r in serialize(rows, catalog)], len(visits)
+        self.assertEqual(evidence(), ([(1,'原项目')], 2))
+        cur.execute('INSERT INTO external_standard_status VALUES(101,false)')
+        self.assertEqual(evidence(), ([(1,'原项目')], 2))
+        self.assertEqual(self.activate(), 200)
+        self.assertEqual(self.status(False, version=2), 200)
+        self.assertEqual(evidence(), ([(1,'原项目')], 2))
+        with self.assertRaises(ValueError):
+            require_active_standards(cur, [101])
 
     def test_permission_and_stale_requests(self):
         self.allowed = False

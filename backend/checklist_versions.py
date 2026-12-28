@@ -153,27 +153,25 @@ def append_filter(where, params, values, *, table_column='t.table_name', version
         where.append('('+' OR '.join(clauses)+')')
 
 
-def report_supported_versions_sql():
-    # Only the service adapter explicitly understands both schemas. Future
-    # versions and all other templates retain the original compatibility gate.
-    return '''SELECT checklist_version_id FROM inspection_report_version_bindings
-        UNION SELECT v.id FROM inspection_checklist_versions v JOIN inspection_tables t ON t.id=v.inspection_table_id
-        WHERE t.table_name='现场检查明细表（现场）' AND v.source_key='service-onsite-20260707'
-        AND (SELECT array_agg(f->>'field_label' ORDER BY (f->>'sort_order')::integer)
-            FROM jsonb_array_elements(v.fields) f)=ARRAY['项目','内容','检查评比标准','检查方式']'''
-
-
-def report_guard(cur, table_names):
-    if not available(cur):
-        return
-    cur.execute('''SELECT t.table_name,t.is_active,v.version_number,v.version_name,bv.version_number AS required_version
-        FROM inspection_tables t JOIN inspection_report_version_bindings b ON b.inspection_table_id=t.id
-        JOIN inspection_checklist_versions bv ON bv.id=b.checklist_version_id
-        LEFT JOIN inspection_checklist_versions v ON v.id=t.active_version_id
-        WHERE REPLACE(t.table_name,'加油站','')=ANY(%s) AND (NOT t.is_active OR t.active_version_id IS NULL
-            OR t.active_version_id NOT IN ('''+report_supported_versions_sql()+'))', ([n.replace('加油站','') for n in table_names],))
-    rows = cur.fetchall()
-    if rows:
-        details = '；'.join(f"{r['table_name']}：检查表已停用" if r.get('is_active') is False else
-                           f"{r['table_name']}：报告模板需要v{r['required_version']}，当前启用v{r['version_number']}" for r in rows)
-        raise ValueError('检查表版本与报告模板不兼容，暂不能生成新报告。'+details+'。历史成稿仍可查看和导出。')
+def report_standard_rows(cur, table_id, physical, metadata):
+    """Read the original labels for each standard, independent of registration status."""
+    fields_by_version = {}
+    if available(cur):
+        cur.execute('''SELECT v.id, v.fields FROM inspection_checklist_versions v
+            JOIN inspection_tables t ON t.id=v.inspection_table_id
+            WHERE t.id=%s AND (v.id=t.active_version_id OR EXISTS (
+                SELECT 1 FROM issues i WHERE i.checklist_version_id=v.id
+            ))''', (table_id,))
+        for version_row in cur.fetchall():
+            fields_by_version[version_row['id']] = [
+                (f['field_key'], f['field_label']) for f in version_row['fields']
+            ]
+    else:
+        fields_by_version[None] = metadata(cur, table_id)
+    cur.execute(sql.SQL('SELECT * FROM {} ORDER BY standard_id').format(sql.Identifier(physical)))
+    for row in cur.fetchall():
+        columns = fields_by_version.get(row.get('checklist_version_id'))
+        if columns is None:  # Do not send unused draft versions to AI for classification.
+            continue
+        yield row, {label: '' if row.get(key) is None else str(row[key]).strip()
+                    for key, label in columns}

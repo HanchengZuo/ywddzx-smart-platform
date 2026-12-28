@@ -5,7 +5,7 @@
         <div>
           <span class="kicker">01 · 数据范围</span>
           <h4>本次报告数据来源</h4>
-          <p>统计审核通过的问题与已完成巡检；排除已停用规范，现场、视频独立计数。</p>
+          <p>现场、视频分别统计审核通过的问题和已确认完成的巡检。检查表或规范停用不影响历史数据。</p>
         </div>
         <button @click="open('source')" :disabled="waiting || busy">设置数据来源</button>
       </header>
@@ -124,7 +124,7 @@
               >
                 {{ mode.name
                 }}<small
-                  >{{ data.catalog.filter((s) => s.mode === mode.key).length }} 条有效规范</small
+                  >{{ data.catalog.filter((s) => s.mode === mode.key).length }} 条规范（含历史版本）</small
                 >
               </button>
               <p>视频短语由 AI 准备并持久复用；现场新版使用“内容”，历史版使用“考察类别项目”。两者均可人工调整。</p>

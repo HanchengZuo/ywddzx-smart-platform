@@ -24,6 +24,21 @@ class IssueListFilterTests(unittest.TestCase):
                          [('CS1', '第一条\n附加说明', [1]), ('CS2', '第二条', [])])
         self.assertEqual(api.issue_standard_cards({}, {}, {}), [])
 
+    def test_report_snapshot_fallback_uses_disabled_ids_once_without_writing_back(self):
+        cur = MagicMock()
+        cur.fetchall.return_value = [
+            {'standard_id': 12, 'standard_detail_text':'历史内容'},
+            {'standard_id': 13, 'standard_detail_text':None},
+            {'standard_id': 13, 'standard_detail_text':' '},
+        ]
+        with patch.object(api, 'fetch_external_standard_map', return_value={
+            13: {'is_active':False, 'standard_detail_text':'历史规范'}
+        }) as lookup:
+            rows = api.report_issue_rows(cur)
+        lookup.assert_called_once_with(cur, {13})
+        self.assertEqual([r['standard_detail_text'] for r in rows], ['历史内容','历史规范','历史规范'])
+        cur.execute.assert_not_called()
+
     def test_month_becomes_an_inclusive_calendar_range(self):
         filters = normalize_issue_list_filters(
             {
@@ -310,6 +325,14 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
                 excel_rows = api.fetch_issue_export_rows(self.cur, self.actor, export_ids)
                 self.assertEqual([(row['id'], row['status']) for row in excel_rows], [(id_, status) for id_ in ids])
                 self.assertTrue(all('inspection_completion_status' not in row for row in excel_rows))
+
+    def test_batch_issue_ids_are_exact_and_shared_with_export(self):
+        ids = '1,11\r\n17，11'
+        page = self.issue_page(issue_id=ids)
+        self.assertEqual(page['total'], 2)
+        self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, {'issueId': ids}), [17, 11])
+        self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, {'issue_id': [11,17], 'status':'待确认'}), [11])
+        self.assertEqual(self.issue_page(issue_id='1')['total'], 0)
 
     def test_same_issue_moves_from_confirmation_to_audit_then_signature(self):
         self.assertEqual(self.issue_page(status='待确认', issue_id=11)['total'], 1)

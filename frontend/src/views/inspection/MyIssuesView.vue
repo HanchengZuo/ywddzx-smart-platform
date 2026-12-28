@@ -146,15 +146,15 @@
           <label>检查表</label>
           <ChecklistVersionSelect :model-value="filters.inspectionTableName ? [filters.inspectionTableName] : []" :options="inspectionTableOptions" @update:model-value="values => filters.inspectionTableName = values.at(-1) || ''" />
         </div>
-        <div v-for="[key, label] in standardIdFilters" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
+        <div v-for="[key, label] in queueIdFilters" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
           <label :for="'queue-' + key">{{ label }}</label>
-          <StandardIdFilter :id="'queue-' + key" v-model="filters[key]" :internal="key === 'internalStandardId'" />
+          <StandardIdFilter :id="'queue-' + key" v-model="filters[key]" :issue="key === 'id'" :internal="key === 'internalStandardId'" />
         </div>
       </div>
 
       <div v-else class="filter-grid">
         <div v-for="[key, label] in visibleReviewFilterDefinitions" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
-          <label :for="isStandardId(key) ? 'queue-' + key : undefined">{{ label }}</label>
+          <label :for="isQueueId(key) ? 'queue-' + key : undefined">{{ label }}</label>
           <div v-if="key === 'dateRange'" class="review-date-range">
             <input v-model="filters.dateFrom" type="date" aria-label="开始日期" /><span>至</span><input v-model="filters.dateTo" type="date" aria-label="结束日期" />
           </div>
@@ -180,7 +180,7 @@
             <input id="review-keyword" v-model="filters.keyword" type="search" placeholder="搜索规范详情、问题描述、整改说明等" maxlength="1000" enterkeyhint="search" aria-label="关键词搜索" aria-describedby="review-keyword-hint" @keydown.enter.prevent="!$event.isComposing && !loading && applyFilters()" />
             <small id="review-keyword-hint" class="queue-hint">多个关键词用空格分隔，可跨字段匹配。</small>
           </template>
-          <StandardIdFilter v-else-if="isStandardId(key)" :id="'queue-' + key" v-model="filters[key]"
+          <StandardIdFilter v-else-if="isQueueId(key)" :id="'queue-' + key" v-model="filters[key]" :issue="key === 'id'"
             :internal="key === 'internalStandardId'" @apply="!loading && applyFilters()" />
           <input v-else v-model="filters[key]" :type="key === 'month' ? 'month' : 'text'" :placeholder="'请输入' + label" />
         </div>
@@ -896,7 +896,8 @@ let listController, optionsController, listSequence = 0, initialized = false, ac
 const isMobileView = ref(false)
 const isMobileReview = computed(() => isMobileView.value && isReviewQueue.value)
 const visibleReviewFilterDefinitions = computed(() => isMobileReview.value ? mobileReviewFilterDefinitions : reviewFilterDefinitions)
-const isStandardId = key => standardIdFilters.some(([name]) => name === key)
+const queueIdFilters = [['id', '问题ID'], ...standardIdFilters]
+const isQueueId = key => queueIdFilters.some(([name]) => name === key)
 const showMobileFilters = ref(false)
 const columnSettingsOpen = ref(false)
 const tableCardRef = ref(null), tableScrollRef = ref(null), overlayHostRef = ref(null), tableFullscreen = ref(false)
@@ -1033,7 +1034,7 @@ const filteredInspectionTableOptions = computed(() => filterOptionByKeyword(insp
 
 
 const filterSummaryFields = computed(() => buildFilterSummary(
-  currentRole.value === 'station_manager' ? [['region', '站点所属地'], ['station', '站点名称'], ['inspectionTableName', '检查表'], ...standardIdFilters] : visibleReviewFilterDefinitions.value,
+  currentRole.value === 'station_manager' ? [['region', '站点所属地'], ['station', '站点名称'], ['inspectionTableName', '检查表'], ...queueIdFilters] : visibleReviewFilterDefinitions.value,
   filters.value, isReviewQueue.value ? appliedFilters.value : filters.value
 ))
 const filterFieldState = (key) => filterSummaryFields.value.find((item) => item.key === key)?.state || 'empty'
@@ -1218,7 +1219,7 @@ async function locateReviewStation(retry = false) {
 
 const resetFilters = () => {
   filters.value = isMobileReview.value
-    ? { ...filters.value, station: [], checklistMode: '', inspectionTableName: [], standardId: '', internalStandardId: '', rectificationResult: '', keyword: '' }
+    ? { ...filters.value, id: '', station: [], checklistMode: '', inspectionTableName: [], standardId: '', internalStandardId: '', rectificationResult: '', keyword: '' }
     : currentRole.value === 'station_manager' ? emptyRectificationFilters() : emptyReviewFilters()
   if (isMobileView.value) {
     localStorage.removeItem(getMobileStationStorageKey())
@@ -1396,7 +1397,7 @@ const fetchMyIssues = async ({ preserveList = false } = {}) => {
     loading.value = !preserveList
     const params = isReviewQueue.value ? {
       ...reviewRequestParams(isMobileReview.value ? mobileReviewFilters(appliedFilters.value) : appliedFilters.value, page.value, pageSize.value),
-      ...(isMobileReview.value ? { issue_id: notificationIssueId.value, keyword: appliedFilters.value.keyword.trim() } : {}),
+      ...(isMobileReview.value ? { keyword: appliedFilters.value.keyword.trim() } : {}),
       ...reviewQueueParams(),
     } : { user_id: userId }
     const response = await requestIssuePage(axios, isReviewQueue.value ? '/api/my-review-issues' : '/api/my-rectification-issues', params, listController.signal)
@@ -1425,6 +1426,10 @@ const applyFilters = () => {
     showActionToast('开始日期不能晚于结束日期。', 'error'); return
   }
   // Mobile applies only its visible fields, preserving desktop draft/applied conditions.
+  if (notificationIssueId.value && filters.value.id !== notificationIssueId.value) {
+    notificationIssueId.value = ''
+    clearReviewFocus()
+  }
   appliedFilters.value = JSON.parse(JSON.stringify(isMobileReview.value
     ? { ...appliedFilters.value, ...Object.fromEntries(mobileReviewFilterDefinitions.map(([key]) => [key, filters.value[key]])) }
     : filters.value))
@@ -3448,7 +3453,7 @@ onBeforeUnmount(() => {
     gap: 14px;
   }
 
-  .filter-grid > :not([data-filter-key="standardId"], [data-filter-key="internalStandardId"]) {
+  .filter-grid > * {
     grid-column: 1 / -1;
   }
 

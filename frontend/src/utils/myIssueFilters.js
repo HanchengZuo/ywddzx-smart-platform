@@ -1,6 +1,6 @@
 import { splitStandardIds, standardIdFilters, standardIdParams } from './standardIdFilters.js'
 export const emptyRectificationFilters = () => ({
-  region: '', station: '', inspectionTableName: '', standardId: '', internalStandardId: ''
+  id: '', region: '', station: '', inspectionTableName: '', standardId: '', internalStandardId: ''
 })
 export const reviewFilterDefinitions = [
   ['id', '问题ID'], ['month', '检查月度'], ['dateRange', '检查时间范围'],
@@ -10,17 +10,17 @@ export const reviewFilterDefinitions = [
 ]
 export const emptyReviewFilters = () => ({ id: '', month: '', dateFrom: '', dateTo: '', region: [], station: [], stationManager: '', inspector: [], checklistMode: '', inspectionTableName: [], standardId: '', internalStandardId: '', standardDetail: '', rectificationResult: '', description: '', keyword: '' })
 export const mobileReviewFilterDefinitions = [
-  ...reviewFilterDefinitions.filter(([key]) => ['station', 'checklistMode', 'inspectionTableName', 'standardId', 'internalStandardId', 'rectificationResult'].includes(key)),
+  ...reviewFilterDefinitions.filter(([key]) => ['id', 'station', 'checklistMode', 'inspectionTableName', 'standardId', 'internalStandardId', 'rectificationResult'].includes(key)),
   ['keyword', '关键词搜索']
 ]
 const copySelection = value => Array.isArray(value) ? [...value] : value ? [value] : []
 export const mobileReviewFilters = filters => ({
-  ...emptyReviewFilters(), station: copySelection(filters.station), checklistMode: filters.checklistMode || '',
+  ...emptyReviewFilters(), id: filters.id || '', station: copySelection(filters.station), checklistMode: filters.checklistMode || '',
   standardId: filters.standardId || '', internalStandardId: filters.internalStandardId || '',
   inspectionTableName: copySelection(filters.inspectionTableName), rectificationResult: filters.rectificationResult || '', keyword: String(filters.keyword || '').trim(),
 })
 export const reviewRequestParams = (filters, page = 1, pageSize = 20) => ({
-  page, page_size: pageSize, issue_id: filters.id, month: filters.month,
+  page, page_size: pageSize, issue_id: splitStandardIds(filters.id).join(','), month: filters.month,
   date_from: filters.dateFrom, date_to: filters.dateTo,
   regions: JSON.stringify(filters.region || []), stations: JSON.stringify(filters.station || []),
   inspectors: JSON.stringify(filters.inspector || []), checklist_mode: filters.checklistMode,
@@ -39,13 +39,14 @@ const tableSelected = (item, query) => {
 }
 export function standardIdSelections(filters) {
   return {
+    issue: new Set(splitStandardIds(filters.id)),
     external: new Set(splitStandardIds(filters.standardId)),
     internal: new Set(splitStandardIds(filters.internalStandardId)),
   }
 }
 export function matchesMyIssue(item, filters, ids = standardIdSelections(filters)) {
   const date = String(item.time || '').slice(0, 10)
-  return (!filters.id || String(item.id) === String(filters.id).trim())
+  return (!ids.issue.size || ids.issue.has(String(item.id)))
     && (!filters.month || item.month === filters.month)
     && (!filters.dateFrom || date >= filters.dateFrom) && (!filters.dateTo || date <= filters.dateTo)
     && selected(item.region, filters.region) && selected(item.station, filters.station)

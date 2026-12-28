@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.8', date: '2026-12-28', title: '批量筛选问题 ID，历史问题可继续生成报告',
+    summary: '巡检问题列表、我的待复核问题和我的待整改问题支持粘贴 Excel 整列问题 ID，提示移入输入框。AI 报告按历史问题及原规范取数，不受整表停用、版本切换或单条规范停用影响。' },
   { version: 'v17.7', date: '2026-12-28', title: '检查表支持整表停用与恢复',
     summary: '检查表数据管理可暂停整张表的巡检登记，原件库展示停用标识。恢复时沿用原版本及规范关联，单独停用的规范仍不可用。' },
   { version: 'v17.6.2', date: '2026-12-28', title: '内部规范详情完整显示标签',

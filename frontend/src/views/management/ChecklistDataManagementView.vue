@@ -600,7 +600,7 @@ async function toggleChecklist() {
   const enabled = !table.is_active
   const prompt = enabled
     ? `启用「${table.table_name}」并恢复 v${retainedVersion.value.version_number}？单独停用的规范仍保持停用。`
-    : `停用「${table.table_name}」？所有版本将停止新登记，依赖此表的报告将暂停生成。保留原版本、规范关联、历史记录和原件，不会永久封存内部规范。`
+    : `停用「${table.table_name}」？所有版本将停止新登记，历史问题仍可生成 AI 报告。保留原版本、规范关联、历史记录和原件，不会永久封存内部规范。`
   if (!window.confirm(prompt)) return
   saving.value = true
   try {
@@ -617,7 +617,7 @@ async function toggleChecklist() {
   }
 }
 async function activateVersion() {
-  if (!window.confirm(`启用 v${selectedVersion.value.version_number}？关联旧版规范的内部规范将永久封存，旧版仅供历史查询，依赖旧版字段的报告会暂停新生成。`)) return
+  if (!window.confirm(`启用 v${selectedVersion.value.version_number}？关联旧版规范的内部规范将永久封存，旧版不能用于新登记，历史问题仍可查询和生成 AI 报告。`)) return
   saving.value = true
   try {
     const { data } = await axios.post(`/api/management/checklists/${selectedChecklist.value.id}/versions/${selectedVersionId.value}/activate`, { expected_active_version_id: selectedChecklist.value.active_version_id })

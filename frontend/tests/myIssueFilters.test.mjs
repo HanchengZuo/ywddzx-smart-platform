@@ -30,7 +30,7 @@ test('server review defaults include all dates and serialize full filter values'
 })
 
 test('mobile and desktop review support mode alone or with an explicit historical edition', () => {
-  assert.deepEqual(mobileReviewFilterDefinitions, [['station', '站点名称'], ['checklistMode', '检查方式'], ['inspectionTableName', '检查表'], ['standardId', '外部规范ID'], ['internalStandardId', '内部规范ID'], ['rectificationResult', '站点整改结果'], ['keyword', '关键词搜索']])
+  assert.deepEqual(mobileReviewFilterDefinitions, [['id', '问题ID'], ['station', '站点名称'], ['checklistMode', '检查方式'], ['inspectionTableName', '检查表'], ['standardId', '外部规范ID'], ['internalStandardId', '内部规范ID'], ['rectificationResult', '站点整改结果'], ['keyword', '关键词搜索']])
   for (const table of [[], ['旧名称 · v1']]) {
     const filters = { ...emptyReviewFilters(), checklistMode: 'online', inspectionTableName: table }
     for (const source of [filters, mobileReviewFilters(filters)]) {
@@ -57,10 +57,10 @@ test('mobile requests ignore hidden desktop conditions and preserve independent 
   const snapshot = structuredClone(desktop)
   const mobile = mobileReviewFilters(desktop)
   const request = reviewRequestParams(mobile, 2, 5)
-  assert.deepEqual(mobile, { ...emptyReviewFilters(), station: ['杨思'], inspectionTableName: ['现场表'], keyword: '接地 锈蚀' })
+  assert.deepEqual(mobile, { ...emptyReviewFilters(), id: '18', station: ['杨思'], inspectionTableName: ['现场表'], keyword: '接地 锈蚀' })
   assert.equal(request.page_size, 5)
   assert.equal(request.page, 2)
-  assert.equal(request.issue_id, '')
+  assert.equal(request.issue_id, '18')
   assert.equal(request.date_from, '')
   assert.equal(request.month, '')
   assert.equal(request.issue_description, '')

@@ -212,8 +212,8 @@
 
       <div class="filter-grid">
         <div class="filter-item" :data-filter-state="filterFieldState('issueId')">
-          <label>问题ID</label>
-          <input v-model.trim="filters.issueId" placeholder="输入问题ID" />
+          <label for="issue-issueId">问题ID</label>
+          <StandardIdFilter id="issue-issueId" v-model="filters.issueId" issue @apply="!loading && startIssueFilter()" />
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('month')">
           <label>检查月度</label>
@@ -1084,7 +1084,7 @@
 import InspectionButton from '@/components/InspectionButton.vue'
 import IssueStandardIds from '@/components/IssueStandardIds.vue'
 import StandardIdFilter from '@/components/StandardIdFilter.vue'
-import { standardIdFilters, standardIdParams, requestIssuePage } from '@/utils/standardIdFilters'
+import { splitStandardIds, standardIdFilters, standardIdParams, requestIssuePage } from '@/utils/standardIdFilters'
 import IssueStandardDialog from '@/components/IssueStandardDialog.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
@@ -1894,7 +1894,7 @@ const buildIssueQueryParams = (source = appliedFilters.value) => ({
   month: source.month,
   date_from: source.dateFrom,
   date_to: source.dateTo,
-  issue_id: source.issueId,
+  issue_id: splitStandardIds(source.issueId).join(','),
   regions: serializeIssueMultiFilter(source.region),
   stations: serializeIssueMultiFilter(source.station),
   station_manager: source.stationManager,
@@ -5627,7 +5627,7 @@ onBeforeUnmount(() => {
     gap: 14px;
   }
 
-  .filter-grid > :not([data-filter-key="standardId"], [data-filter-key="internalStandardId"]) {
+  .filter-grid > * {
     grid-column: 1 / -1;
   }
 

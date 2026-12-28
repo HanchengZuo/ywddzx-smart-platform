@@ -22,6 +22,19 @@ test('Excel columns, repeated IDs, spaces and punctuation normalize to exact cod
   assert.equal(int.changed, true)
 })
 
+test('issue IDs accept Excel headers and intersect with standard IDs in both queues', () => {
+  const id = '问题 ID\r\n123\r\n456\r\n123\r\n'
+  const filters = { id, standardId: '90,91' }
+  assert.ok(matchesMyIssue({ id: 456, standard_id: 91 }, filters))
+  assert.ok(!matchesMyIssue({ id: 1234, standard_id: 91 }, filters))
+  assert.ok(!matchesMyIssue({ id: 123, standard_id: 92 }, filters))
+  const params = reviewRequestParams(mobileReviewFilters({ id }))
+  assert.equal(params.issue_id, '123,456')
+  const client = { post: (...args) => args }
+  assert.equal(requestIssuePage(client, '/api/issues', params)[0], '/api/issues/query')
+  assert.equal(issueExportFilterChips({ issueId: id })[0].value, '123、456')
+})
+
 test('long columns post the full query and only abbreviate the displayed summary', () => {
   const column = Array.from({length: 2000}, (_, i) => 'CS' + i).join('\n')
   const params = { ...standardIdParams({ internalStandardId:column }), page:3, review_view:'area' }
