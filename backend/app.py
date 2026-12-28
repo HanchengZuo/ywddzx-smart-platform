@@ -129,6 +129,7 @@ from passkey_service import (
     verify_passkey_authentication,
 )
 from report_ppt_artifacts import build_artifact, attach_export, export_preview_manifest, preview_slide_path, cleanup_artifacts
+import non_oil_results
 from non_oil_report_presentation import (
     build_non_oil_template_presentation,
 )
@@ -7617,7 +7618,7 @@ NON_OIL_REPORT_GROUP_PURCHASE_TABLE = "非油合规性检查（团购）"
 NON_OIL_REPORT_ONSITE_TABLE = "非油检查表（现场）"
 NON_OIL_REPORT_SOURCE_NOTE = (
     "巡检日期范围可在生成前自定义；站点覆盖以已确认完成的非油团购与现场检查记录为准，"
-    "问题数量、分类、典型问题和AI分析仅使用审核通过的问题。"
+    "问题分析采用审核通过且入选的问题。商品抽盘按剔除前的全部已审核 5018 记录去重统计。"
 )
 NON_OIL_REPORT_UNIT_ORDER = [
     "浦东", "闵普徐", "松金", "嘉青", "南汇", "宝静", "奉贤", "崇明",
@@ -11985,7 +11986,7 @@ def serialize_non_oil_report_issue(
     detail_text = row.get("standard_detail_text")
     source_project = get_report_standard_field_value_any(
         detail_text,
-        ("稽核项目", "检查项目"),
+        ("检查项目", "稽核项目") if table_name == NON_OIL_REPORT_ONSITE_TABLE else ("稽核项目", "检查项目"),
     ) or "未设置检查项目"
     source_content = get_report_standard_field_value_any(
         detail_text,
@@ -28867,6 +28868,8 @@ def generate_non_oil_report_job(
         }
         for row in all_issue_rows
     ]
+    inventory = non_oil_results.inventory_evidence(all_issue_rows)
+    metrics = non_oil_results.result_metrics(report, non_oil_issues)
     report["source_selection"] = source_selection
     insight_result = None
     if non_oil_issues:
@@ -28884,6 +28887,14 @@ def generate_non_oil_report_job(
             unit_rows,
             category_distribution,
         )
+        ai_context["cause_groups"] = [
+            {"name": group["name"], "issue_ids": group["issue_ids"]}
+            for group in metrics["roots"] if group["count"]
+        ]
+        ai_context["inventory_candidates"] = [
+            {"ref": row["issue_id"], "description": row["description"][:360]}
+            for row in inventory if row["accurate"] is None and row["description"]
+        ]
         set_report_ai_evidence(non_oil_issues)
         insight_result = generate_non_oil_report_insights(ai_context)
     else:
@@ -28900,6 +28911,12 @@ def generate_non_oil_report_job(
         84,
         "AI 分析已完成，正在编排非油检查报告五个章节",
     )
+    payload = (insight_result or {}).get("payload")
+    payload = payload if isinstance(payload, dict) else {}
+    report["inventory_comparison"] = non_oil_results.inventory_summary(
+        inventory, payload.get("inventory_confirmations") or [])
+    non_oil_results.apply_analysis(metrics, payload)
+    report["result_metrics"] = metrics
     report["deep_analysis"] = build_non_oil_deep_analysis(
         non_oil_issues,
         report.get("units") or [],

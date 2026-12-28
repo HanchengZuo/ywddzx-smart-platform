@@ -34,6 +34,7 @@ from pptx.oxml.xmlchemy import OxmlElement
 from pptx.opc.packuri import PackURI
 from pptx.util import Inches, Pt
 from pptx_compatibility import COMPATIBILITY_VERSION, normalize_presentation
+from non_oil_analysis_pages import edit_causes, edit_results, inventory_pages
 
 
 TEMPLATE_FILE = (
@@ -1872,8 +1873,15 @@ def build_non_oil_template_presentation(
     _edit_expired_product_slide(prs.slides[29], report, storage_root)
     _edit_analysis_distribution_slide(prs.slides[31], report)
     _edit_analysis_method_slide(prs.slides[32], report)
-    _edit_ai_analysis_slide(prs.slides[42], report)
-    _edit_ai_actions_slide(prs.slides[43], report)
+    section_four = prs.slides[30]
+    analysis_layout = prs.slides[42].slide_layout
+    if report.get("result_metrics"):
+        edit_results(prs.slides[42], report)
+        edit_causes(prs.slides[43], report)
+    else:
+        # Historic snapshots do not contain the original 5018 sample or project breakdown.
+        _edit_ai_analysis_slide(prs.slides[42], report)
+        _edit_ai_actions_slide(prs.slides[43], report)
 
     category_slides = [prs.slides[index] for index in range(33, 41)]
     category_details = (report.get("category_details") or [])[: len(category_slides)]
@@ -1922,6 +1930,10 @@ def build_non_oil_template_presentation(
     _delete_slide(prs, detail_slide)
     _renumber_slides(prs)
     _insert_key_issue_continuations(prs, continuations)
+    if report.get("inventory_comparison") is not None:
+        for slide in inventory_pages(prs, analysis_layout, report["inventory_comparison"]):
+            target = next(i for i, item in enumerate(prs.slides) if item is section_four)
+            _move_slide(prs, slide, target)
     _renumber_slides(prs)
     _normalize_presentation_fonts(prs)
     _remove_presentation_comments(prs)

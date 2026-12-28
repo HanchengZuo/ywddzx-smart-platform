@@ -1397,6 +1397,7 @@
               <h3 v-if="exclusionOpen">非油报告 · 批量剔除</h3>
               <h3 v-else>{{ isEquipmentFacilitiesReport ? '按所属区域选择设备设施报告问题' : '选择参与非油报告的问题' }}</h3>
               <p v-if="!exclusionOpen">数据只包含当前日期范围内、检查人已确认且审核通过的问题。选择不会改动原始问题数据。</p>
+              <p v-if="isNonOilReport">商品抽盘准确率按范围内全部 5018 记录统计，包括已剔除的非问题项。问题分析只统计已选问题。</p>
             </div>
             <div><strong>{{ nonOilIssueSelectionDraftSet.size }}/{{ nonOilIssueLibrary.length }}</strong><span>已选问题</span></div>
           </header>
@@ -1834,7 +1835,7 @@ const DEFAULT_REPORT_TYPES = [
     name: '非油检查报告',
     description: '汇总非油团购合规与现场检查数据。',
     target_tables: ['非油合规性检查（团购）', '非油检查表（现场）'],
-    data_scope_note: '巡检周期按上月25日至本月24日统计；站点覆盖以已确认完成的非油团购与现场检查记录为准，问题分析仅使用审核通过的问题。',
+    data_scope_note: '按所选日期统计已确认的非油团购与现场检查。问题分析采用审核通过且入选的问题，商品抽盘按剔除前的全部已审核 5018 记录去重统计。',
     template_ready: true
   }
 ]

@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.9', date: '2026-12-28', title: '非油检查报告新增商品抽盘对比，重做检查结果分析',
+    summary: '按外部规范 5018 去重统计抽查站点，展示抽盘准确率 100% 的站点名单和各所属地占比。第五部分按现场检查项目汇总核心指标、片区与单位排名，结合问题描述分析根因、整改难度及关联性。' },
   { version: 'v17.8', date: '2026-12-28', title: '批量筛选问题 ID，历史问题可继续生成报告',
     summary: '巡检问题列表、我的待复核问题和我的待整改问题支持粘贴 Excel 整列问题 ID，提示移入输入框。AI 报告按历史问题及原规范取数，不受整表停用、版本切换或单条规范停用影响。' },
   { version: 'v17.7', date: '2026-12-28', title: '检查表支持整表停用与恢复',
