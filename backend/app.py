@@ -17119,7 +17119,7 @@ def library_links(cur, rows, include_unbound, external=None):
     return links, {'unbound_externals': unbound}
 
 
-def library_catalog_response(cur, rows, fields, *, management=False):
+def library_catalog_response(cur, rows, fields, *, management=False, view_mode='internal'):
     """Full-library views only: transfer each tag and external detail once."""
     external = fetch_external_standard_map(cur, include_original=True)
     links, coverage = library_links(cur, rows, True, external)
@@ -17150,11 +17150,17 @@ def library_catalog_response(cur, rows, fields, *, management=False):
     if management:
         keys.extend(['register_display_text', 'version_number', 'is_active', 'standard_enabled'])
         coverage['usage_mode'] = get_inspection_standard_usage_mode(cur)
-    return jsonify({
+    else:
+        keys.extend(['checklist_version_id', 'version_number', 'version_name', 'active_version_number',
+                     'is_active', 'table_active', 'standard_enabled'])
+        coverage['view_mode'] = view_mode
+    response = jsonify({
         'success': True, 'wire': 'library-v1', 'items': items, 'tag_groups': groups,
         'system_tags': system_tags, **coverage,
         'externals': [{k: e.get(k) for k in keys} for e in external.values()],
     })
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 def fetch_internal_links_by_external_ids(cur, external_standard_ids, *, include_archived=False):
@@ -25512,7 +25518,10 @@ def get_inspection_internal_standards():
         include_unbound = (request.args.get('include_unbound') == '1'
                            and request.args.get('active_only') != '1' and can_view_inspection_standards(cur, user))
         if include_archived and include_unbound and not keyword and request.args.get('wire') == 'library-v1':
-            return library_catalog_response(cur, rows, fields)
+            cur.execute('SELECT view_mode FROM standard_library_preferences WHERE user_id = %s', (user['id'],))
+            preference = cur.fetchone()
+            return library_catalog_response(cur, rows, fields,
+                                            view_mode=preference['view_mode'] if preference else 'internal')
         link_map, coverage = library_links(cur, rows, include_unbound)
         tag_map = fetch_internal_standard_custom_tags(cur, [row["id"] for row in rows])
         tag_groups = get_internal_standard_tag_groups(cur)
@@ -25544,6 +25553,31 @@ def get_inspection_internal_standards():
         return jsonify({"success": False, "error": str(exc)}), 401
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        close_db_resources(cur, conn)
+
+
+@app.put('/api/inspection-internal-standards/view-mode')
+def set_standard_library_view_mode():
+    """A viewer preference, independent of the global registration mode."""
+    conn = cur = None
+    try:
+        user = get_current_request_user()
+        conn = get_db_connection()
+        cur = conn.cursor()
+        if not can_view_inspection_standards(cur, user):
+            return jsonify(success=False, error='当前账号无权访问巡检规范库。'), 403
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {'view_mode'} or data['view_mode'] not in ('internal', 'external'):
+            return jsonify(success=False, error='请选择按内部规范或外部规范查看。'), 400
+        cur.execute("""
+            INSERT INTO standard_library_preferences (user_id, view_mode) VALUES (%s, %s)
+            ON CONFLICT (user_id) DO UPDATE SET view_mode = EXCLUDED.view_mode
+        """, (user['id'], data['view_mode']))
+        conn.commit()
+        return jsonify(success=True, view_mode=data['view_mode'])
+    except PermissionError as exc:
+        return jsonify(success=False, error=str(exc)), 401
     finally:
         close_db_resources(cur, conn)
 

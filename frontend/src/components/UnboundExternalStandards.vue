@@ -96,6 +96,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import StandardPager from '../views/management/StandardPager.vue'
+import { externalVersion as version, externalState as state } from '../utils/standardLibrary.js'
 
 const props = defineProps({ items: Array, manage: Boolean, busy: Boolean })
 const emit = defineEmits(['create'])
@@ -109,21 +110,6 @@ const page = ref(1)
 const pageSize = 20
 const selected = ref(null)
 const showDetail = ref(false)
-
-function version(row) {
-  return [row.version_number ? 'V' + row.version_number : '版本未记录', row.version_name].filter(Boolean).join(' · ')
-}
-
-function state(row) {
-  if (row.is_active) return '启用中'
-  const reasons = []
-  if (row.table_active === false) reasons.push('检查表停用')
-  if (row.version_number !== row.active_version_number) {
-    reasons.push(row.active_version_number && row.version_number < row.active_version_number ? '历史版本' : '版本未启用')
-  }
-  if (row.standard_enabled === false) reasons.push('规范停用')
-  return reasons.join(' · ') || '未启用'
-}
 
 const activeCount = computed(() => props.items?.filter(item => item.is_active).length || 0)
 const rows = computed(() => (props.items || []).map(item => {

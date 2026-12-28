@@ -19,23 +19,87 @@ export function unpackLibrary(data) {
   return { ...data, items }
 }
 
-export function pickerCandidates(externals, items) {
+function ownersByExternalId(items) {
   const owners = new Map()
-  for (const { id, internal_standard_id, content, linked_externals } of items) {
-    for (const link of linked_externals) {
-      const key = link.external_standard_id
+  for (const item of items) {
+    for (const key of new Set(item.linked_externals.map(link => String(link.external_standard_id)))) {
       if (!owners.has(key)) owners.set(key, [])
-      owners.get(key).push({ id, internal_standard_id, content })
+      owners.get(key).push(item)
     }
   }
+  return owners
+}
+
+export function pickerCandidates(externals, items) {
+  const owners = ownersByExternalId(items)
   return externals.filter(item => item.is_active !== false && item.standard_enabled !== false)
     .map(item => {
-      const peers = owners.get(item.external_standard_id) || []
+      const peers = (owners.get(String(item.external_standard_id)) || [])
+        .map(({ id, internal_standard_id, content }) => ({ id, internal_standard_id, content }))
       return {
         ...item, linked_internals: peers,
         linked_internal_standard_id: peers.map(peer => peer.internal_standard_id).join('、')
       }
     })
+}
+
+// Unlike the registration picker, the reader includes every edition and archived binding.
+export function externalLibrary(externals, items, unbound = []) {
+  const owners = ownersByExternalId(items)
+  const records = new Map((externals || []).map(row => [String(row.external_standard_id), row]))
+  for (const row of unbound || []) {
+    const key = String(row.external_standard_id)
+    records.set(key, { ...records.get(key), ...row })
+  }
+  // Older API responses contain the external records only inside each internal standard.
+  for (const item of items) {
+    for (const link of item.linked_externals) {
+      const key = String(link.external_standard_id)
+      if (!records.has(key)) records.set(key, link)
+    }
+  }
+  return Array.from(records, ([key, row]) => ({
+    ...row,
+    id: row.external_standard_id,
+    inspection_table_id: row.inspection_table_id ?? row.external_inspection_table_id,
+    standard_detail_text: row.standard_detail_text || row.original_fields
+      ?.filter(field => field.value != null && field.value !== '')
+      .map(field => field.label + '：' + field.value).join('\n') || '',
+    linked_internals: owners.get(key) || []
+  })).sort((a, b) => a.external_standard_id - b.external_standard_id)
+}
+
+export function externalVersion(row) {
+  return [row.version_number ? 'V' + row.version_number : '版本未记录', row.version_name].filter(Boolean).join(' · ')
+}
+
+export function externalState(row) {
+  if (row.is_active) return '启用中'
+  const reasons = []
+  if (row.table_active === false) reasons.push('检查表停用')
+  if (row.version_number && row.version_number !== row.active_version_number) {
+    reasons.push(row.active_version_number && row.version_number < row.active_version_number ? '历史版本' : '版本未启用')
+  }
+  if (row.standard_enabled === false) reasons.push('规范停用')
+  return reasons.join(' · ') || (row.is_active === false ? '未启用' : '状态未记录')
+}
+
+export function externalSearchIndex(rows) {
+  return rows.map(row => [
+    row.external_standard_id, row.inspection_table_name, externalVersion(row), row.standard_detail_text,
+    ...row.linked_internals.map(item => [
+      item.internal_standard_id, item.content,
+      ...(item.custom_tags || []).map(tag => tag.group_name + ' ' + tag.tag_name)
+    ].join(' '))
+  ].join(' ').toLowerCase())
+}
+
+export function distinctInternals(rows) {
+  const byId = new Map()
+  for (const row of rows) {
+    for (const owner of row.linked_internals) byId.set(owner.id, owner)
+  }
+  return [...byId.values()]
 }
 
 export const groupKey = group => String(group.id || group.group_type || group.group_name)

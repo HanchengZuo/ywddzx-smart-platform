@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.0', date: '2026-12-29', title: '巡检规范库支持按内外规范双向查阅',
+    summary: '可按外部规范查看所属检查表、版本、规范原文和关联的全部内部规范及标签，也可切回内部规范。系统按账号记住上次视角，不改变巡检登记的规范配置。' },
   { version: 'v17.9', date: '2026-12-28', title: '非油检查报告新增商品抽盘对比，重做检查结果分析',
     summary: '按外部规范 5018 去重统计抽查站点，展示抽盘准确率 100% 的站点名单和各所属地占比。第五部分按现场检查项目汇总核心指标、片区与单位排名，结合问题描述分析根因、整改难度及关联性。' },
   { version: 'v17.8', date: '2026-12-28', title: '批量筛选问题 ID，历史问题可继续生成报告',
