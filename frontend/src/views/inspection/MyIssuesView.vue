@@ -217,7 +217,7 @@
               <span class="mobile-card-category">{{ item.inspection_table_display_name || item.inspection_table_name || '暂无' }}</span>
               <span :class="issueStatusClass(item)">{{ issueStatusLabel(item) }}</span>
             </div>
-            <div class="mobile-card-code">{{ isReviewQueue ? `问题ID：${item.id}` : `规范ID：${item.standard_id || '暂无'}` }}</div>
+            <div class="mobile-card-code">问题ID：{{ item.id }}</div>
           </div>
 
           <div class="mobile-card-body">
@@ -228,14 +228,13 @@
               <span>检查表签名状态</span>
               <strong>{{ isInspectionSigned(item) ? '已签名确认' : '未签名确认' }}</strong>
             </div>
-            <div class="mobile-card-row"><span>规范ID</span><div class="mobile-card-value" :class="{ 'is-emphasized': !isReviewQueue }">{{ item.standard_id || '暂无' }}</div></div>
-            <div class="mobile-card-row mobile-card-row-top">
-              <span>规范详情</span>
-              <div class="mobile-card-standard-box">
-                <div class="mobile-card-standard-preview" :class="{ 'multiline-clamp': !isReviewQueue }">{{ getStandardDetailPreview(item.standard_detail_text, isReviewQueue ? 1 : 3)
-                }}</div>
-                <InspectionButton kind="view" compact class="text-link-btn" type="button" @click="openStandardDetail(item)">查看详情</InspectionButton>
-              </div>
+            <div class="mobile-card-row">
+              <span>外部规范ID</span>
+              <IssueStandardIds :item="item" external @open="openStandardDetail" />
+            </div>
+            <div class="mobile-card-row">
+              <span>内部规范ID</span>
+              <IssueStandardIds :item="item" @open="openStandardDetail" />
             </div>
             <div class="mobile-card-row mobile-card-row-top">
               <span>问题描述</span>
@@ -399,8 +398,8 @@
                 <th v-if="isMyIssueColumnVisible('station')">站点</th>
                 <th v-if="isMyIssueColumnVisible('inspection_table_name')">检查表</th>
                 <th v-if="isMyIssueColumnVisible('inspection_sign_status')">检查表签名状态</th>
-                <th v-if="isMyIssueColumnVisible('standard_id')">规范ID</th>
-                <th v-if="isMyIssueColumnVisible('standard_detail')">规范详情</th>
+                <th v-if="isMyIssueColumnVisible('standard_id')">外部规范ID</th>
+                <th v-if="isMyIssueColumnVisible('internal_standard_id')">内部规范ID</th>
                 <th v-if="isMyIssueColumnVisible('description')">问题描述</th>
                 <th v-if="isMyIssueColumnVisible('issue_photo')">问题照片</th>
                 <th v-if="isMyIssueColumnVisible('rectification_result')">站点整改结果</th>
@@ -430,13 +429,11 @@
                     {{ isInspectionSigned(item) ? '已签名确认' : '未签名确认' }}
                   </span>
                 </td>
-                <td v-if="isMyIssueColumnVisible('standard_id')">{{ item.standard_id || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('standard_detail')" class="standard-detail-cell">
-                  <div class="standard-detail-box">
-                    <div class="standard-detail-preview multiline-clamp">{{ getStandardDetailPreview(item.standard_detail_text)
-                    }}</div>
-                    <InspectionButton kind="view" compact class="text-link-btn" type="button" @click="openStandardDetail(item)">查看详情</InspectionButton>
-                  </div>
+                <td v-if="isMyIssueColumnVisible('standard_id')">
+                  <IssueStandardIds :item="item" external @open="openStandardDetail" />
+                </td>
+                <td v-if="isMyIssueColumnVisible('internal_standard_id')">
+                  <IssueStandardIds :item="item" @open="openStandardDetail" />
                 </td>
                 <td v-if="isMyIssueColumnVisible('description')" class="long-text">{{ item.description }}</td>
                 <td v-if="isMyIssueColumnVisible('issue_photo')">
@@ -528,7 +525,7 @@
       </div>
 
       <TableHorizontalNavigator v-if="isReviewQueue" :target="tableScrollRef" label="待办清单"
-        :disabled="isMobileView || tableFullscreen || columnSettingsOpen || actionDrawer.visible || !!flowDialog || standardDetailState.visible || previewState.visible"
+        :disabled="isMobileView || tableFullscreen || columnSettingsOpen || actionDrawer.visible || !!flowDialog || standardDialog?.visible || previewState.visible"
         :refresh-key="`${page}:${paginatedData.length}:${visibleMyIssueColumns.length}:${tableZoom}`" />
       <div class="pagination-bar">
         <div class="pagination-summary">共 {{ resultTotal }} 条</div>
@@ -587,7 +584,7 @@
         <div class="drawer-header">
           <div>
             <h3>{{ currentRole === 'station_manager' ? '提交整改' : reviewActionText(actionDrawer.item) }}</h3>
-            <p>{{ actionDrawer.item?.station }}｜规范ID {{ actionDrawer.item?.standard_id || '暂无' }}</p>
+            <p>{{ actionDrawer.item?.station }}｜外部规范ID {{ actionDrawer.item?.standard_id || '暂无' }}</p>
           </div>
           <button class="drawer-close" type="button" @click="closeActionDrawer">×</button>
         </div>
@@ -706,7 +703,7 @@
               <label>问题复核照片 <span class="optional-field-tag">选填</span></label>
               <InspectionPhotoUpload ref="reviewPhotoUploadRef" v-model="actionForm.reviewPhotoFile" id-prefix="review-photo"
                 label="问题复核照片" :disabled="submittingAction"
-                :active="actionDrawer.visible && !previewState.visible && !standardDetailState.visible"
+                :active="actionDrawer.visible && !previewState.visible && !standardDialog?.visible"
                 @notify="showActionToast" @busy-change="reviewPhotoProcessing = $event" />
             </div>
             <div v-else class="drawer-photo-skip-note">
@@ -733,23 +730,7 @@
 
     <InspectionPhotoPreview v-if="previewState.visible" :url="previewState.url"
       :title="previewState.title || '图片预览'" @close="closePreview" />
-    <div v-if="standardDetailState.visible" class="image-modal" @click.self="closeStandardDetail">
-      <div class="image-modal-content standard-detail-modal">
-        <div class="image-modal-header">
-          <span>{{ standardDetailState.title }}</span>
-          <button class="close-btn" type="button" @click="closeStandardDetail">×</button>
-        </div>
-        <div class="standard-detail-modal-body">
-          <div class="standard-detail-grid">
-            <div v-for="entry in standardDetailEntries" :key="`${standardDetailState.title}-${entry.key}`"
-              class="standard-detail-card">
-              <div class="standard-detail-card-label">{{ entry.label }}</div>
-              <div class="standard-detail-card-value multiline-cell">{{ entry.value }}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <IssueStandardDialog ref="standardDialog" />
   <Transition name="toast-fade">
     <div v-if="actionMessage" class="queue-action-toast" :class="actionMessageType" :role="actionMessageType === 'error' ? 'alert' : 'status'" aria-live="polite">
       <span class="queue-toast-icon" aria-hidden="true">{{ actionMessageType === 'success' ? '✓' : '!' }}</span>
@@ -792,10 +773,8 @@ import {
   prepareImagePreview,
   revokeObjectUrl
 } from '@/utils/imageUpload'
-import {
-  getStandardDetailPreview,
-  parseStandardDetailText
-} from '@/utils/standardDetail'
+import IssueStandardIds from '@/components/IssueStandardIds.vue'
+import IssueStandardDialog from '@/components/IssueStandardDialog.vue'
 
 const isInspectionSigned = (item) => {
   const status = String(
@@ -919,7 +898,7 @@ function handleFullscreenKey(event) {
     if (!transferring.value) transferItem.value = null
     return
   }
-  if (event.key === 'Escape' && tableFullscreen.value && !document.fullscreenElement && !actionDrawer.value.visible && !previewState.value.visible && !standardDetailState.value.visible && !flowDialog.value) exitTableFullscreen()
+  if (event.key === 'Escape' && tableFullscreen.value && !document.fullscreenElement && !actionDrawer.value.visible && !previewState.value.visible && !standardDialog.value?.visible && !flowDialog.value) exitTableFullscreen()
 }
 
 const MY_ISSUES_COLUMNS_STORAGE_KEY = 'my_issues_visible_columns_v1'
@@ -933,8 +912,8 @@ const myIssueColumnDefinitions = [
   { key: 'station', label: '站点', group: '基础信息', width: 150 },
   { key: 'inspection_table_name', label: '检查表', group: '规范问题', width: 146 },
   { key: 'inspection_sign_status', label: '检查表签名状态', group: '规范问题', width: 136 },
-  { key: 'standard_id', label: '规范ID', group: '规范问题', width: 150 },
-  { key: 'standard_detail', label: '规范详情', group: '规范问题', width: 250 },
+  { key: 'standard_id', label: '外部规范ID', group: '规范问题', width: 128 },
+  { key: 'internal_standard_id', label: '内部规范ID', group: '规范问题', width: 156 },
   { key: 'description', label: '问题描述', group: '规范问题', width: 250 },
   { key: 'issue_photo', label: '问题照片', group: '规范问题', width: 104 },
   { key: 'rectification_result', label: '站点整改结果', group: '整改复核', width: 136 },
@@ -956,7 +935,7 @@ const defaultMyIssueColumnKeys = new Set([
   'station',
   'inspection_table_name',
   'standard_id',
-  'standard_detail',
+  'internal_standard_id',
   'description',
   'issue_photo',
   'rectification_result',
@@ -975,6 +954,10 @@ const buildDefaultMyIssueColumnVisibility = () => Object.fromEntries(
 const loadMyIssueColumnVisibility = () => {
   try {
     const parsed = JSON.parse(localStorage.getItem(MY_ISSUES_COLUMNS_STORAGE_KEY) || '{}')
+    if (typeof parsed.standard_detail === 'boolean' && parsed.internal_standard_id == null) {
+      parsed.standard_id = parsed.standard_id || parsed.standard_detail
+      parsed.internal_standard_id = parsed.standard_detail
+    }
     const oldDefaultKeys = new Set([...defaultMyIssueColumnKeys].filter(key => !['month', 'region'].includes(key)).concat('review_photo'))
     const wasOldDefault = myIssueColumnDefinitions.every(column => parsed[column.key] === oldDefaultKeys.has(column.key))
     if (wasOldDefault) return buildDefaultMyIssueColumnVisibility()
@@ -1263,32 +1246,8 @@ const closePreview = () => {
   }
 }
 
-const standardDetailState = ref({
-  visible: false,
-  title: '',
-  content: ''
-})
-
-const standardDetailEntries = computed(() => {
-  return parseStandardDetailText(standardDetailState.value.content)
-})
-
-const openStandardDetail = (item) => {
-  standardDetailState.value = {
-    visible: true,
-    title: `规范详情｜${item.inspection_table_name || '未命名检查表'}｜${item.standard_id || '暂无'}`,
-    content: item.standard_detail_text || '暂无规范详情'
-  }
-}
-
-const closeStandardDetail = () => {
-  standardDetailState.value = {
-    visible: false,
-    title: '',
-    content: ''
-  }
-}
-
+const standardDialog = ref(null)
+const openStandardDetail = (item, card) => standardDialog.value.open(item, card)
 
 const openFilterDropdown = (key) => {
   dropdownVisible.value[key] = true
@@ -2321,7 +2280,6 @@ onBeforeUnmount(() => {
 }
 
 .mobile-card-row strong,
-.mobile-card-value.is-emphasized,
 .is-review-card .mobile-card-text {
   font-weight: 700;
 }
@@ -2386,47 +2344,6 @@ onBeforeUnmount(() => {
 .mobile-review-return-foot small {
   color: #9f1239;
   font-size: 11px;
-}
-
-.mobile-card-standard-box {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.mobile-card-standard-preview {
-  width: 100%;
-  text-align: left;
-  white-space: pre-line;
-}
-
-.is-review-card .mobile-card-standard-box {
-  min-width: 0;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-}
-
-.is-review-card .mobile-card-standard-preview {
-  flex: 1;
-  min-width: 0;
-  width: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.5;
-  color: #334155;
-}
-
-.is-review-card .mobile-card-standard-box .text-link-btn {
-  flex-shrink: 0;
-  white-space: nowrap;
-  line-height: 1.5;
 }
 
 .mobile-card-images {
@@ -2780,36 +2697,6 @@ onBeforeUnmount(() => {
   white-space: normal;
   line-height: 1.7;
   word-break: break-word;
-}
-
-.standard-detail-cell {
-  width: 360px;
-  min-width: 320px;
-  max-width: 360px;
-}
-
-.standard-detail-box {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  width: 100%;
-  max-width: 336px;
-}
-
-.standard-detail-preview {
-  width: 100%;
-  line-height: 1.75;
-  color: #334155;
-  word-break: break-word;
-  white-space: pre-line;
-}
-
-.multiline-clamp {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .thumb {
@@ -3454,74 +3341,8 @@ onBeforeUnmount(() => {
   transform: translate(-50%, calc(-50% + 12px));
 }
 
-.image-modal {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.75);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1100;
-  padding: 24px;
-}
-
-.image-modal-content {
-  width: min(1000px, 100%);
-  background: #fff;
-  border-radius: 18px;
-  overflow: hidden;
-}
-
-.image-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-  border-bottom: 1px solid #e5e7eb;
-  font-weight: 700;
-}
-
 .drawer-photo-trigger { display: block; max-width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
 .drawer-photo-trigger:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
-
-.standard-detail-modal {
-  width: min(880px, 100%);
-}
-
-.standard-detail-modal-body {
-  padding: 20px;
-  max-height: 70vh;
-  overflow: auto;
-  line-height: 1.9;
-  color: #334155;
-  background: #f8fafc;
-}
-
-.standard-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(240px, 1fr));
-  gap: 14px;
-}
-
-.standard-detail-card {
-  padding: 16px 18px;
-  border-radius: 16px;
-  background: #ffffff;
-  border: 1px solid #e7edf4;
-}
-
-.standard-detail-card-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: #64748b;
-  margin-bottom: 8px;
-}
-
-.standard-detail-card-value {
-  font-size: 14px;
-  line-height: 1.9;
-  color: #334155;
-}
 
 @media (max-width: 1200px) {
   .filter-grid {
@@ -3540,10 +3361,6 @@ onBeforeUnmount(() => {
 @media (max-width: 768px) {
   .filter-item-wide {
     grid-column: span 1;
-  }
-
-  .standard-detail-grid {
-    grid-template-columns: 1fr;
   }
 
   .page-shell {
@@ -3841,10 +3658,6 @@ onBeforeUnmount(() => {
   .drawer-preview-btn,
   .btn {
     width: 100%;
-  }
-
-  .image-modal {
-    padding: 12px;
   }
 
   .submit-toast {

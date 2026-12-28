@@ -26745,7 +26745,7 @@ def get_my_issues():
                     normalize_checklist_scope_name(row.get('inspection_table_name')),
                     normalize_checklist_mode(row.pop('appeal_checklist_mode', None)),
                 ) in QUALITY_SAFETY_DEFAULT_CHECKLIST_SCOPE
-            attach_internal_standard_tags_to_issue_rows(cur, rows)
+            attach_internal_standard_tags_to_issue_rows(cur, rows, include_standards=True)
             can_explicit_edit = can_edit_inspection_issues(cur, user)
             can_explicit_delete = can_delete_inspection_issues(cur, user)
             can_explicit_change_inspector = can_change_issue_inspector(cur, user)
@@ -26860,7 +26860,7 @@ def get_my_issues():
                     row["can_transfer_to_quality"] = (
                         row.get("inspection_table_id") in quality_ids and row.get("audit_status") == "approved"
                     )
-            attach_internal_standard_tags_to_issue_rows(cur, rows)
+            attach_internal_standard_tags_to_issue_rows(cur, rows, include_standards=True)
             can_explicit_edit = not observed_scope and can_edit_inspection_issues(cur, user)
             can_explicit_delete = not observed_scope and can_delete_inspection_issues(cur, user)
             can_explicit_change_inspector = not observed_scope and can_change_issue_inspector(cur, user)

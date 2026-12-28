@@ -73,6 +73,7 @@ class PendingReviewPaginationTests(unittest.TestCase):
                 self.assertEqual(params[-2:], [5, 10])
                 self.assertEqual(params[:-2], ['%接地%', '%接地%'])
                 self.assertEqual(tags.call_args.args[1][0]['id'], 1)
+                self.assertTrue(tags.call_args.kwargs['include_standards'])
                 conn.commit.assert_not_called()
 
     def test_invalid_keyword_has_clear_error_and_does_not_query_the_queue(self):

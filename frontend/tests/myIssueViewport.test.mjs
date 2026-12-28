@@ -127,13 +127,13 @@ test('post-review refresh retains list height throughout network wait and on err
   }
 })
 
-test('mobile review distinguishes issue ID, single-line standard excerpt and emphasis without changing desktop fields', () => {
+test('mobile queues distinguish issue ID and open both standard IDs without a separate excerpt', () => {
   const mobile = source.slice(source.indexOf('<div class="mobile-issue-list">'), source.indexOf('<div class="table-scroll-wrap">'))
-  assert.match(mobile, /问题ID：\$\{item.id\}/)
+  assert.match(mobile, /问题ID：{{ item.id }}/)
   assert.match(mobile, /v-if="!isReviewQueue" class="mobile-card-row"><span>检查表/)
-  assert.match(mobile, /getStandardDetailPreview\(item.standard_detail_text, isReviewQueue \? 1 : 3\)/)
-  assert.match(mobile, /查看详情/)
-  assert.match(source, /\.is-review-card \.mobile-card-standard-preview\s*\{[^}]*white-space: nowrap;[^}]*font-family: inherit;/)
+  assert.match(mobile, /外部规范ID<\/span>\s*<IssueStandardIds :item="item" external @open="openStandardDetail"/)
+  assert.match(mobile, /内部规范ID<\/span>\s*<IssueStandardIds :item="item" @open="openStandardDetail"/)
+  assert.doesNotMatch(mobile, /getStandardDetailPreview|>规范详情</)
   assert.match(source, /\.is-review-card \.mobile-card-text\s*\{\s*font-weight: 700;/)
   assert.match(source, /await fetchMyIssues\(\{ preserveList: true \}\)\s+closeActionDrawer\(\)\s+await nextTick\(\)/)
 })

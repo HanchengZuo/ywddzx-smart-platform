@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.5.1', date: '2026-12-28', title: '统一问题清单与待办的规范查看方式',
+    summary: '待整改、待复核清单支持点击外部和内部规范 ID 查看详情及标签。巡检问题列表精简内部规范编号展示，问题状态与查看流转上下排列。' },
   { version: 'v17.5', date: '2026-12-27', title: '版本历史与巡检操作界面优化',
     summary: '版本历史按版本统计累计更新次数，可按月份、版本号或内容检索。统一巡检问题、亮点、巡检记录、整改、复核和申诉页面的筛选、导出、列表操作及弹窗按钮。' },
   { version: 'v17.4', date: '2026-12-27', title: '检查表原件库跨表批量导出',

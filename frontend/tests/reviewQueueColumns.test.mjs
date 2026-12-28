@@ -25,6 +25,21 @@ test('old default field selection migrates while real personal selections are pr
   const api = columns()
   const old = { ...api.defaults(), month: false, region: false, review_photo: true }
   assert.deepEqual(columns(old).load(), api.defaults())
-  const custom = { ...old, standard_detail: false }
+  const custom = { ...old, internal_standard_id: false }
   assert.deepEqual(columns(custom).load(), custom)
+})
+test('both queues replace the old details column with clickable external and internal IDs', () => {
+  for (const review of [true, false]) {
+    const api = columns(undefined, review)
+    const keys = api.definitions.filter(col => col.key.includes('standard')).map(col => col.label)
+    assert.deepEqual(keys, ['外部规范ID', '内部规范ID'])
+    const saved = { ...api.defaults(), standard_id: false, standard_detail: true, time: false }
+    delete saved.internal_standard_id
+    const value = columns(saved, review).load()
+    assert.equal(value.standard_id, true)
+    assert.equal(value.internal_standard_id, true)
+    assert.equal(value.time, false)
+    assert.equal('standard_detail' in value, false)
+    assert.equal(columns({ ...value, standard_id: false }, review).load().standard_id, false)
+  }
 })
