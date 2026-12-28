@@ -12,5 +12,5 @@ export function groupOriginalVersions(items) {
 export function selectedOriginalVersions(groups, selection) {
   return [...groups.entries()].map(([id, editions]) =>
     editions.find(item => String(item.version_id) === String(selection[id])) ||
-    editions.find(item => item.is_active) || editions[0])
+    editions.find(item => item.is_active || item.version_id === item.active_version_id) || editions[0])
 }

@@ -7,6 +7,15 @@ import { matchesMyIssue } from '../src/utils/myIssueFilters.js'
 import { groupOriginalVersions, selectedOriginalVersions } from '../src/utils/checklistOriginalVersions.js'
 import { getStandardValue, isLongStandardField, presentChecklistStandard } from '../src/utils/checklistStandardDisplay.js'
 
+test('paused checklists open the retained edition, not the newest draft', () => {
+  const versions = [1, 2].map(id => ({ logical_table_id: 1, version_id: id, version_number: id,
+    active_version_id: 1, table_active: false, is_active: false }))
+  const groups = groupOriginalVersions(versions)
+  assert.equal(selectedOriginalVersions(groups, {})[0].version_id, 1)
+  assert.equal(selectedOriginalVersions(groups, { 1: '2' })[0].version_id, 2)
+  assert.equal(presentChecklistStandard(versions[0], []).status.label, '整表已停用')
+})
+
 test('original directory can select inactive historical editions without changing the active version', () => {
   const rows = [
     { logical_table_id: 11, version_id: 2, version_number: 1, is_active: false },

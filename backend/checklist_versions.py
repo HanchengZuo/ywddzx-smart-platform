@@ -12,7 +12,7 @@ def available(cur):
 
 
 def version(cur, table_id, version_id=None, *, lock=False):
-    cur.execute('''SELECT v.*,t.table_name,t.table_code,t.active_version_id,
+    cur.execute('''SELECT v.*,t.table_name,t.table_code,t.active_version_id,t.is_active AS table_active,
         (t.is_active AND t.active_version_id=v.id) AS is_active,
         COALESCE(u.real_name,u.username,'系统迁移') AS updated_by_name
         FROM inspection_checklist_versions v JOIN inspection_tables t ON t.id=v.inspection_table_id
@@ -42,7 +42,8 @@ def catalog(cur, table_ids=None):
         WHERE (%s::integer[] IS NULL OR t.id=ANY(%s)) ORDER BY t.id,v.version_number DESC''', (table_ids, table_ids))
     result = {}
     for row in cur.fetchall():
-        entry = result.setdefault(row['id'], {'id':row['id'], 'table_name':row['table_name'], 'versions':[]})
+        entry = result.setdefault(row['id'], {'id':row['id'], 'table_name':row['table_name'],
+            'is_active':row['is_active'], 'active_version_id':row['active_version_id'], 'versions':[]})
         entry['versions'].append({'id':row['version_id'], 'version_number':row['version_number'],
             'version_name':row['version_name'], 'is_active':bool(row['version_active'])})
     return list(result.values())
@@ -165,7 +166,7 @@ def report_supported_versions_sql():
 def report_guard(cur, table_names):
     if not available(cur):
         return
-    cur.execute('''SELECT t.table_name,v.version_number,v.version_name,bv.version_number AS required_version
+    cur.execute('''SELECT t.table_name,t.is_active,v.version_number,v.version_name,bv.version_number AS required_version
         FROM inspection_tables t JOIN inspection_report_version_bindings b ON b.inspection_table_id=t.id
         JOIN inspection_checklist_versions bv ON bv.id=b.checklist_version_id
         LEFT JOIN inspection_checklist_versions v ON v.id=t.active_version_id
@@ -173,5 +174,6 @@ def report_guard(cur, table_names):
             OR t.active_version_id NOT IN ('''+report_supported_versions_sql()+'))', ([n.replace('加油站','') for n in table_names],))
     rows = cur.fetchall()
     if rows:
-        details = '；'.join(f"{r['table_name']}：报告模板需要v{r['required_version']}，当前启用v{r['version_number']}" for r in rows)
+        details = '；'.join(f"{r['table_name']}：检查表已停用" if r.get('is_active') is False else
+                           f"{r['table_name']}：报告模板需要v{r['required_version']}，当前启用v{r['version_number']}" for r in rows)
         raise ValueError('检查表版本与报告模板不兼容，暂不能生成新报告。'+details+'。历史成稿仍可查看和导出。')

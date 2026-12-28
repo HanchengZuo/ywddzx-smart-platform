@@ -40,11 +40,12 @@
                     @change="selectVersion(item.logical_table_id, $event.target.value)">
                     <option v-for="edition in versionsByTable.get(item.logical_table_id)" :key="edition.version_id"
                       :value="edition.version_id">
-                      v{{ edition.version_number }} · {{ edition.version_name }} · {{ edition.is_active ? '当前启用' : '历史 / 未启用' }}
+                      v{{ edition.version_number }} · {{ edition.version_name }} · {{ edition.table_active === false ? '整表已停用' : edition.is_active ? '当前启用' : '历史 / 未启用' }}
                     </option>
                   </select>
                 </label>
-                <span :class="['status-pill', item.is_active ? 'success' : 'neutral']">v{{ item.version_number }} · {{ item.version_name }} · {{ item.is_active ? '当前启用' : '历史 / 未启用' }}</span>
+                <span v-if="item.table_active === false" class="status-pill paused">整表已停用 · 所有版本不可登记</span>
+                <span v-else :class="['status-pill', item.is_active ? 'success' : 'neutral']">v{{ item.version_number }} · {{ item.version_name }} · {{ item.is_active ? '当前启用' : '历史 / 未启用' }}</span>
                 <p>{{ item.description || '暂无检查表说明。' }}</p>
               </div>
               <span :class="['status-pill', item.has_pdf ? 'success' : 'neutral']">
@@ -124,7 +125,7 @@
             <div>
               <div class="section-kicker">PDF 原件预览</div>
               <h3>{{ activeItem.table_name }} · v{{ activeItem.version_number }}</h3>
-              <p class="version-context">{{ activeItem.is_active ? '当前启用版本' : '历史 / 未启用版本' }} · PDF、字段与下方规范均对应本版，更新原件不会切换启用版本。</p>
+              <p class="version-context">{{ activeItem.table_active === false ? '整表已停用，所有规范 ID 均不可用于新登记' : activeItem.is_active ? '当前启用版本' : '历史 / 未启用版本' }} · PDF、字段与下方规范均对应本版，更新原件不会切换启用版本。</p>
               <p>{{ activeItem.original_filename || '当前检查表暂未上传 PDF 原件。' }}</p>
             </div>
             <div class="preview-actions">
@@ -718,6 +719,7 @@ onBeforeUnmount(() => {
   color: #c2410c;
 }
 
+.status-pill.paused { background: #fff1dc; color: #9a450d; }
 .status-pill.neutral {
   background: #f1f5f9;
   color: #475569;

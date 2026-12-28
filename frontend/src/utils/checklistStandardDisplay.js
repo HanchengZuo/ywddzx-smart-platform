@@ -17,11 +17,13 @@ export function presentChecklistStandard(item, fields) {
     if (field.is_register_visible !== false && !isDetailOnlyField(field)) summary.push(entry)
     return entry
   })
-  const status = item.standard_enabled === false
-    ? { label: '已停用', key: 'disabled' }
-    : item.is_active === false
-      ? { label: '版本未启用', key: 'historical' }
-      : { label: '已启用', key: 'enabled' }
+  const status = item.table_active === false
+    ? { label: '整表已停用', key: 'disabled' }
+    : item.standard_enabled === false
+      ? { label: '已停用', key: 'disabled' }
+      : item.is_active === false
+        ? { label: '版本未启用', key: 'historical' }
+        : { label: '已启用', key: 'enabled' }
 
   return { item, details, summary, status }
 }

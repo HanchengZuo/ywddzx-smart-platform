@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.7', date: '2026-12-28', title: '检查表支持整表停用与恢复',
+    summary: '检查表数据管理可暂停整张表的巡检登记，原件库展示停用标识。恢复时沿用原版本及规范关联，单独停用的规范仍不可用。' },
   { version: 'v17.6.2', date: '2026-12-28', title: '内部规范详情完整显示标签',
     summary: '巡检问题列表、待复核和待整改的规范详情弹窗支持标签自动换行，浏览器缩放时也能完整查看组名和标签内容。' },
   { version: 'v17.6.1', date: '2026-12-28', title: '非油报告记住批量剔除条件',

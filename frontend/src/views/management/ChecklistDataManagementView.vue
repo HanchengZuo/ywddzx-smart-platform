@@ -40,7 +40,7 @@
               :class="{ active: selectedChecklist && String(selectedChecklist.id) === String(item.id) }"
               @click="selectChecklist(item)">
               <div>
-                <div class="table-code">{{ item.versions?.length || 1 }} 个版本 · 当前 v{{ item.versions?.find(v => v.is_active)?.version_number || '—' }}</div>
+                <div class="table-code">{{ item.versions?.length || 1 }} 个版本 · {{ item.is_active ? '当前' : '保留' }} v{{ item.versions?.find(v => v.id === item.active_version_id)?.version_number || '—' }}</div>
                 <strong>{{ item.table_name }}</strong>
               </div>
               <div class="item-meta">
@@ -100,14 +100,24 @@
             </div>
 
             <div class="version-workspace">
+              <div v-if="retainedVersion" class="family-state" :class="{ paused: !selectedChecklist.is_active }">
+                <div>
+                  <strong>整表{{ selectedChecklist.is_active ? '已启用' : '已停用' }}</strong>
+                  <span>{{ selectedChecklist.is_active ? '登记使用' : '重新启用将恢复' }} v{{ retainedVersion.version_number }} · {{ retainedVersion.version_name }}</span>
+                </div>
+                <button type="button" :disabled="loading || saving" @click="toggleChecklist">
+                  {{ selectedChecklist.is_active ? '停用检查表' : '启用检查表' }}
+                </button>
+              </div>
               <div><label for="edition-picker">检查表版本</label><select id="edition-picker" v-model="selectedVersionId" @change="changeVersion">
                 <option v-for="v in selectedChecklist.versions" :key="v.id" :value="v.id">v{{ v.version_number }} · {{ v.version_name }}（{{ v.is_active ? '当前启用' : '未启用' }}）</option>
               </select></div>
-              <div v-if="selectedVersion && !selectedVersion.is_active" class="version-actions">
+              <div v-if="selectedChecklist.is_active && selectedVersion && !selectedVersion.is_active" class="version-actions">
                 <button class="btn btn-primary" type="button"
                   :disabled="saving" @click="activateVersion">启用此版本</button>
               </div>
-              <p>{{ selectedVersion?.is_active ? '当前可用于登记；其他版本仅供历史查看。' : '此版本未启用，规范不会出现在巡检登记或 AI 引用中。' }} 字段结构大改请新增版本，不会覆盖旧版。</p>
+              <p v-if="!selectedChecklist.is_active">所有版本均不可用于新登记。仍可维护版本、规范和原件，历史记录不受影响。</p>
+              <p v-else>{{ selectedVersion?.is_active ? '当前可用于登记；其他版本仅供历史查看。' : '此版本未启用，规范不会出现在巡检登记或 AI 引用中。' }} 字段结构大改请新增版本，不会覆盖旧版。</p>
               <small v-if="selectedVersion">最近维护：{{ selectedVersion.updated_by_name }} · {{ formatVersionDate(selectedVersion.updated_at) }}</small>
             </div>
 
@@ -426,7 +436,7 @@
             <div v-if="selectedVersion" class="standard-version-meta">
               <span>v{{ selectedVersion.version_number }} · {{ selectedVersion.version_name }}</span>
               <span :class="['status-pill', selectedVersion.is_active ? 'success' : 'neutral']">
-                {{ selectedVersion.is_active ? '当前启用' : '版本未启用' }}
+                {{ !selectedChecklist.is_active ? '整表已停用' : selectedVersion.is_active ? '当前启用' : '版本未启用' }}
               </span>
             </div>
           </div>
@@ -479,7 +489,7 @@
                   class="standard-switch" :class="{ enabled: item.standard_enabled !== false }"
                   :disabled="standardBusy" @click="toggleStandard(item)">
                   <span class="switch-track" aria-hidden="true"><span /></span>
-                  {{ togglingStandards.has(item.standard_id) ? '保存中' : item.standard_enabled !== false ? '已启用' : '已停用' }}
+                  {{ togglingStandards.has(item.standard_id) ? '保存中' : item.standard_enabled === false ? '已停用' : selectedChecklist.is_active ? '已启用' : '随表恢复' }}
                 </button>
                 <button class="btn btn-secondary btn-sm" type="button" :disabled="standardBusy"
                   :aria-label="`编辑外部规范 ${item.standard_id}`" @click="startEditStandard(item)">编辑</button>
@@ -564,11 +574,12 @@ const selectedChecklist = ref(null)
 const standardsPanelRef = ref(null)
 const selectedVersionId = ref(null)
 const selectedVersion = computed(() => selectedChecklist.value?.versions?.find(v => v.id === Number(selectedVersionId.value)))
+const retainedVersion = computed(() => selectedChecklist.value?.versions?.find(v => v.id === selectedChecklist.value.active_version_id))
 const newVersion = reactive({ visible: false, name: '', description: '' })
 const formatVersionDate = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'
 function ensureVersion() {
   const versions = selectedChecklist.value?.versions || []
-  if (!versions.some(v => v.id === Number(selectedVersionId.value))) selectedVersionId.value = versions.find(v => v.is_active)?.id || versions[0]?.id
+  if (!versions.some(v => v.id === Number(selectedVersionId.value))) selectedVersionId.value = retainedVersion.value?.id || versions[0]?.id
 }
 async function changeVersion() {
   resetStandardState(standardState, selectedFields.value)
@@ -583,8 +594,30 @@ async function createVersion() {
   } catch (e) { setMessage(e.response?.data?.error || '版本创建失败。', 'error') }
   finally { saving.value = false }
 }
+async function toggleChecklist() {
+  const table = selectedChecklist.value
+  if (!table || !retainedVersion.value || saving.value) return
+  const enabled = !table.is_active
+  const prompt = enabled
+    ? `启用「${table.table_name}」并恢复 v${retainedVersion.value.version_number}？单独停用的规范仍保持停用。`
+    : `停用「${table.table_name}」？所有版本将停止新登记，依赖此表的报告将暂停生成。保留原版本、规范关联、历史记录和原件，不会永久封存内部规范。`
+  if (!window.confirm(prompt)) return
+  saving.value = true
+  try {
+    const { data } = await axios.put(`/api/management/checklists/${table.id}/status`, {
+      is_active: enabled, expected_active_version_id: table.active_version_id
+    })
+    if (selectedChecklist.value?.id === table.id) selectedVersionId.value = table.active_version_id
+    await fetchChecklists()
+    setMessage(data.message, 'success')
+  } catch (e) {
+    setMessage(e.response?.data?.error || '检查表状态更新失败。', 'error')
+  } finally {
+    saving.value = false
+  }
+}
 async function activateVersion() {
-  if (!window.confirm(`启用 v${selectedVersion.value.version_number}？旧版将仅供历史查询，依赖旧版字段的报告会暂停新生成。`)) return
+  if (!window.confirm(`启用 v${selectedVersion.value.version_number}？关联旧版规范的内部规范将永久封存，旧版仅供历史查询，依赖旧版字段的报告会暂停新生成。`)) return
   saving.value = true
   try {
     const { data } = await axios.post(`/api/management/checklists/${selectedChecklist.value.id}/versions/${selectedVersionId.value}/activate`, { expected_active_version_id: selectedChecklist.value.active_version_id })
@@ -1045,6 +1078,7 @@ const returnToStandardList = async () => {
 
 const toggleStandard = async (item) => {
   if (standardBusy.value) return
+  if (item.standard_enabled !== false && !window.confirm(`单独停用外部规范 ${item.standard_id}？关联的内部规范将永久封存，重新启用也不会恢复。仅需暂停整张表时，请使用「停用检查表」。`)) return
   resetStandardNotice()
   togglingStandards.value.add(item.standard_id)
   try {
@@ -1495,6 +1529,15 @@ onMounted(fetchChecklists)
 
 .checklist-pane-head { flex-wrap: wrap; }
 .checklist-pane-title { flex: 1 1 230px; min-width: 0; overflow-wrap: anywhere; }
+.family-state, .family-state > div { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.family-state { justify-content: space-between; border-bottom: 1px solid #c4dbe2; padding-bottom: 12px; margin-bottom: 14px; font-size: 13px; }
+.family-state strong { color: #087962; display: inline-flex; align-items: center; gap: 7px; }
+.family-state strong::before { content: ''; background: currentColor; width: 8px; height: 8px; border-radius: 50%; }
+.family-state.paused strong { color: #a34910; }
+.family-state button { color: #9a3412; border: 1px solid #f5c997; background: #fffaf2; padding: 8px 14px; border-radius: 9px; cursor: pointer; font: inherit; font-weight: 700; }
+.family-state.paused button { background: #047866; color: white; border-color: #047866; }
+.family-state button:enabled:hover { filter: brightness(.94); }
+.family-state button:disabled { opacity: .55; cursor: wait; }
 .checklist-pane-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

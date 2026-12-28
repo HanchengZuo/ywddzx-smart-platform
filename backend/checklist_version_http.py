@@ -109,6 +109,42 @@ def register_checklist_versions(app, *, db, current_user, has_permission, normal
         finally:
             if conn:conn.close()
 
+    @app.put('/api/management/checklists/<int:table_id>/status')
+    def set_checklist_status(table_id):
+        conn = None
+        try:
+            user = current_user()
+            conn = db()
+            cur = conn.cursor()
+            authorize(cur, user)
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict) or type(data.get('is_active')) is not bool:
+                raise ValueError('请指定检查表的启用状态。')
+            enabled = data['is_active']
+            # Lock the family, not the edition currently being previewed in the UI.
+            current = editions.version(cur, table_id, lock=True)
+            if (current['id'] != data.get('expected_active_version_id')
+                    or current['is_active'] == enabled):
+                return jsonify(error='检查表状态或版本已变化，请刷新后重试。'), 409
+            cur.execute('''UPDATE inspection_tables SET is_active=%s, updated_at=CURRENT_TIMESTAMP
+                           WHERE id=%s''', (enabled, table_id))
+            action = '启用检查表' if enabled else '停用检查表'
+            event(cur, table_id, current['id'], action, user, {'is_active': enabled})
+            conn.commit()
+            return jsonify(success=True, is_active=enabled,
+                           message=f"检查表已启用，当前版本 v{current['version_number']}。" if enabled
+                           else '检查表已停用，所有版本均不可用于新登记。')
+        except PermissionError as exc:
+            return jsonify(error=str(exc)), 403
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except Exception:
+            logging.exception('Checklist status update failed')
+            return jsonify(error='检查表状态更新失败。'), 500
+        finally:
+            if conn:
+                conn.close()
+
     @app.route('/api/management/checklists/<int:table_id>/versions/<int:version_id>/activate', methods=['POST'])
     def activate_version(table_id,version_id):
         conn=None
@@ -118,10 +154,12 @@ def register_checklist_versions(app, *, db, current_user, has_permission, normal
             data=request.get_json(silent=True) or {}
             if data.get('expected_active_version_id')!=selected['active_version_id']:
                 return jsonify(error='启用版本已变化，请刷新后重试。'),409
+            if not selected['table_active']:
+                return jsonify(error='检查表已停用，请先启用检查表再切换版本。'),409
             cur.execute('SELECT count(*) AS n FROM checklist_standard_registry WHERE checklist_version_id=%s AND NOT is_deleted',(version_id,))
             if not selected['fields'] or not cur.fetchone()['n']:
                 raise ValueError('请先配置字段并维护至少一条规范，再启用此版本。')
-            cur.execute('UPDATE inspection_tables SET active_version_id=%s,is_active=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=%s',(version_id,table_id))
+            cur.execute('UPDATE inspection_tables SET active_version_id=%s,updated_at=CURRENT_TIMESTAMP WHERE id=%s',(version_id,table_id))
             upsert_fields(cur,table_id,selected['fields'])
             event(cur,table_id,version_id,'启用版本',user,{'previous_version_id':selected['active_version_id']})
             conn.commit()

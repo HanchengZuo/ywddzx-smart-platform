@@ -1,0 +1,96 @@
+"""Integration test using a transaction-local schema on a disposable PostgreSQL database."""
+import os
+import unittest
+from importlib import import_module
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import uuid4
+
+from flask import Flask
+
+import app as api
+import checklist_versions as editions
+from checklist_version_http import register_checklist_versions
+from external_standard_status import require_active_standards
+
+
+@unittest.skipUnless(os.getenv('ISSUE_LIFECYCLE_DB_TEST') == '1', 'local database opt-in')
+class ChecklistPauseTests(unittest.TestCase):
+    def setUp(self):
+        conn = api.get_db_connection()
+        self.addCleanup(conn.close)
+        self.cur = cur = conn.cursor()
+        schema = 'test_pause_' + uuid4().hex
+        cur.execute(f'CREATE SCHEMA {schema}; SET LOCAL search_path TO {schema}')
+        cur.execute('''
+            CREATE TABLE users(id integer primary key,real_name text,username text);
+            INSERT INTO users(id) VALUES(1);
+            CREATE TABLE inspection_tables(id integer primary key,table_name text,table_code text,
+                updated_at timestamp,is_active boolean);
+            CREATE TABLE inspection_internal_standards(id integer primary key,is_active boolean,updated_at timestamp);
+            CREATE TABLE inspection_internal_standard_links(internal_standard_id integer,external_standard_id bigint);
+            CREATE TABLE external_standard_status(standard_id bigint primary key,is_active boolean);
+        ''')
+        cur.execute((Path(__file__).parents[1] / 'checklist_version_schema.sql').read_text())
+        cur.execute('''
+            INSERT INTO inspection_tables(id,table_name,is_active,active_version_id) VALUES(1,'测试表',TRUE,1);
+            INSERT INTO inspection_checklist_versions(inspection_table_id,version_number,version_name,fields)
+                VALUES(1,1,'原版','[{}]'),(1,2,'新版','[{}]');
+            INSERT INTO checklist_standard_registry(standard_id,inspection_table_id,checklist_version_id)
+                VALUES(101,1,1),(102,1,1),(103,1,2);
+            INSERT INTO inspection_internal_standards(id,is_active) VALUES(11,true),(12,true);
+            INSERT INTO inspection_internal_standard_links VALUES(11,101),(12,102);
+        ''')
+        for name in ('20261224_002_archive_internal_standards', '20261228_001_pause_checklists'):
+            migration = import_module('migrations.versions.' + name)
+            with patch.object(migration.op, 'execute', side_effect=cur.execute):
+                migration.upgrade()
+        app = Flask(__name__)
+        db = SimpleNamespace(cursor=conn.cursor, close=lambda: None, commit=lambda: None, rollback=lambda: None)
+        self.allowed = True
+        register_checklist_versions(app, db=lambda: db, current_user=lambda: {'id': 1},
+            has_permission=lambda c,u,p: self.allowed and p == 'manage_checklists',
+            normalize_fields=None, ensure_columns=None, physical_name=None,
+            upsert_fields=lambda *args: None, save_pdf=None, storage_path=None, file_user=None)
+        self.client = app.test_client()
+        self.url = '/api/management/checklists/1'
+
+    def status(self, enabled, version=1):
+        return self.client.put(self.url + '/status', json={
+            'is_active': enabled, 'expected_active_version_id': version}).status_code
+
+    def activate(self):
+        return self.client.post(self.url + '/versions/2/activate', json={'expected_active_version_id': 1}).status_code
+
+    def test_pause_resume_and_permanent_retirement(self):
+        self.assertEqual(self.status(False), 200)
+        self.assertEqual(self.activate(), 409)
+        self.assertFalse(any(v['is_active'] for v in editions.versions(self.cur, 1)))
+        with self.assertRaises(ValueError):
+            editions.require_active(self.cur, 1)
+        with self.assertRaises(ValueError):
+            require_active_standards(self.cur, [101])
+        self.cur.execute('INSERT INTO external_standard_status VALUES(102,false)')
+        self.cur.execute('SELECT id FROM inspection_internal_standards WHERE is_active')
+        self.assertEqual([row['id'] for row in self.cur.fetchall()], [11])
+        self.assertEqual(self.status(True), 200)
+        self.assertEqual(editions.require_active(self.cur, 1), 1)
+        require_active_standards(self.cur, [101])
+        for code in (102, 103):
+            with self.assertRaises(ValueError):
+                require_active_standards(self.cur, [code])
+        self.assertEqual(self.activate(), 200)
+        self.cur.execute('SELECT id FROM inspection_internal_standards WHERE is_active')
+        self.assertEqual(self.cur.fetchall(), [])
+        self.cur.execute('SELECT action FROM checklist_version_events ORDER BY id')
+        self.assertEqual([r['action'] for r in self.cur.fetchall()], ['停用检查表', '启用检查表', '启用版本'])
+
+    def test_permission_and_stale_requests(self):
+        self.allowed = False
+        self.assertEqual(self.status(False), 403)
+        self.allowed = True
+        self.assertEqual(self.status('false'), 400)
+        self.assertEqual(self.status(False, 2), 409)
+        self.assertEqual(self.status(True), 409)
+        self.assertTrue(editions.version(self.cur, 1)['is_active'])

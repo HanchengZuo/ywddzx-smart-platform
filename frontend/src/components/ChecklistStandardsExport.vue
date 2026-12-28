@@ -37,7 +37,7 @@
                 <input type="checkbox" :disabled="busy || !v.standard_count" :value="v.version_id"
                   v-model="selection" :aria-label="group.name + ' v' + v.version_number + ' ' + v.version_name" />
                 <span class="version-name"><b>v{{ v.version_number }}</b> {{ v.version_name }}</span>
-                <span class="state" :class="{ live: v.is_active }">{{ v.is_active ? '当前启用' : '未启用' }}</span>
+                <span class="state" :class="{ live: v.is_active }">{{ v.table_active === false ? '整表已停用' : v.is_active ? '当前启用' : '未启用' }}</span>
                 <span class="count">{{ v.standard_count ? v.standard_count + ' 条' : '暂无规范' }}</span>
               </label>
             </div>

@@ -6136,7 +6136,7 @@ def build_role_effective_inspection_table_scope_map(cur, role, permissions=None)
     effective_permissions = permissions or build_role_effective_permissions(cur, normalized_role)
     specialist = is_area_specialist(normalized_role)
     role_scope_map = {} if specialist else get_role_inspection_table_scope_overrides(cur, normalized_role)
-    default_scope_ids = get_role_default_inspection_table_ids(cur, normalized_role, include_inactive=specialist)
+    default_scope_ids = get_role_default_inspection_table_ids(cur, normalized_role, include_inactive=True)
     result = {}
     for scope_key in INSPECTION_TABLE_SCOPE_PERMISSION_KEYS:
         if not effective_permissions.get(scope_key):
@@ -6176,7 +6176,8 @@ def get_effective_inspection_table_scope_ids(cur, user, scope_key, permissions=N
     if role_scope_ids:
         return set(role_scope_ids)
     if has_role_default_checklist_scope(user):
-        return set(get_role_default_inspection_table_ids(cur, user.get("role")))
+        # Ownership of historical issues and records survives a checklist pause.
+        return set(get_role_default_inspection_table_ids(cur, user.get("role"), include_inactive=True))
     return set()
 
 
@@ -15554,15 +15555,14 @@ def apply_user_inspection_table_scope_updates(cur, target_user, scope_map, actor
         """
         SELECT id
         FROM inspection_tables
-        WHERE id = ANY(%s)
-          AND is_active = TRUE;
+        WHERE id = ANY(%s);
         """,
         (all_scope_ids,),
     )
     valid_ids = {row["id"] for row in cur.fetchall()}
     invalid_ids = [table_id for table_id in all_scope_ids if table_id not in valid_ids]
     if invalid_ids:
-        raise ValueError("检查表范围中包含不存在或未启用的检查表。")
+        raise ValueError("检查表范围中包含不存在的检查表。")
 
     for scope_key, scope_ids in normalized_scope_map.items():
         for table_id in scope_ids:
@@ -15616,15 +15616,14 @@ def apply_role_inspection_table_scope_updates(cur, role, scope_map, actor_user_i
         """
         SELECT id
         FROM inspection_tables
-        WHERE id = ANY(%s)
-          AND is_active = TRUE;
+        WHERE id = ANY(%s);
         """,
         (all_scope_ids,),
     )
     valid_ids = {row["id"] for row in cur.fetchall()}
     invalid_ids = [table_id for table_id in all_scope_ids if table_id not in valid_ids]
     if invalid_ids:
-        raise ValueError("角色检查表范围中包含不存在或未启用的检查表。")
+        raise ValueError("角色检查表范围中包含不存在的检查表。")
 
     for scope_key, scope_ids in normalized_scope_map.items():
         for table_id in scope_ids:
@@ -17072,7 +17071,7 @@ def fetch_external_standard_map(cur, external_standard_ids=None, *, include_orig
             row_fields = edition['fields'] if edition else fields
             item = serialize_standard_row([(f['field_key'],f['field_label']) for f in row_fields], row, build_register_display_field_meta(row_fields))
             if edition:
-                item.update({key:edition[key] for key in ('checklist_version_id','version_number','version_name','is_active','standard_enabled')})
+                item.update({key:edition[key] for key in ('checklist_version_id','version_number','version_name','is_active','standard_enabled','table_active')})
             if include_original:
                 item['original_fields'] = [
                     {'label': f['field_label'], 'value': row.get(f['field_key'])}
@@ -17080,7 +17079,6 @@ def fetch_external_standard_map(cur, external_standard_ids=None, *, include_orig
                 ]
                 if edition:
                     item['active_version_number'] = edition['active_version_number']
-                    item['table_active'] = edition['table_active']
             standard_id = int(item["standard_id"])
             result[standard_id] = {
                 **item,
@@ -20896,8 +20894,7 @@ def get_management_users():
         role_inspection_table_scope_ids = build_role_effective_inspection_table_scope_map_all(cur)
         role_station_region_scope_values = build_role_effective_station_region_scope_map_all(cur)
         role_default_table_id_map = {
-            role: set(get_role_default_inspection_table_ids(cur, role, include_inactive=True)
-                      if is_area_specialist(role) else get_role_default_inspection_table_ids(cur, role))
+            role: set(get_role_default_inspection_table_ids(cur, role, include_inactive=True))
             for role in (*ROLE_DEFAULT_CHECKLIST_SCOPES, *AREA_SPECIALIST_DEPARTMENTS)
         }
 
@@ -20979,9 +20976,8 @@ def get_management_users():
 
         cur.execute(
             """
-            SELECT id, table_name, checklist_mode
+            SELECT id, table_name, checklist_mode, is_active
             FROM inspection_tables
-            WHERE is_active = TRUE
             ORDER BY id ASC;
             """
         )
@@ -24332,6 +24328,7 @@ def get_management_checklist_standards(inspection_table_id):
         edition_meta = checklist_editions.standard_metadata(cur, [int(i['standard_id']) for i in items]) if items and checklist_editions.available(cur) else {}
         for item in items:
             item['is_active'] = int(item['standard_id']) not in disabled
+            item['table_active'] = edition_meta.get(int(item['standard_id']), {}).get('table_active', True)
             item['standard_enabled'] = edition_meta.get(int(item['standard_id']), {}).get('standard_enabled', item['is_active'])
         conn.commit()
         return jsonify(
@@ -25035,6 +25032,7 @@ def get_inspection_table_originals():
                 for edition in checklist_editions.versions(cur, table['id']):
                     doc = edition['original_document'] or {}
                     items.append(dict(doc, inspection_table_id=table['id'], version_id=edition['id'],
+                        table_active=table['is_active'], active_version_id=table['active_version_id'],
                         standard_count=edition['standard_count'],
                         version_number=edition['version_number'], version_name=edition['version_name'],
                         table_name=table['table_name'], description=edition['description'], is_active=edition['is_active'],
@@ -33307,7 +33305,7 @@ def build_inspection_record_filter_options(cur, user, can_view_all, can_view_own
     )
     stations = [row["station_name"] for row in cur.fetchall() if row.get("station_name")]
 
-    table_option_clauses = ["COALESCE(is_active, TRUE) = TRUE"]
+    table_option_clauses = ["TRUE"]
     table_option_params = []
     table_scope_ids = get_effective_inspection_table_scope_ids(
         cur, user, "limit_record_inspection_table_scope"
