@@ -5,10 +5,12 @@ import { previewExclusion } from '../utils/nonOilExclusion.js'
 const props = defineProps({
   issues: { type: Array, required: true },
   selected: { type: Set, required: true },
+  rules: { type: Object, required: true },
 })
-const emit = defineEmits(['cancel', 'apply'])
-const ids = ref('')
-const keywords = ref('')
+const emit = defineEmits(['cancel', 'apply', 'remember'])
+const ids = ref(props.rules.ids.join('、'))
+const keywords = ref(props.rules.keywords.join('、'))
+const hasRules = props.rules.ids.length + props.rules.keywords.length > 0
 const list = ref(null)
 watch([ids, keywords], () => list.value?.scrollTo(0, 0))
 const preview = computed(() => previewExclusion(props.issues, props.selected, ids.value, keywords.value))
@@ -17,7 +19,7 @@ const preview = computed(() => previewExclusion(props.issues, props.selected, id
 <template>
   <section class="exclusion" aria-label="批量剔除">
     <div class="criteria">
-      <p>在当前日期范围的<strong>全部类别</strong>中，匹配任一规范 ID 或任一关键词即可。可粘贴 Excel 列，或用逗号、顿号、分号分隔。</p>
+      <p>匹配任一规范 ID 或任一描述关键词即剔除。支持粘贴 Excel 列或用逗号、顿号、分号分隔。<strong>长期条件由所有人共享，跨日期范围自动应用。</strong></p>
       <label>
         <span>规范 ID <small>{{ preview.idCount }} 个</small></span>
         <textarea v-model="ids" aria-label="规范 ID" rows="2" placeholder="外部或内部编号，精确匹配，如 5001、CS12" />
@@ -29,7 +31,7 @@ const preview = computed(() => previewExclusion(props.issues, props.selected, id
     </div>
     <div class="summary" aria-live="polite">
       <strong>匹配 {{ preview.matches.length }} 条</strong>
-      <span>已排除 {{ preview.matches.length - preview.removeIds.length }} 条</span>
+      <span>手动排除 {{ preview.matches.length - preview.removeIds.length }} 条</span>
       <button v-if="ids || keywords" type="button" @click="ids = ''; keywords = ''">清空条件</button>
     </div>
     <div ref="list" class="matches">
@@ -43,14 +45,17 @@ const preview = computed(() => previewExclusion(props.issues, props.selected, id
           <b v-if="codes.length">规范 {{ codes.join('、') }}</b>
           <b v-if="keyword">描述含「{{ keyword }}」</b>
         </div>
-        <span :class="{ pending: included }">{{ included ? '待剔除' : '已排除' }}</span>
+        <span :class="{ pending: included }">{{ included ? '条件命中' : '手动排除' }}</span>
       </article>
     </div>
     <footer>
-      <span>仅调整勾选，保存问题选择后生效。</span>
+      <span>返回后点击「保存问题选择」生效。{{ hasRules ? '清空后可删除长期条件。' : '' }}</span>
       <button type="button" @click="emit('cancel')">返回选题</button>
-      <button type="button" :disabled="!preview.removeIds.length" @click="emit('apply', preview.removeIds)">
-        剔除 {{ preview.removeIds.length }} 条
+      <button v-if="!hasRules" type="button" :disabled="!preview.removeIds.length" @click="emit('apply', preview.removeIds)">
+        仅剔除 {{ preview.removeIds.length }} 条
+      </button>
+      <button type="button" :disabled="!preview.active && !hasRules" @click="emit('remember', preview.rules)">
+        {{ !preview.active && hasRules ? '删除长期条件' : hasRules ? '更新长期条件' : '应用并记住' }}
       </button>
     </footer>
   </section>
@@ -108,7 +113,7 @@ button { cursor: pointer; border: 1px solid #cbd5e1; padding: 0 16px; min-height
 footer button:last-child { color: white; border-color: transparent; background: #b54708; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 button:enabled:hover { filter: brightness(.94); }
-@media (max-width: 650px) {
+@media (max-width: 820px) {
   .exclusion { height: 100dvh; }
   .criteria { grid-template-columns: 1fr; gap: 8px; font-size: 12px; }
   .criteria, .summary, footer { padding: 9px 12px; }

@@ -1399,10 +1399,11 @@
               <h3 v-else>{{ isEquipmentFacilitiesReport ? '按所属区域选择设备设施报告问题' : '选择参与非油报告的问题' }}</h3>
               <p v-if="!exclusionOpen">数据只包含当前日期范围内、检查人已确认且审核通过的问题。选择不会改动原始问题数据。</p>
             </div>
-            <div><strong>{{ nonOilIssueSelectionDraftIds.length }}/{{ nonOilIssueLibrary.length }}</strong><span>已选问题</span></div>
+            <div><strong>{{ nonOilIssueSelectionDraftSet.size }}/{{ nonOilIssueLibrary.length }}</strong><span>已选问题</span></div>
           </header>
           <NonOilIssueExclusion v-if="isNonOilReport && exclusionOpen"
-            :issues="nonOilIssueLibrary" :selected="nonOilIssueSelectionDraftSet"
+            :issues="nonOilIssueLibrary" :selected="manualSelection" :rules="draftRules"
+            @remember="updateExclusionRules"
             @cancel="exclusionOpen = false" @apply="applyExclusion" />
           <template v-else>
           <div class="issue-library-toolbar">
@@ -1411,11 +1412,17 @@
             <div class="issue-library-batch-actions">
               <button type="button" @click="selectVisibleNonOilIssues(true)">全选当前类别</button>
               <button type="button" @click="selectVisibleNonOilIssues(false)">清空当前类别</button>
-              <button type="button" @click="selectAllNonOilIssues">恢复全部参与</button>
+              <button type="button" @click="selectAllNonOilIssues">{{ hasRules ? '恢复手动排除项' : '恢复全部参与' }}</button>
               <button v-if="isNonOilReport" class="exclude-start" type="button"
-                :disabled="nonOilIssueLibraryLoading || nonOilIssueLibrarySaving || !nonOilIssueLibrary.length"
+                :disabled="nonOilIssueLibraryLoading || nonOilIssueLibrarySaving || !!nonOilIssueLibraryError"
                 @click="exclusionOpen = true">批量剔除</button>
             </div>
+          </div>
+          <div v-if="isNonOilReport && (hasRules || rulesChanged)" class="rule-note" role="status">
+            <strong>{{ rulesChanged ? '长期条件待保存' : '长期条件已启用' }}</strong>
+            <span v-if="hasRules">{{ draftRules.ids.length }} 个规范 ID · {{ draftRules.keywords.length }} 个关键词 · 本期命中 {{ automaticIds.size }} 条</span>
+            <span v-else>保存后删除长期条件，保留手动排除项。</span>
+            <button type="button" class="exclude-undo" :disabled="nonOilIssueLibrarySaving" @click="exclusionOpen = true">管理条件</button>
           </div>
           <div v-if="nonOilIssueLibraryError" class="classification-dialog-message error">{{ nonOilIssueLibraryError }}</div>
           <div class="issue-library-workspace">
@@ -1445,6 +1452,7 @@
                   <input
                     type="checkbox"
                     :checked="isNonOilIssueSelected(item.issue_id)"
+                    :disabled="automaticIds.has(Number(item.issue_id))"
                     @change="toggleNonOilIssueSelection(item.issue_id, $event.target.checked)"
                   />
                   <span aria-hidden="true"></span>
@@ -1453,7 +1461,7 @@
                   <div class="classification-issue-meta">
                     <b>ID {{ item.issue_id }}</b><span>{{ item.category_display_name }}</span><span>{{ item.station_name }}</span><span>{{ item.unit_name }}</span><span>{{ item.report_date }}</span><button type="button" class="standard-detail-link" :disabled="!item.standard_detail_text" @click="openStandardDetail(item)">外部规范ID {{ item.external_standard_id || '-' }}</button>
                   </div>
-                  <p>{{ item.description || '暂无问题描述' }}</p>
+                  <p><b v-if="automaticIds.has(Number(item.issue_id))" class="auto-tag">自动剔除</b>{{ item.description || '暂无问题描述' }}</p>
                   <small>{{ item.table_name }}<template v-if="isNonOilReport && item.internal_standard_ids?.length"> · 内部规范ID {{ item.internal_standard_ids.join('、') }}</template></small>
                 </div>
                 <button v-if="item.issue_photo" type="button" class="issue-library-photo" @click="openImagePreview(item.issue_photo, `${item.station_name || '问题'}照片`)">
@@ -1469,7 +1477,7 @@
               本次剔除 {{ lastExclusion.length }} 条，保存后生效。
               <button type="button" class="exclude-undo" :disabled="nonOilIssueLibrarySaving" @click="undoExclusion">撤销本次剔除</button>
             </p>
-            <p v-else>已选 {{ nonOilIssueSelectionDraftIds.length }} 条，未选 {{ nonOilIssueLibrary.length - nonOilIssueSelectionDraftIds.length }} 条；保存后供下一次生成使用。</p>
+            <p v-else>已选 {{ nonOilIssueSelectionDraftSet.size }} 条，未选 {{ nonOilIssueLibrary.length - nonOilIssueSelectionDraftSet.size }} 条；保存后供下一次生成使用。</p>
             <div><button type="button" class="classification-cancel-btn" @click="closeNonOilIssueLibraryDialog">关闭</button><button type="button" class="classification-save-btn" :disabled="nonOilIssueLibrarySaving || !hasNonOilIssueSelectionChanges" @click="saveNonOilIssueSelection">{{ nonOilIssueLibrarySaving ? '保存中...' : '保存问题选择' }}</button></div>
           </footer>
           </template>
@@ -1751,6 +1759,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import AiContentBadge from '@/components/AiContentBadge.vue'
 import NonOilIssueExclusion from '@/components/NonOilIssueExclusion.vue'
+import { previewExclusion } from '@/utils/nonOilExclusion.js'
 import ReportPptPreview from '@/components/ReportPptPreview.vue'
 import ReportHtmlContent from '@/components/ReportHtmlContent.vue'
 import ReportDistribution from '@/components/ReportDistribution.vue'
@@ -2140,8 +2149,21 @@ const nonOilIssueLibraryStats = computed(() => ({
   excluded: nonOilIssueLibrary.value.filter((item) => !item.included).length,
   categories: nonOilIssueCategories.value.length
 }))
-const nonOilIssueSelectionDraftSet = computed(() => new Set(
+const savedRules = ref({ ids: [], keywords: [] })
+const draftRules = ref(savedRules.value)
+const hasRules = computed(() => isNonOilReport.value && !!(draftRules.value.ids.length || draftRules.value.keywords.length))
+const rulesChanged = computed(() => isNonOilReport.value && JSON.stringify(savedRules.value) !== JSON.stringify(draftRules.value))
+const manualSelection = computed(() => new Set(
   nonOilIssueSelectionDraftIds.value.map(Number)
+))
+const automaticIds = computed(() => {
+  if (!hasRules.value) return new Set()
+  const { ids, keywords } = draftRules.value
+  const preview = previewExclusion(nonOilIssueLibrary.value, manualSelection.value, ids.join('、'), keywords.join('、'))
+  return new Set(preview.matches.map(({ item }) => Number(item.issue_id)))
+})
+const nonOilIssueSelectionDraftSet = computed(() => new Set(
+  nonOilIssueSelectionDraftIds.value.filter(id => !automaticIds.value.has(id))
 ))
 const filteredNonOilIssueLibrary = computed(() => {
   const keyword = nonOilIssueLibraryKeyword.value.toLowerCase()
@@ -2157,8 +2179,9 @@ const filteredNonOilIssueLibrary = computed(() => {
   })
 })
 const hasNonOilIssueSelectionChanges = computed(() => {
+  if (rulesChanged.value) return true
   const savedIds = nonOilIssueLibrary.value
-    .filter((item) => item.included)
+    .filter(manuallyIncluded)
     .map((item) => Number(item.issue_id))
     .sort((a, b) => a - b)
   const draftIds = [...nonOilIssueSelectionDraftIds.value]
@@ -2939,7 +2962,18 @@ const saveFlowClassificationAdjustments = async () => {
   }
 }
 
+function manuallyIncluded(item) {
+  return item.manual_excluded == null ? item.included : !item.manual_excluded
+}
+
+function updateExclusionRules(rules) {
+  draftRules.value = rules
+  lastExclusion.value = []
+  exclusionOpen.value = false
+}
+
 const resetNonOilIssueLibraryState = () => {
+  savedRules.value = draftRules.value = { ids: [], keywords: [] }
   exclusionOpen.value = false
   lastExclusion.value = []
   nonOilIssueLibraryRequestId += 1
@@ -2971,10 +3005,11 @@ const loadNonOilIssueLibrary = async (requestId = contextRequestId) => {
     })
     if (requestId !== contextRequestId || libraryRequestId !== nonOilIssueLibraryRequestId) return
     if (!response.data?.success) throw new Error(response.data?.error || '读取报告问题库失败。')
+    savedRules.value = draftRules.value = response.data.exclusion_rules || { ids: [], keywords: [] }
     nonOilIssueLibrary.value = Array.isArray(response.data.issues) ? response.data.issues : []
     nonOilIssueCategories.value = Array.isArray(response.data.categories) ? response.data.categories : []
     nonOilIssueSelectionDraftIds.value = nonOilIssueLibrary.value
-      .filter((item) => item.included)
+      .filter(manuallyIncluded)
       .map((item) => Number(item.issue_id))
   } catch (err) {
     if (requestId !== contextRequestId || libraryRequestId !== nonOilIssueLibraryRequestId) return
@@ -3037,6 +3072,7 @@ const selectedNonOilIssueCountForCategory = (categoryName) => (
 const selectVisibleNonOilIssues = (selected) => {
   lastExclusion.value = []
   const targetIds = nonOilIssueLibrary.value
+    .filter(item => !automaticIds.value.has(Number(item.issue_id)))
     .filter((item) => !nonOilIssueLibraryCategory.value || item.category_name === nonOilIssueLibraryCategory.value)
     .map((item) => Number(item.issue_id))
   const next = new Set(nonOilIssueSelectionDraftIds.value.map(Number))
@@ -3068,15 +3104,17 @@ const saveNonOilIssueSelection = async () => {
       month: selectedMonth.value,
       date_from: nonOilDateFrom.value,
       date_to: nonOilDateTo.value,
-      excluded_issue_ids: excludedIssueIds
+      excluded_issue_ids: excludedIssueIds,
+      ...(rulesChanged.value ? { exclusion_rules: draftRules.value, previous_rules: savedRules.value } : {})
     })
     if (requestId !== contextRequestId) return
     if (!response.data?.success) throw new Error(response.data?.error || '保存报告问题选择失败。')
     nonOilIssueLibrary.value = Array.isArray(response.data.issues) ? response.data.issues : []
     nonOilIssueCategories.value = Array.isArray(response.data.categories) ? response.data.categories : []
     nonOilIssueSelectionDraftIds.value = nonOilIssueLibrary.value
-      .filter((item) => item.included)
+      .filter(manuallyIncluded)
       .map((item) => Number(item.issue_id))
+    savedRules.value = draftRules.value = response.data.exclusion_rules || { ids: [], keywords: [] }
     closeNonOilIssueLibraryDialog()
     await loadNonOilClassifications(contextRequestId)
     await loadNonOilKeyClassifications(contextRequestId)
@@ -5043,6 +5081,9 @@ onBeforeUnmount(() => {
 }
 
 .exclude-start:enabled:hover { background: #ffedd5; }
+.rule-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 18px; color: #155e75; background: #ecfeff; font-size: 12px; }
+.rule-note button { margin-left: auto; }
+.auto-tag { font-size: 12px; color: #9a3412; background: #ffedd5; padding: 3px 6px; margin-right: 6px; border-radius: 5px; }
 .exclude-start:disabled { cursor: not-allowed; opacity: .55; }
 .exclude-undo { border: none; background: transparent; cursor: pointer; font: inherit; font-weight: 750; color: #0e7490; }
 

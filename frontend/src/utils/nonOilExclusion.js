@@ -1,9 +1,14 @@
 import { splitStandardIds } from './standardIdFilters.js'
 
+export function exclusionRules(rawIds, rawKeywords) {
+  const words = rawKeywords.split(/[\r\n\t,，、;；]+/).map(word => word.trim()).filter(Boolean)
+  return { ids: splitStandardIds(rawIds), keywords: [...new Map(words.map(word => [word.toLowerCase(), word])).values()] }
+}
+
 export function previewExclusion(issues, selected, rawIds, rawKeywords) {
-  const ids = new Set(splitStandardIds(rawIds))
-  const keywords = [...new Set(rawKeywords.split(/[\r\n\t,，、;；]+/)
-    .map(value => value.trim().toLowerCase()).filter(Boolean))]
+  const rules = exclusionRules(rawIds, rawKeywords)
+  const ids = new Set(rules.ids)
+  const keywords = rules.keywords.map(word => word.toLowerCase())
   const matches = []
   const removeIds = []
   const active = Boolean(ids.size || keywords.length)
@@ -20,5 +25,5 @@ export function previewExclusion(issues, selected, rawIds, rawKeywords) {
       matches.push({ item, codes, keyword, included })
     }
   }
-  return { active, matches, removeIds, idCount: ids.size, keywordCount: keywords.length }
+  return { rules, active, matches, removeIds, idCount: ids.size, keywordCount: keywords.length }
 }

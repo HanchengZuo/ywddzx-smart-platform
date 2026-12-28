@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { previewExclusion } from '../src/utils/nonOilExclusion.js'
+import { previewExclusion, exclusionRules } from '../src/utils/nonOilExclusion.js'
+
+test('rules survive editing and work even without matches in the current period', () => {
+  const rules = previewExclusion([], new Set(), '5001、cs2', '价签、POS、pos').rules
+  assert.deepEqual(rules, { ids: ['5001', 'CS2'], keywords: ['价签', 'pos'] })
+  assert.deepEqual(exclusionRules(rules.ids.join('、'), rules.keywords.join('、')), rules)
+  assert.deepEqual(exclusionRules('', ''), { ids: [], keywords: [] })
+})
 
 const issues = [
   { issue_id: 1, external_standard_id: 5001, internal_standard_ids: ['CS123'], description: '价签错误' },

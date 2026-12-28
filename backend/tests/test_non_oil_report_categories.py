@@ -12,11 +12,23 @@ from app import (
     normalize_non_oil_effective_category,
     normalize_non_oil_report_excluded_issue_ids,
     non_oil_library_internal_codes,
+    normalize_non_oil_rules,
+    match_non_oil_rules,
     local_non_oil_key_issue_fallback,
 )
 
 
 class NonOilReportCategoryTests(unittest.TestCase):
+    def test_saved_rules_match_new_period_without_copying_issue_ids(self):
+        rules = normalize_non_oil_rules({"ids": [" 5001", "cs2", "CS2"], "keywords": ["POS", "  "]})
+        self.assertEqual(rules, {"ids": ["5001", "CS2"], "keywords": ["POS"]})
+        rows = [{"id": 1, "standard_id": 5001}, {"id": 2, "standard_id": 50010},
+                {"id": 3, "description": "pos异常"}, {"id": 4, "description": "其他"}]
+        self.assertEqual(match_non_oil_rules(None, rows, rules, {4: ["CS2"]}), {1, 3, 4})
+        self.assertEqual(match_non_oil_rules(None, rows, {"ids": [], "keywords": []}), set())
+        with self.assertRaises(ValueError):
+            normalize_non_oil_rules({"ids": "5001"})
+
     def test_group_purchase_other_category_uses_business_fallback(self):
         category = normalize_non_oil_effective_category(
             "其他",

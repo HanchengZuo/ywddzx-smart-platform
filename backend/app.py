@@ -28612,6 +28612,8 @@ def generate_non_oil_report_job(
             cur,
             [row.get("id") for row in all_issue_rows],
         )
+        exclusion_rules = read_non_oil_rules(cur)
+        excluded_issue_ids |= match_non_oil_rules(cur, all_issue_rows, exclusion_rules)
         issue_rows = filter_non_oil_report_issue_rows(
             all_issue_rows,
             excluded_issue_ids,
@@ -28864,6 +28866,7 @@ def generate_non_oil_report_job(
         "included_count": len(issue_rows),
         "excluded_count": len(excluded_issue_ids),
         "excluded_issue_ids": sorted(excluded_issue_ids),
+        "exclusion_rules": exclusion_rules,
     }
     report["issue_library_snapshot"] = [
         {
@@ -29942,6 +29945,43 @@ def manage_quality_report_flow_classifications():
         close_db_resources(cur, conn)
 
 
+def normalize_non_oil_rules(value):
+    if not isinstance(value, dict):
+        raise ValueError("剔除条件格式错误。")
+    result = {}
+    for key in ("ids", "keywords"):
+        items = value.get(key)
+        if not isinstance(items, list) or any(not isinstance(item, str) for item in items):
+            raise ValueError("请提交规范 ID 和关键词列表。")
+        result[key] = list(dict.fromkeys(
+            item.strip().upper() if key == "ids" else item.strip()
+            for item in items if item.strip()
+        ))
+    return result
+
+
+def read_non_oil_rules(cur):
+    meta = get_report_workspace(cur, REPORT_SNAPSHOT_TYPE_NON_OIL)["section_meta"]
+    return meta.get("non_oil_exclusion_rules", {"ids": [], "keywords": []})
+
+
+def match_non_oil_rules(cur, rows, rules, codes=None):
+    ids = set(rules["ids"])
+    words = [word.lower() for word in rules["keywords"]]
+    if not ids and not words:
+        return set()
+    if codes is None:
+        codes = non_oil_library_internal_codes(cur, rows) if ids else {}
+    matched = set()
+    for row in rows:
+        description = (row.get("description") or "").lower()
+        if (str(row.get("standard_id") or "") in ids
+                or not ids.isdisjoint(codes.get(row["id"], ()))
+                or any(word in description for word in words)):
+            matched.add(row["id"])
+    return matched
+
+
 def non_oil_library_internal_codes(cur, rows):
     # Match the issue list: recorded codes take precedence over inferred library links.
     codes = {row["id"]: issue_internal_codes(row.get("internal_standard_id")) for row in rows}
@@ -30007,7 +30047,15 @@ def manage_non_oil_report_issue_selection():
                 user.get("id"),
             )
             save_report_workspace(cur, REPORT_SNAPSHOT_TYPE_NON_OIL, user, section="issue_library")
-            conn.commit()
+            if "exclusion_rules" in data:
+                rules = normalize_non_oil_rules(data["exclusion_rules"])
+                if "previous_rules" in data and data["previous_rules"] != read_non_oil_rules(cur):
+                    raise ValueError("剔除条件已被其他人修改，请重新打开问题库后再保存。")
+                cur.execute("""
+                    UPDATE inspection_report_workspaces
+                    SET section_meta = jsonb_set(section_meta, '{non_oil_exclusion_rules}', %s::jsonb)
+                    WHERE report_type = %s
+                """, (Json(rules), REPORT_SNAPSHOT_TYPE_NON_OIL))
         else:
             excluded_issue_ids = get_non_oil_report_excluded_issue_ids(
                 cur,
@@ -30019,6 +30067,9 @@ def manage_non_oil_report_issue_selection():
             eligible_issue_ids,
         )
         internal_codes = non_oil_library_internal_codes(cur, issue_rows)
+        rules = read_non_oil_rules(cur)
+        manual_ids = excluded_issue_ids
+        excluded_issue_ids = manual_ids | match_non_oil_rules(cur, issue_rows, rules, internal_codes)
         serialized_rows = [
             serialize_non_oil_report_issue(row, classification_map)
             for row in issue_rows
@@ -30038,6 +30089,7 @@ def manage_non_oil_report_issue_selection():
                     "table_name": item.get("table_name"),
                     "external_standard_id": item.get("external_standard_id"),
                     "internal_standard_ids": internal_codes[item["issue_id"]],
+                    "manual_excluded": item["issue_id"] in manual_ids,
                     "standard_detail_text": item.get("standard_detail_text") or "",
                     "category_name": category_name,
                     "category_display_name": NON_OIL_REPORT_CATEGORY_DISPLAY_NAMES.get(
@@ -30071,9 +30123,12 @@ def manage_non_oil_report_issue_selection():
                     ),
                 }
             )
+        if request.method == "PUT":
+            conn.commit()
         return jsonify(
             {
                 "success": True,
+                "exclusion_rules": rules,
                 "month": report_month_start.strftime("%Y-%m"),
                 "date_from": period_start.strftime("%Y-%m-%d"),
                 "date_to": (period_end - timedelta(days=1)).strftime("%Y-%m-%d"),
@@ -30117,6 +30172,7 @@ def get_current_non_oil_classifications(cur, user, period_start, period_end, key
         cur, user, period_start, period_end, {}, apply_station_filter=False,
     )
     excluded = get_non_oil_report_excluded_issue_ids(cur, [row["id"] for row in raw_rows])
+    excluded |= match_non_oil_rules(cur, raw_rows, read_non_oil_rules(cur))
     raw_rows = filter_non_oil_report_issue_rows(raw_rows, excluded)
     ids = [row["id"] for row in raw_rows]
     category_map = get_non_oil_report_classification_map(cur, ids)

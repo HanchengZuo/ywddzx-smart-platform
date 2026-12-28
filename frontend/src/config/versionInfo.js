@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.6.1', date: '2026-12-28', title: '非油报告记住批量剔除条件',
+    summary: '可保存、修改和删除长期剔除条件，跨期自动匹配内外部规范 ID 和描述关键词，手动排除项独立保留。' },
   { version: 'v17.6', date: '2026-12-28', title: '非油检查报告支持批量剔除问题',
     summary: '报告问题库可按多个内外部规范 ID 或问题描述关键词跨类别预览、批量剔除并撤销，保存后用于后续报告生成。' },
   { version: 'v17.5.3', date: '2026-12-28', title: '规范编号批量筛选与巡检方案操作优化',
