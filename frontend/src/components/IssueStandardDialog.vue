@@ -20,7 +20,7 @@
           <div class="standard-tag-cloud compact">
             <span v-for="tag in detail.card.tags" :key="tag.id" class="standard-tag-chip"
               :style="{ '--tag-color': tag.color || '#2563eb' }">
-              <em>{{ tag.group_name }}</em>{{ tag.tag_name }}
+              <em>{{ tag.group_name }}</em><span>{{ tag.tag_name }}</span>
             </span>
             <span v-if="!detail.card.tags?.length" class="tag-empty">暂无标签</span>
           </div>
@@ -76,12 +76,15 @@ defineExpose({ open, visible: computed(() => !!detail.value) })
 
 .standard-tag-chip {
   display: inline-flex;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 5px;
   max-width: 100%;
   padding: 5px 8px;
   border: 1px solid color-mix(in srgb, var(--tag-color, #2563eb) 35%, #ffffff);
-  border-radius: 999px;
+  border-radius: 14px;
   background: color-mix(in srgb, var(--tag-color, #2563eb) 10%, #ffffff);
   color: color-mix(in srgb, var(--tag-color, #2563eb) 72%, #0f172a);
   font-size: 12px;
@@ -90,14 +93,10 @@ defineExpose({ open, visible: computed(() => !!detail.value) })
 }
 
 .standard-tag-chip em {
-  max-width: 78px;
   padding-right: 5px;
   border-right: 1px solid color-mix(in srgb, var(--tag-color, #2563eb) 28%, transparent);
   color: #64748b;
   font-style: normal;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .tag-empty {
