@@ -12,6 +12,13 @@ import {
   isFieldLeader,
 } from '../src/utils/dailyTeamPreview.js'
 
+test('generate and adopt remain consecutive footer actions, outside the rotation panel', () => {
+  const markup = readFileSync(new URL('../src/components/DailyInspectionTeams.vue', import.meta.url), 'utf8').split('</template>\n<script setup>')[0]
+  const [body, footer] = markup.split('<footer>')
+  assert.doesNotMatch(body, /@click="createPreview"/)
+  assert.match(footer, /@click="createPreview"[^]*?<\/button>\s*<button[^>]*@click="confirm"/)
+})
+
 test('unassigned managers default to field duty regardless of history, without overriding saves or actuals', () => {
   const source = readFileSync(new URL('../src/components/DailyInspectionTeams.vue', import.meta.url), 'utf8')
   const script = vm.createContext({ canLeadFieldTeam, isFieldLeader })

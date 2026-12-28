@@ -1,4 +1,5 @@
 import { checklistModeLabels } from './filterSummary.js'
+import { splitStandardIds, standardIdSummary } from './standardIdFilters.js'
 
 const labels = {
   checklistMode: '检查方式', checklist_mode: '检查方式',
@@ -8,6 +9,7 @@ const labels = {
   stationManager: '站点负责人', station_manager: '站点负责人', inspector: '检查人员', inspectors: '检查人员',
   inspectionTableName: '检查表', inspection_tables: '检查表', inspection_table_name: '检查表',
   standardId: '外部规范ID', standard_id: '外部规范ID', standardDetail: '规范详情', standard_detail: '规范详情',
+  internalStandardId: '内部规范ID', internal_standard_id: '内部规范ID',
   standardTags: '规范标签', standard_tags: '规范标签', issueDescription: '问题描述', issue_description: '问题描述',
   rectificationResult: '站点整改结果', rectification_result: '站点整改结果', reviewResult: '问题复核结果', review_result: '问题复核结果',
   status: '问题状态', excellent: '优秀问题', auditStatus: '审核结论', audit_status: '审核结论',
@@ -27,7 +29,9 @@ const highlightLabels = { issueId: '亮点ID', issueDescription: '亮点描述',
 
 export function issueExportFilterChips(summary = {}, highlight = false) {
   return Object.entries(summary).flatMap(([key, raw]) => {
-    const text = (Array.isArray(raw) ? raw.join('、') : String(raw ?? '')).trim()
+    const text = ['standardId', 'internalStandardId', 'standard_id', 'internal_standard_id'].includes(key)
+      ? standardIdSummary(splitStandardIds(raw))
+      : (Array.isArray(raw) ? raw.join('、') : String(raw ?? '')).trim()
     return text ? [{ key, label: (highlight && highlightLabels[key]) || labels[key] || '其他筛选条件', value: values[key]?.[text] || text }] : []
   })
 }

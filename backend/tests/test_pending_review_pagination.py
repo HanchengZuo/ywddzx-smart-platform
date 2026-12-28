@@ -26,8 +26,8 @@ class PendingReviewPaginationTests(unittest.TestCase):
             'standard_detail': '库存', 'issue_description': "' OR TRUE --",
         })
         self.assertIn('i.id::text = %s', where)
-        self.assertIn("COALESCE(i.standard_id::text, '') = %s", where)
-        self.assertIn('CS2', params)
+        self.assertIn("i.standard_id::text = ANY(%s)", where)
+        self.assertIn(['CS2'], params)
         self.assertIn(api.PENDING_REVIEW_WHERE, where)
         self.assertNotIn('filter_tag', where)
         self.assertNotIn("' OR TRUE --", where)
@@ -138,6 +138,17 @@ class PendingReviewPaginationTests(unittest.TestCase):
             where, params = api.build_pending_review_filters({'standard_id': '1000'})
             cur.execute(f'SELECT i.id {api.PENDING_REVIEW_JOINS} {where}', params)
             self.assertEqual([r['id'] for r in cur.fetchall()], [1])
+            cur.execute("""
+                ALTER TABLE issues ADD COLUMN internal_standard_id text;
+                CREATE TEMP TABLE inspection_internal_standards (id int, internal_standard_id text);
+                CREATE TEMP TABLE inspection_internal_standard_links (internal_standard_id int, external_standard_id text);
+                INSERT INTO inspection_internal_standards VALUES (1, 'CS10');
+                INSERT INTO inspection_internal_standard_links VALUES (1, '1000');
+                UPDATE issues SET internal_standard_id='CS2、CS3' WHERE id=2;
+            """)
+            where, params = api.build_pending_review_filters({'standard_id':'1000,11000', 'internal_standard_id':'cs3、CS10'})
+            cur.execute(f'SELECT i.id {api.PENDING_REVIEW_JOINS} {where} ORDER BY i.id', params)
+            self.assertEqual([r['id'] for r in cur.fetchall()], [1, 2])
             path = Path(__file__).parents[1] / 'migrations/versions/20260907_001_pending_review_pagination.py'
             spec = importlib.util.spec_from_file_location('review_index', path)
             migration = importlib.util.module_from_spec(spec); spec.loader.exec_module(migration)

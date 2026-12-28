@@ -40,6 +40,9 @@ SPECIALIST_EXPORT_ENDPOINTS = frozenset({
 
 
 def specialist_api_allowed(endpoint, path, method):
+    # Large Excel filters use a request body but share the scoped read handler.
+    if endpoint == "get_issues" and method == "POST" and path == "/api/issues/query":
+        return True
     if path.startswith(("/api/auth/", "/api/notifications/", "/api/feedbacks/", "/api/feedback-comments/", "/api/help-documents/")):
         return True
     if path in {"/api/notifications", "/api/feedbacks", "/api/help-documents",

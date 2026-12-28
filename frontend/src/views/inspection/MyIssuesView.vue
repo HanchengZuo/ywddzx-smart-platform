@@ -148,13 +148,13 @@
         </div>
         <div v-for="[key, label] in standardIdFilters" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
           <label :for="'queue-' + key">{{ label }}</label>
-          <input :id="'queue-' + key" v-model.trim="filters[key]" :placeholder="standardIdPlaceholders[key]" autocomplete="off" />
+          <StandardIdFilter :id="'queue-' + key" v-model="filters[key]" :internal="key === 'internalStandardId'" />
         </div>
       </div>
 
       <div v-else class="filter-grid">
         <div v-for="[key, label] in visibleReviewFilterDefinitions" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
-          <label :for="standardIdPlaceholders[key] ? 'queue-' + key : undefined">{{ label }}</label>
+          <label :for="isStandardId(key) ? 'queue-' + key : undefined">{{ label }}</label>
           <div v-if="key === 'dateRange'" class="review-date-range">
             <input v-model="filters.dateFrom" type="date" aria-label="开始日期" /><span>至</span><input v-model="filters.dateTo" type="date" aria-label="结束日期" />
           </div>
@@ -180,8 +180,8 @@
             <input id="review-keyword" v-model="filters.keyword" type="search" placeholder="搜索规范详情、问题描述、整改说明等" maxlength="1000" enterkeyhint="search" aria-label="关键词搜索" aria-describedby="review-keyword-hint" @keydown.enter.prevent="!$event.isComposing && !loading && applyFilters()" />
             <small id="review-keyword-hint" class="queue-hint">多个关键词用空格分隔，可跨字段匹配。</small>
           </template>
-          <input v-else-if="standardIdPlaceholders[key]" :id="'queue-' + key" v-model.trim="filters[key]"
-            :placeholder="standardIdPlaceholders[key]" autocomplete="off" @keydown.enter.prevent="!$event.isComposing && !loading && applyFilters()" />
+          <StandardIdFilter v-else-if="isStandardId(key)" :id="'queue-' + key" v-model="filters[key]"
+            :internal="key === 'internalStandardId'" @apply="!loading && applyFilters()" />
           <input v-else v-model="filters[key]" :type="key === 'month' ? 'month' : 'text'" :placeholder="'请输入' + label" />
         </div>
       </div>
@@ -768,8 +768,10 @@ import { isUnableRectification, rectificationResultLabel, isReviewReturned, revi
 import FilterMultiSelect from '../../components/FilterMultiSelect.vue'
 import {
   reviewFilterDefinitions, mobileReviewFilterDefinitions, mobileReviewFilters, emptyReviewFilters,
-  matchesMyIssue, reviewRequestParams, emptyRectificationFilters, standardIdFilters, standardIdPlaceholders
+  matchesMyIssue, reviewRequestParams, emptyRectificationFilters, standardIdSelections
 } from '../../utils/myIssueFilters'
+import StandardIdFilter from '@/components/StandardIdFilter.vue'
+import { standardIdFilters, requestIssuePage } from '@/utils/standardIdFilters'
 import IssueFlowTimeline from '../../components/IssueFlowTimeline.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
@@ -894,6 +896,7 @@ let listController, optionsController, listSequence = 0, initialized = false, ac
 const isMobileView = ref(false)
 const isMobileReview = computed(() => isMobileView.value && isReviewQueue.value)
 const visibleReviewFilterDefinitions = computed(() => isMobileReview.value ? mobileReviewFilterDefinitions : reviewFilterDefinitions)
+const isStandardId = key => standardIdFilters.some(([name]) => name === key)
 const showMobileFilters = ref(false)
 const columnSettingsOpen = ref(false)
 const tableCardRef = ref(null), tableScrollRef = ref(null), overlayHostRef = ref(null), tableFullscreen = ref(false)
@@ -985,7 +988,11 @@ const loadMyIssueColumnVisibility = () => {
 
 const myIssueColumnVisibility = ref(loadMyIssueColumnVisibility())
 
-const filteredData = computed(() => isReviewQueue.value ? issues.value : issues.value.filter(item => matchesMyIssue(item, filters.value)))
+const filteredData = computed(() => {
+  if (isReviewQueue.value) return issues.value
+  const ids = standardIdSelections(filters.value)
+  return issues.value.filter(item => matchesMyIssue(item, filters.value, ids))
+})
 const resultTotal = computed(() => isReviewQueue.value ? serverTotal.value : filteredData.value.length)
 
 const visibleMyIssueColumns = computed(() => (
@@ -1387,14 +1394,12 @@ const fetchMyIssues = async ({ preserveList = false } = {}) => {
   try {
     // Keep the list mounted after submission so its scroll range cannot collapse.
     loading.value = !preserveList
-    const response = await axios.get(isReviewQueue.value ? '/api/my-review-issues' : '/api/my-rectification-issues', {
-      params: isReviewQueue.value ? {
-        ...reviewRequestParams(isMobileReview.value ? mobileReviewFilters(appliedFilters.value) : appliedFilters.value, page.value, pageSize.value),
-        ...(isMobileReview.value ? { issue_id: notificationIssueId.value, keyword: appliedFilters.value.keyword.trim() } : {}),
-        ...reviewQueueParams(),
-      } : { user_id: userId },
-      signal: listController.signal,
-    })
+    const params = isReviewQueue.value ? {
+      ...reviewRequestParams(isMobileReview.value ? mobileReviewFilters(appliedFilters.value) : appliedFilters.value, page.value, pageSize.value),
+      ...(isMobileReview.value ? { issue_id: notificationIssueId.value, keyword: appliedFilters.value.keyword.trim() } : {}),
+      ...reviewQueueParams(),
+    } : { user_id: userId }
+    const response = await requestIssuePage(axios, isReviewQueue.value ? '/api/my-review-issues' : '/api/my-rectification-issues', params, listController.signal)
     if (sequence !== listSequence) return
     if (isReviewQueue.value) {
       if (!response.data?.success) throw new Error(response.data?.error || '待复核数据格式不正确。')

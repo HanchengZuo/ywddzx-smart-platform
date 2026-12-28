@@ -16,6 +16,11 @@ from quality_deadlines import responsible_users
 
 
 class AreaPolicyTests(unittest.TestCase):
+    def test_specialist_bulk_issue_filter_is_read_only(self):
+        self.assertTrue(api.specialist_api_allowed("get_issues", "/api/issues/query", "POST"))
+        self.assertFalse(api.specialist_api_allowed("get_issues", "/api/issues", "POST"))
+        self.assertFalse(api.specialist_api_allowed("create_issue", "/api/issues/query", "POST"))
+
     def test_existing_role_stays_compatible(self):
         self.assertEqual(api.ROLE_LABELS['area_account'], '片区经理')
         self.assertFalse(api.role_default_permission('area_account', 'limit_issue_inspection_table_scope'))

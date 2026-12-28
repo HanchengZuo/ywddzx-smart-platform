@@ -1,5 +1,4 @@
-export const standardIdFilters = [['standardId', '外部规范ID'], ['internalStandardId', '内部规范ID']]
-export const standardIdPlaceholders = { standardId: '如 11039', internalStandardId: '如 CS1' }
+import { splitStandardIds, standardIdFilters, standardIdParams } from './standardIdFilters.js'
 export const emptyRectificationFilters = () => ({
   region: '', station: '', inspectionTableName: '', standardId: '', internalStandardId: ''
 })
@@ -26,8 +25,7 @@ export const reviewRequestParams = (filters, page = 1, pageSize = 20) => ({
   regions: JSON.stringify(filters.region || []), stations: JSON.stringify(filters.station || []),
   inspectors: JSON.stringify(filters.inspector || []), checklist_mode: filters.checklistMode,
   inspection_tables: JSON.stringify(filters.inspectionTableName || []),
-  rectification_result: filters.rectificationResult, standard_id: filters.standardId,
-  internal_standard_id: filters.internalStandardId,
+  rectification_result: filters.rectificationResult, ...standardIdParams(filters),
   standard_detail: filters.standardDetail, station_manager: filters.stationManager, issue_description: filters.description,
 })
 const text = value => String(value ?? '').trim().toLowerCase()
@@ -39,17 +37,22 @@ const tableSelected = (item, query) => {
     ? value === `${item.inspection_table_name} · v${item.version_number}`
     : contains(item.inspection_table_name, value))
 }
-export function matchesMyIssue(item, filters) {
+export function standardIdSelections(filters) {
+  return {
+    external: new Set(splitStandardIds(filters.standardId)),
+    internal: new Set(splitStandardIds(filters.internalStandardId)),
+  }
+}
+export function matchesMyIssue(item, filters, ids = standardIdSelections(filters)) {
   const date = String(item.time || '').slice(0, 10)
-  const code = text(filters.internalStandardId)
   return (!filters.id || String(item.id) === String(filters.id).trim())
     && (!filters.month || item.month === filters.month)
     && (!filters.dateFrom || date >= filters.dateFrom) && (!filters.dateTo || date <= filters.dateTo)
     && selected(item.region, filters.region) && selected(item.station, filters.station)
     && tableSelected(item, filters.inspectionTableName) && selected(item.inspector, filters.inspector)
     && contains(item.station_manager, filters.stationManager)
-    && (!text(filters.standardId) || text(item.standard_id) === text(filters.standardId))
-    && (!code || item.internal_standards?.some(card => text(card.code) === code))
+    && (!ids.external.size || ids.external.has(String(item.standard_id ?? '')))
+    && (!ids.internal.size || item.internal_standards?.some(card => ids.internal.has(card.code.toUpperCase())))
     && contains(`${item.standard_detail_text || ''} ${item.internal_standard_detail_text || ''}`, filters.standardDetail)
     && (!filters.rectificationResult || (['站级无法整改', '站经无法整改', '站级无法完成整改', '站经理无法整改'].includes(item.rectification_result) ? '站级无法整改' : item.rectification_result) === filters.rectificationResult)
     && contains(item.description, filters.description)

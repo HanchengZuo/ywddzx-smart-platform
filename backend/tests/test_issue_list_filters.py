@@ -277,6 +277,9 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
             ({'internal_standard_id': ' cs2 '}, [13, 11]),
             ({'internalStandardId': 'CS10'}, [12, 11]),
             ({'internal_standard_id': 'CS2', 'standard_id': '100'}, [11]),
+            ({'internal_standard_id': 'cs2\r\nCS10,CS2', 'standard_id': '100，101'}, [12, 11]),
+            ({'internal_standard_id': ['CS2', 'CS10']}, [13, 12, 11]),
+            ({'standard_id': '10\t100；101'}, [12, 11]),
             ({'internal_standard_id': 'CS1'}, []),
             ({'internal_standard_id': 'CS%'}, []),
         ]:
@@ -285,6 +288,13 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
                 self.assertEqual(page['total'], len(ids))
                 self.assertEqual([item['id'] for item in page['items']], ids[:1])
                 self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, query), ids)
+
+        with api.app.test_request_context('/api/issues/query', method='POST', json={
+            'user_id': 1, 'page': 2, 'page_size': 1, 'standard_id': '100,101', 'internal_standard_id': 'CS10,CS2'
+        }):
+            result = api.get_issues().get_json()
+        self.assertEqual(result['total'], 2)
+        self.assertEqual([item['id'] for item in result['items']], [11])
 
     def test_list_filter_counts_and_export_share_statuses(self):
         for status, ids in {

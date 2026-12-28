@@ -7076,6 +7076,7 @@ def normalize_issue_export_filter_summary(raw_summary):
         "inspector",
         "inspectionTableName",
         "standardId",
+        "internalStandardId",
         "standardDetail",
         "standardTags",
         "issueDescription",
@@ -26633,11 +26634,15 @@ def inspection_register():
 # ===== 新增：我的待整改/待复核问题相关API =====
 
 
+@app.post("/api/my-review-issues/query")
 @app.route("/api/my-rectification-issues")
 @app.route("/api/my-review-issues")
 @app.route("/api/my-issues")
 def get_my_issues():
-    user_id = get_authenticated_request_user_id(request.args.get("user_id"))
+    source = request.get_json() if request.method == "POST" else request.args
+    if not isinstance(source, dict):
+        return jsonify(success=False, error="筛选条件格式无效。"), 400
+    user_id = get_authenticated_request_user_id(source.get("user_id"))
 
     if not user_id:
         return jsonify({"success": False, "error": "缺少用户信息。"}), 400
@@ -26764,12 +26769,12 @@ def get_my_issues():
             )
 
         if can_view_review_queue(cur, user):
-            observed_department = request.args.get("review_department", "")
+            observed_department = source.get("review_department", "")
             observed_scope = review_observer_scope(cur, user, observed_department) if observed_department else None
-            page, page_size = normalize_page_args(request.args.get('page'), request.args.get('page_size') or 20)
+            page, page_size = normalize_page_args(source.get('page'), source.get('page_size') or 20)
             hide_inspector = (user["role"] in non_oil_review.AREA_REVIEW_ROLES
                               and should_hide_inspector_contact_info(cur, user))
-            where_clause, params = build_pending_review_filters(request.args, hide_inspector=hide_inspector)
+            where_clause, params = build_pending_review_filters(source, hide_inspector=hide_inspector)
             scope, scope_params = observed_scope[:2] if observed_scope else review_queue_scope(cur, user)
             where_clause += " AND " + scope
             params.extend(scope_params)
@@ -26781,7 +26786,7 @@ def get_my_issues():
                     FROM issues i WHERE {PENDING_REVIEW_WHERE} AND i.audit_status = 'approved' AND {scope}
                 """, scope_params)
                 waiting_counts["non_oil_waiting_counts"] = dict(cur.fetchone())
-                where_clause += " AND " + non_oil_review.department_queue_predicate(request.args.get("review_view"))
+                where_clause += " AND " + non_oil_review.department_queue_predicate(source.get("review_view"))
             cur.execute(f'SELECT COUNT(*) AS total {PENDING_REVIEW_JOINS} {where_clause}', params)
             total = int((cur.fetchone() or {}).get('total') or 0)
             page = min(page, max(1, (total + page_size - 1) // page_size))
@@ -27140,6 +27145,12 @@ def _issue_list_source_values(source, *names):
 
 
 def normalize_issue_list_filters(source):
+    def standard_ids(*names):
+        return list(dict.fromkeys(
+            code.upper() for part in _issue_list_source_values(source, *names)
+            for code in re.split(r"[\s,，、;；]+", part) if code
+        ))
+
     def first_value(*names):
         values = _issue_list_source_values(source, *names)
         return values[0] if values else ""
@@ -27183,8 +27194,8 @@ def normalize_issue_list_filters(source):
             "inspection_table_name",
             "inspectionTableName",
         ),
-        "standard_id": first_value("standard_id", "standardId"),
-        "internal_standard_id": str(source.get("internal_standard_id") or source.get("internalStandardId") or "").strip().upper(),
+        "standard_id": standard_ids("standard_id", "standardId"),
+        "internal_standard_id": standard_ids("internal_standard_id", "internalStandardId"),
         "standard_detail": first_value("standard_detail", "standardDetail"),
         "standard_tags": _issue_list_source_values(source, "standard_tags", "standardTags"),
         "issue_description": description,
@@ -27260,9 +27271,9 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
         params.append(filters["inspectors"])
     checklist_editions.append_filter(where_clauses, params, filters['inspection_tables'], mode=filters.get('checklist_mode'))
     if filters["standard_id"]:
-        where_clauses.append("COALESCE(i.standard_id::text, '') = %s")
+        where_clauses.append("i.standard_id::text = ANY(%s)")
         params.append(filters["standard_id"])
-    if code := filters.get("internal_standard_id"):
+    if codes := filters.get("internal_standard_id"):
         # Match issue_standard_cards: only infer from the library when no recorded code exists.
         where_clauses.append("""
             (CASE WHEN NULLIF(BTRIM(i.internal_standard_id, ' 、'), '') IS NULL THEN
@@ -27270,12 +27281,12 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
                     SELECT link.external_standard_id
                     FROM inspection_internal_standards standard
                     JOIN inspection_internal_standard_links link ON link.internal_standard_id = standard.id
-                    WHERE UPPER(standard.internal_standard_id) = %s
+                    WHERE UPPER(standard.internal_standard_id) = ANY(%s)
                 )
-             ELSE %s = ANY(regexp_split_to_array(UPPER(TRIM(i.internal_standard_id)), '[[:space:]]*、[[:space:]]*'))
+             ELSE regexp_split_to_array(UPPER(TRIM(i.internal_standard_id)), '[[:space:]]*、[[:space:]]*') && %s::text[]
              END)
         """)
-        params.extend([code, code])
+        params.extend([codes, codes])
     if filters["standard_detail"]:
         where_clauses.append(
             "(COALESCE(i.standard_detail_text, '') ILIKE %s OR COALESCE(i.internal_standard_detail_text, '') ILIKE %s)"
@@ -27428,6 +27439,7 @@ def fetch_issue_list_ids(cur, user, source):
     return [int(row["id"]) for row in cur.fetchall()]
 
 
+@app.post("/api/issues/query")
 @app.route("/api/issues")
 def get_issues():
     def parse_request_int(value, default):
@@ -27436,13 +27448,16 @@ def get_issues():
         except (TypeError, ValueError):
             return default
 
-    user_id = get_authenticated_request_user_id(request.args.get("user_id"))
+    source = request.get_json() if request.method == "POST" else request.args
+    if not isinstance(source, dict):
+        return jsonify(success=False, error="筛选条件格式无效。"), 400
+    user_id = get_authenticated_request_user_id(source.get("user_id"))
     paginated = (
-        "page" in request.args
-        or str(request.args.get("paginated", "")).strip().lower() in ("1", "true", "yes")
+        "page" in source
+        or str(source.get("paginated", "")).strip().lower() in ("1", "true", "yes")
     )
-    page = max(parse_request_int(request.args.get("page"), 1), 1)
-    page_size = max(1, min(parse_request_int(request.args.get("page_size"), 20), 100))
+    page = max(parse_request_int(source.get("page"), 1), 1)
+    page_size = max(1, min(parse_request_int(source.get("page_size"), 20), 100))
 
     conn = None
     cur = None
@@ -27478,7 +27493,7 @@ def get_issues():
         _filters, where_clause, params, hide_inspector_contact = build_issue_list_query_context(
             cur,
             user,
-            request.args,
+            source,
         )
 
         total = None

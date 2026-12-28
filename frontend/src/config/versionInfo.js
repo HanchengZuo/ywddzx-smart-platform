@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v17.5.3', date: '2026-12-28', title: '规范编号批量筛选与巡检方案操作优化',
+    summary: '巡检问题列表、待复核和待整改支持粘贴 Excel 整列内外部规范 ID，自动去重并显示数量。智能生成巡检方案移至采用已调整方案左侧。' },
   { version: 'v17.5.2', date: '2026-12-28', title: '巡检问题与待办支持按内部规范 ID 筛选',
     summary: '巡检问题列表、我的待复核问题和我的待整改问题新增内部规范 ID 筛选，可与外部规范 ID 组合查询，支持多条绑定和历史登记记录。' },
   { version: 'v17.5.1', date: '2026-12-28', title: '统一问题清单与待办的规范查看方式',

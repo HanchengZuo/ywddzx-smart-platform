@@ -125,12 +125,7 @@
               <p class="rotation-rule"><b>轮换规则</b> 同人、同日、同方式只计 1 天。外勤天数减内勤天数，差值越小越优先外勤。先保障带队、准驾和实绩约束，外勤每组尽量达到 {{ rotation.field_team_target }} 人（含带队人），人数不足时可少于此人数。</p>
               <div class="rotation-toolbar">
                 <p role="status">{{ rotation.ran ? rotationSummary : batchReady ? '分工已就绪，可以生成草案。' : '请先完成所选日期的带队人员分工。' }}</p>
-                <div class="rotation-actions">
-                  <button v-if="preview?.source === 'generated'" type="button" @click="showPlan">查看方案 ↓</button>
-                  <button type="button" class="primary" :disabled="!batchReady || loading || saving" @click="createPreview">
-                    智能生成巡检方案（{{ selectedDates.length }}天）
-                  </button>
-                </div>
+                <button v-if="preview?.source === 'generated'" type="button" @click="showPlan">查看方案 ↓</button>
               </div>
               <details class="rotation-details">
                 <summary>
@@ -363,16 +358,16 @@
         <button v-if="preview" type="button" :disabled="saving || loading" @click="discardDraft">
           放弃草案
         </button>
-        <button type="button" :disabled="saving" @click="close">关闭</button
-        ><button
-          v-if="editable"
-          type="button"
-          class="primary"
-          :disabled="!batchAdoptable || loading || saving"
-          @click="confirm"
-        >
-          {{ saving ? '整批采用中…' : '采用已调整方案（' + batchDraftCount + '天）' }}
-        </button>
+        <button type="button" :disabled="saving" @click="close">关闭</button>
+        <div v-if="editable" class="plan-actions">
+          <button v-if="rotation && context.working" type="button" class="generate-plan"
+            :disabled="!batchReady || loading || saving" @click="createPreview">
+            智能生成巡检方案<span>（{{ selectedDates.length }}天）</span>
+          </button>
+          <button type="button" class="primary" :disabled="!batchAdoptable || loading || saving" @click="confirm">
+            {{ saving ? '整批采用中…' : '采用已调整方案' }}<span v-if="!saving">（{{ batchDraftCount }}天）</span>
+          </button>
+        </div>
       </footer>
     </dialog>
   </Teleport>
@@ -987,10 +982,8 @@ select {
 .rotation-sources p { margin: 3px 0 0; color: #486575; font-size: 12px; }
 .rotation-rule { margin: 10px 0; color: #476373; }
 .rotation-rule b { color: #234d59; margin-right: 5px; }
-.rotation-toolbar, .rotation-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.rotation-toolbar { justify-content: space-between; margin: 10px 0; }
+.rotation-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; margin: 10px 0; }
 .rotation-toolbar p { margin: 0; flex: 1 1 230px; }
-.rotation-actions .primary { font-weight: 650; }
 .rotation-details { border: 1px solid #d3e6e9; border-radius: 8px; background: #fff; }
 .rotation-details summary { display: flex; align-items: center; gap: 9px; padding: 9px 11px; list-style: none; cursor: pointer; }
 .rotation-details summary strong { flex: 1; }
@@ -1201,6 +1194,12 @@ footer {
   flex-shrink: 0;
   background: #f7faff;
 }
+.plan-actions { display: flex; gap: 8px; margin-left: auto; }
+.plan-actions button { font-weight: 650; }
+.plan-actions .generate-plan { color: #155c78; border-color: #79b3c6; background: #edf8fc; }
+.plan-actions .generate-plan:hover:not(:disabled) { background: #daeff7; }
+.plan-actions .primary:hover:not(:disabled) { background: #154e68; }
+.plan-actions span { white-space: nowrap; }
 footer > span {
   flex: 1;
   align-self: center;
@@ -1247,8 +1246,8 @@ footer > span {
   footer > span {
     flex-basis: 100%;
   }
-  footer > .primary {
-    flex: 1;
-  }
+  .plan-actions { width: 100%; }
+  .plan-actions button { flex: 1; padding: 8px 4px; }
+  .plan-actions span { display: block; }
 }
 </style>

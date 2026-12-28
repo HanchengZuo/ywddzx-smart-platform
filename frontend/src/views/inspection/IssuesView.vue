@@ -352,7 +352,8 @@
 
         <div v-for="[key, label] in standardIdFilters" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
           <label :for="'issue-' + key">{{ label }}</label>
-          <input :id="'issue-' + key" v-model.trim="filters[key]" :placeholder="standardIdPlaceholders[key]" autocomplete="off" />
+          <StandardIdFilter :id="'issue-' + key" v-model="filters[key]" :internal="key === 'internalStandardId'"
+            @apply="!loading && startIssueFilter()" />
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('standardDetail')">
           <label>规范详情</label>
@@ -1082,7 +1083,8 @@
 <script setup>
 import InspectionButton from '@/components/InspectionButton.vue'
 import IssueStandardIds from '@/components/IssueStandardIds.vue'
-import { standardIdFilters, standardIdPlaceholders } from '@/utils/myIssueFilters'
+import StandardIdFilter from '@/components/StandardIdFilter.vue'
+import { standardIdFilters, standardIdParams, requestIssuePage } from '@/utils/standardIdFilters'
 import IssueStandardDialog from '@/components/IssueStandardDialog.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
@@ -1899,8 +1901,7 @@ const buildIssueQueryParams = (source = appliedFilters.value) => ({
   inspectors: serializeIssueMultiFilter(source.inspector),
   checklist_mode: source.checklistMode,
   inspection_tables: serializeIssueMultiFilter(source.inspectionTableName),
-  standard_id: source.standardId,
-  internal_standard_id: source.internalStandardId,
+  ...standardIdParams(source),
   standard_detail: source.standardDetail,
   standard_tags: serializeIssueMultiFilter(source.standardTags),
   issue_description: source.issueDescription,
@@ -1916,14 +1917,12 @@ const fetchIssues = async ({ keepRows = false } = {}) => {
   try {
     if (!keepRows) loading.value = true
     const userId = localStorage.getItem('user_id') || ''
-    const response = await axios.get('/api/issues', {
-      params: {
-        user_id: userId,
-        paginated: 1,
-        page: page.value,
-        page_size: pageSize.value,
-        ...buildIssueQueryParams()
-      }
+    const response = await requestIssuePage(axios, '/api/issues', {
+      user_id: userId,
+      paginated: 1,
+      page: page.value,
+      page_size: pageSize.value,
+      ...buildIssueQueryParams()
     })
     if (sequence !== issueFetchSequence) return
     const payload = response.data || {}

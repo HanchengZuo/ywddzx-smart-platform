@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { captureIssueListPosition, restoreIssueListPosition } from '../src/utils/myIssueViewport.js'
+import { requestIssuePage } from '../src/utils/standardIdFilters.js'
 
 function fixture({ nested = false } = {}) {
   const scroller = (top, left = 0, parentElement = null) => ({
@@ -111,7 +112,7 @@ test('post-review refresh retains list height throughout network wait and on err
         page, pageSize: { value: 5 }, appliedFilters: { value: { keyword: '' } }, notificationIssueId: { value: '' },
         serverTotal: { value: 2 }, acceptingPage: false,
         reviewQueueParams: () => ({}), isNonOilDepartmentQueue: { value: false },
-        reviewRequestParams: () => ({}), mobileReviewFilters: value => value, showActionToast: () => {},
+        requestIssuePage, reviewRequestParams: () => ({}), mobileReviewFilters: value => value, showActionToast: () => {},
         axios: { get: () => request, isCancel: () => false }, preserveList,
         initialized: true, beginFullscreenDomPreservation: () => false, finishFullscreenDomPreservation: async () => {},
       }
