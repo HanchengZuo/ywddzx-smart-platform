@@ -146,11 +146,15 @@
           <label>检查表</label>
           <ChecklistVersionSelect :model-value="filters.inspectionTableName ? [filters.inspectionTableName] : []" :options="inspectionTableOptions" @update:model-value="values => filters.inspectionTableName = values.at(-1) || ''" />
         </div>
+        <div v-for="[key, label] in standardIdFilters" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
+          <label :for="'queue-' + key">{{ label }}</label>
+          <input :id="'queue-' + key" v-model.trim="filters[key]" :placeholder="standardIdPlaceholders[key]" autocomplete="off" />
+        </div>
       </div>
 
       <div v-else class="filter-grid">
         <div v-for="[key, label] in visibleReviewFilterDefinitions" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
-          <label>{{ label }}</label>
+          <label :for="standardIdPlaceholders[key] ? 'queue-' + key : undefined">{{ label }}</label>
           <div v-if="key === 'dateRange'" class="review-date-range">
             <input v-model="filters.dateFrom" type="date" aria-label="开始日期" /><span>至</span><input v-model="filters.dateTo" type="date" aria-label="结束日期" />
           </div>
@@ -176,6 +180,8 @@
             <input id="review-keyword" v-model="filters.keyword" type="search" placeholder="搜索规范详情、问题描述、整改说明等" maxlength="1000" enterkeyhint="search" aria-label="关键词搜索" aria-describedby="review-keyword-hint" @keydown.enter.prevent="!$event.isComposing && !loading && applyFilters()" />
             <small id="review-keyword-hint" class="queue-hint">多个关键词用空格分隔，可跨字段匹配。</small>
           </template>
+          <input v-else-if="standardIdPlaceholders[key]" :id="'queue-' + key" v-model.trim="filters[key]"
+            :placeholder="standardIdPlaceholders[key]" autocomplete="off" @keydown.enter.prevent="!$event.isComposing && !loading && applyFilters()" />
           <input v-else v-model="filters[key]" :type="key === 'month' ? 'month' : 'text'" :placeholder="'请输入' + label" />
         </div>
       </div>
@@ -760,7 +766,10 @@ import InspectionPhotoPreview from '../../components/InspectionPhotoPreview.vue'
 import WorkflowDeadline from '../../components/WorkflowDeadline.vue'
 import { isUnableRectification, rectificationResultLabel, isReviewReturned, reviewOptionsFor, reviewOptionLabel, reviewAllowsPhoto, rectificationDraftFor, rectificationReturnKind, rectificationReturnNotices } from '../../utils/issueWorkflow'
 import FilterMultiSelect from '../../components/FilterMultiSelect.vue'
-import { reviewFilterDefinitions, mobileReviewFilterDefinitions, mobileReviewFilters, emptyReviewFilters, matchesMyIssue, reviewRequestParams } from '../../utils/myIssueFilters'
+import {
+  reviewFilterDefinitions, mobileReviewFilterDefinitions, mobileReviewFilters, emptyReviewFilters,
+  matchesMyIssue, reviewRequestParams, emptyRectificationFilters, standardIdFilters, standardIdPlaceholders
+} from '../../utils/myIssueFilters'
 import IssueFlowTimeline from '../../components/IssueFlowTimeline.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
@@ -873,7 +882,7 @@ const dropdownVisible = ref({
   inspectionTableName: false
 })
 
-const filters = ref(currentRole.value === 'station_manager' ? { region: '', station: '', inspectionTableName: '' } : emptyReviewFilters())
+const filters = ref(currentRole.value === 'station_manager' ? emptyRectificationFilters() : emptyReviewFilters())
 const notificationIssueId = ref('')
 const isReviewQueue = computed(() => currentRole.value !== 'station_manager')
 const appliedFilters = ref(JSON.parse(JSON.stringify(filters.value)))
@@ -1017,7 +1026,7 @@ const filteredInspectionTableOptions = computed(() => filterOptionByKeyword(insp
 
 
 const filterSummaryFields = computed(() => buildFilterSummary(
-  currentRole.value === 'station_manager' ? [["region","站点所属地"],["station","站点名称"],["inspectionTableName","检查表"]] : visibleReviewFilterDefinitions.value,
+  currentRole.value === 'station_manager' ? [['region', '站点所属地'], ['station', '站点名称'], ['inspectionTableName', '检查表'], ...standardIdFilters] : visibleReviewFilterDefinitions.value,
   filters.value, isReviewQueue.value ? appliedFilters.value : filters.value
 ))
 const filterFieldState = (key) => filterSummaryFields.value.find((item) => item.key === key)?.state || 'empty'
@@ -1202,8 +1211,8 @@ async function locateReviewStation(retry = false) {
 
 const resetFilters = () => {
   filters.value = isMobileReview.value
-    ? { ...filters.value, station: [], checklistMode: '', inspectionTableName: [], keyword: '' }
-    : currentRole.value === 'station_manager' ? { region: '', station: '', inspectionTableName: '' } : emptyReviewFilters()
+    ? { ...filters.value, station: [], checklistMode: '', inspectionTableName: [], standardId: '', internalStandardId: '', rectificationResult: '', keyword: '' }
+    : currentRole.value === 'station_manager' ? emptyRectificationFilters() : emptyReviewFilters()
   if (isMobileView.value) {
     localStorage.removeItem(getMobileStationStorageKey())
   }
@@ -1412,7 +1421,7 @@ const applyFilters = () => {
   }
   // Mobile applies only its visible fields, preserving desktop draft/applied conditions.
   appliedFilters.value = JSON.parse(JSON.stringify(isMobileReview.value
-    ? { ...appliedFilters.value, station: filters.value.station, checklistMode: filters.value.checklistMode, inspectionTableName: filters.value.inspectionTableName, rectificationResult: filters.value.rectificationResult, keyword: filters.value.keyword }
+    ? { ...appliedFilters.value, ...Object.fromEntries(mobileReviewFilterDefinitions.map(([key]) => [key, filters.value[key]])) }
     : filters.value))
   acceptingPage = true; page.value = 1; acceptingPage = false
   fetchMyIssues()
@@ -3430,8 +3439,12 @@ onBeforeUnmount(() => {
   }
 
   .filter-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
+  }
+
+  .filter-grid > :not([data-filter-key="standardId"], [data-filter-key="internalStandardId"]) {
+    grid-column: 1 / -1;
   }
 
   .filter-item label,

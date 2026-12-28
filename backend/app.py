@@ -26903,7 +26903,7 @@ def build_pending_review_filters(source, *, hide_inspector=False):
     # Preserve the review queue's scope; clients cannot replace its workflow status.
     allowed = ('issue_id', 'month', 'date_from', 'date_to', 'regions', 'stations',
                'station_manager', 'inspectors', 'inspection_tables', 'checklist_mode', 'standard_id',
-               'standard_detail', 'rectification_result', 'issue_description')
+               'internal_standard_id', 'standard_detail', 'rectification_result', 'issue_description')
     filters = normalize_issue_list_filters({key: source.get(key) for key in allowed})
     where, params = [PENDING_REVIEW_WHERE], []
     result = canonical_issue_result(filters['rectification_result'])
@@ -27184,6 +27184,7 @@ def normalize_issue_list_filters(source):
             "inspectionTableName",
         ),
         "standard_id": first_value("standard_id", "standardId"),
+        "internal_standard_id": str(source.get("internal_standard_id") or source.get("internalStandardId") or "").strip().upper(),
         "standard_detail": first_value("standard_detail", "standardDetail"),
         "standard_tags": _issue_list_source_values(source, "standard_tags", "standardTags"),
         "issue_description": description,
@@ -27261,6 +27262,20 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
     if filters["standard_id"]:
         where_clauses.append("COALESCE(i.standard_id::text, '') = %s")
         params.append(filters["standard_id"])
+    if code := filters.get("internal_standard_id"):
+        # Match issue_standard_cards: only infer from the library when no recorded code exists.
+        where_clauses.append("""
+            (CASE WHEN NULLIF(BTRIM(i.internal_standard_id, ' 、'), '') IS NULL THEN
+                i.standard_id IN (
+                    SELECT link.external_standard_id
+                    FROM inspection_internal_standards standard
+                    JOIN inspection_internal_standard_links link ON link.internal_standard_id = standard.id
+                    WHERE UPPER(standard.internal_standard_id) = %s
+                )
+             ELSE %s = ANY(regexp_split_to_array(UPPER(TRIM(i.internal_standard_id)), '[[:space:]]*、[[:space:]]*'))
+             END)
+        """)
+        params.extend([code, code])
     if filters["standard_detail"]:
         where_clauses.append(
             "(COALESCE(i.standard_detail_text, '') ILIKE %s OR COALESCE(i.internal_standard_detail_text, '') ILIKE %s)"

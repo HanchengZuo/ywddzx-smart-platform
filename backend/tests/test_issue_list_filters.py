@@ -272,6 +272,19 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
         self.assertEqual([t['tag_name'] for t in cards[0]['tags']], ['防火', '100', '101', '测试检查表'])
         self.assertEqual([t['tag_name'] for t in cards[1]['tags']], ['100', '测试检查表'])
         self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, {'standard_tags': ['安全：防火']}), [11])
+        self.cur.execute("UPDATE issues SET internal_standard_id='CS20、 cs2 、CS100' WHERE id=13")
+        for query, ids in [
+            ({'internal_standard_id': ' cs2 '}, [13, 11]),
+            ({'internalStandardId': 'CS10'}, [12, 11]),
+            ({'internal_standard_id': 'CS2', 'standard_id': '100'}, [11]),
+            ({'internal_standard_id': 'CS1'}, []),
+            ({'internal_standard_id': 'CS%'}, []),
+        ]:
+            with self.subTest(query=query):
+                page = self.issue_page(**query)
+                self.assertEqual(page['total'], len(ids))
+                self.assertEqual([item['id'] for item in page['items']], ids[:1])
+                self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, query), ids)
 
     def test_list_filter_counts_and_export_share_statuses(self):
         for status, ids in {

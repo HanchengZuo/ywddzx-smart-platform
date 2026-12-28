@@ -319,7 +319,7 @@
           <ChecklistVersionSelect v-model="filters.inspectionTableName" :mode="filters.checklistMode" :options="inspectionTableOptions" scope="issues" />
         </div>
 
-        <div v-if="!hideInspectorContactInfo" class="filter-item" :data-filter-state="filterFieldState('inspector')">
+        <div v-if="!hideInspectorContactInfo" class="filter-item inspector-filter" :data-filter-state="filterFieldState('inspector')">
           <label>检查人员</label>
           <div class="search-select multi-search-select" ref="inspectorSelectRef">
             <div class="multi-select-control" @click="focusMultiFilterInput('inspector')">
@@ -350,9 +350,9 @@
           </div>
         </div>
 
-        <div class="filter-item" :data-filter-state="filterFieldState('standardId')">
-          <label>外部规范ID</label>
-          <input v-model="filters.standardId" placeholder="输入完整外部规范ID" />
+        <div v-for="[key, label] in standardIdFilters" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
+          <label :for="'issue-' + key">{{ label }}</label>
+          <input :id="'issue-' + key" v-model.trim="filters[key]" :placeholder="standardIdPlaceholders[key]" autocomplete="off" />
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('standardDetail')">
           <label>规范详情</label>
@@ -1082,6 +1082,7 @@
 <script setup>
 import InspectionButton from '@/components/InspectionButton.vue'
 import IssueStandardIds from '@/components/IssueStandardIds.vue'
+import { standardIdFilters, standardIdPlaceholders } from '@/utils/myIssueFilters'
 import IssueStandardDialog from '@/components/IssueStandardDialog.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
@@ -1146,6 +1147,7 @@ const createDefaultIssueFilters = () => ({
   checklistMode: '',
   inspectionTableName: [],
   standardId: '',
+  internalStandardId: '',
   standardDetail: '',
   standardTags: [],
   issueDescription: '',
@@ -1174,7 +1176,7 @@ const filterSummaryFields = computed(() => buildFilterSummary(
     ['checklistMode', '检查方式'],
     ['inspectionTableName', '检查表'],
     ['inspector', '检查人员'],
-    ['standardId', '外部规范ID'],
+    ...standardIdFilters,
     ['standardDetail', '规范详情'],
     ['standardTags', '规范标签'],
     ['issueDescription', '问题描述'],
@@ -1898,6 +1900,7 @@ const buildIssueQueryParams = (source = appliedFilters.value) => ({
   checklist_mode: source.checklistMode,
   inspection_tables: serializeIssueMultiFilter(source.inspectionTableName),
   standard_id: source.standardId,
+  internal_standard_id: source.internalStandardId,
   standard_detail: source.standardDetail,
   standard_tags: serializeIssueMultiFilter(source.standardTags),
   issue_description: source.issueDescription,
@@ -5531,6 +5534,8 @@ onBeforeUnmount(() => {
   .filter-grid {
     grid-template-columns: repeat(2, minmax(220px, 1fr));
   }
+
+  .inspector-filter { grid-column: 1 / -1; }
 }
 
 @media (max-width: 768px) {
@@ -5619,8 +5624,12 @@ onBeforeUnmount(() => {
   }
 
   .filter-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
+  }
+
+  .filter-grid > :not([data-filter-key="standardId"], [data-filter-key="internalStandardId"]) {
+    grid-column: 1 / -1;
   }
 
   .filter-item label {

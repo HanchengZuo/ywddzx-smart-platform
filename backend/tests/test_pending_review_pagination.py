@@ -18,7 +18,7 @@ class PendingReviewPaginationTests(unittest.TestCase):
 
     def test_exact_ids_dates_multiple_selection_and_parameterized_keywords(self):
         where, params = api.build_pending_review_filters({
-            'issue_id': '1000', 'standard_id': '1000', 'month': '2026-09',
+            'issue_id': '1000', 'standard_id': '1000', 'internal_standard_id': ' cs2 ', 'month': '2026-09',
             'date_from': '2026-09-05', 'date_to': '2026-09-09',
             'stations': '["甲站", "乙站"]', 'regions': '["浦东"]',
             'inspectors': '["测试人"]', 'inspection_tables': '["现场表"]',
@@ -27,6 +27,8 @@ class PendingReviewPaginationTests(unittest.TestCase):
         })
         self.assertIn('i.id::text = %s', where)
         self.assertIn("COALESCE(i.standard_id::text, '') = %s", where)
+        self.assertIn('CS2', params)
+        self.assertIn(api.PENDING_REVIEW_WHERE, where)
         self.assertNotIn('filter_tag', where)
         self.assertNotIn("' OR TRUE --", where)
         self.assertIn(["甲站", "乙站"], params)
