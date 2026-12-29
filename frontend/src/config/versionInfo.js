@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.2', date: '2026-12-29', title: '非油检查报告支持导出 Excel 问题清单',
+    summary: '专属配置可按日期导出已选参与的问题，应用“其他”归类、重点问题分类及人工调整，保留原始问题 ID 和现场照片。' },
   { version: 'v18.1', date: '2026-12-29', title: '按检查人确认问题，优化巡检记录高亮和外部规范编号',
     summary: '多人巡检时，本人确认后对应问题即可审核，整表仍需全员确认。悬停巡检月度或站点可高亮整组记录。外部规范按表跨版本顺延，可回收未使用且无关联的已删除编号，号段用完后自动扩展字母编号。' },
   { version: 'v18.0', date: '2026-12-29', title: '巡检规范库支持按内外规范双向查阅',

@@ -363,6 +363,14 @@
       <small class="config-last-saved">{{ configSavedLabel('key_classification', latestClassificationSave(nonOilKeyClassifications)) }}</small>
     </section>
 
+    <NonOilIssueExport v-if="isNonOilReport" :key="[selectedMonth, reportDateFrom, reportDateTo].join(':')"
+      :month="selectedMonth" :date-from="reportDateFrom" :date-to="reportDateTo"
+      :included="nonOilIssueLibraryStats.included" :key-count="nonOilKeyClassificationStats.selected"
+      :pending="nonOilKeyClassifications.filter(item => item.classification_source === 'pending').length"
+      :busy="loading || nonOilIssueLibraryLoading || nonOilIssueLibrarySaving || nonOilClassificationsLoading ||
+        nonOilClassificationsSaving || nonOilKeyClassificationsLoading || nonOilKeyClassificationsSaving"
+      :failed="!!(nonOilIssueLibraryError || nonOilClassificationsError || nonOilKeyClassificationsError)" />
+
       </div>
     </section>
 
@@ -1769,6 +1777,7 @@ import DepartmentReportMonth from '@/components/DepartmentReportMonth.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
 import ReportGenerationLog from '@/components/ReportGenerationLog.vue'
 import NonOilRectificationPeriod from '@/components/NonOilRectificationPeriod.vue'
+import NonOilIssueExport from '@/components/NonOilIssueExport.vue'
 import EquipmentReportTopics from '@/components/EquipmentReportTopics.vue'
 import EquipmentReportPhrases from '@/components/EquipmentReportPhrases.vue'
 import SafetyReportConfig from '@/components/SafetyReportConfig.vue'

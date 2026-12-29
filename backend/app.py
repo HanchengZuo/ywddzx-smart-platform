@@ -130,6 +130,7 @@ from passkey_service import (
 )
 from report_ppt_artifacts import build_artifact, attach_export, export_preview_manifest, preview_slide_path, cleanup_artifacts
 import non_oil_results
+import non_oil_excel
 import standard_numbers
 from non_oil_report_presentation import (
     build_non_oil_template_presentation,
@@ -1470,7 +1471,7 @@ db.init_app(app)
 migrate.init_app(app, db)
 
 
-def get_db_connection():
+def get_db_connection(*, read_only_snapshot=False):
     db_config = get_db_config()
     conn = psycopg2.connect(
         host=db_config["host"],
@@ -1481,6 +1482,8 @@ def get_db_connection():
         cursor_factory=RealDictCursor,
         options="-c timezone=Asia/Shanghai",
     )
+    if read_only_snapshot:
+        conn.set_session(readonly=True, isolation_level='REPEATABLE READ')
     if has_request_context() and getattr(g, "current_user", None):
         with conn.cursor() as actor_cur:
             actor_cur.execute("SELECT set_config('app.actor_id', %s, false)", (str(g.current_user["id"]),))
@@ -30168,7 +30171,7 @@ def manage_non_oil_report_issue_selection():
         close_db_resources(cur, conn)
 
 
-def get_current_non_oil_classifications(cur, user, period_start, period_end, key_issues=False):
+def selected_non_oil_classification_data(cur, user, period_start, period_end, key_issues):
     raw_rows = fetch_non_oil_report_issue_rows(
         cur, user, period_start, period_end, {}, apply_station_filter=False,
     )
@@ -30178,6 +30181,12 @@ def get_current_non_oil_classifications(cur, user, period_start, period_end, key
     ids = [row["id"] for row in raw_rows]
     category_map = get_non_oil_report_classification_map(cur, ids)
     key_map = get_non_oil_key_issue_classification_map(cur, ids) if key_issues else {}
+    return raw_rows, category_map, key_map
+
+
+def get_current_non_oil_classifications(cur, user, period_start, period_end, key_issues=False):
+    raw_rows, category_map, key_map = selected_non_oil_classification_data(
+        cur, user, period_start, period_end, key_issues)
     rows = []
     for raw in raw_rows:
         issue = serialize_non_oil_report_issue(raw, category_map, key_map)
@@ -30199,6 +30208,64 @@ def get_current_non_oil_classifications(cur, user, period_start, period_end, key
             "updated_by_name": record.get("updated_by_name") or "",
         })
     return rows
+
+
+def non_oil_excel_items(cur, user, start, end):
+    raw_rows, categories, keys = selected_non_oil_classification_data(cur, user, start, end, True)
+    items = []
+    for raw in raw_rows:
+        issue = serialize_non_oil_report_issue(raw, categories, keys)
+        project = issue['source_project']
+        if project in ('其他', '未设置检查项目'):
+            project = issue['category_name']
+        key = issue['key_issue_category']
+        included = key in NON_OIL_KEY_ISSUE_CATEGORIES
+        pending = issue['key_issue_classification_source'] == 'pending'
+        items.append({
+            **issue, 'region': raw.get('region') or issue['unit_name'], 'project': project,
+            'key_flag': '是' if included else ('待分类' if pending else '否'),
+            'key_category': key if included else '',
+        })
+    return items
+
+
+@app.get('/api/inspection-reports/non-oil-issues.xlsx')
+def export_non_oil_issues():
+    conn = cur = output = None
+    try:
+        conn = get_db_connection(read_only_snapshot=True)
+        try:
+            cur = conn.cursor()
+            user = get_authorized_inspection_report_user(cur, report_type=REPORT_SNAPSHOT_TYPE_NON_OIL)
+            start, end = resolve_non_oil_report_period(request.args.get('month'), {
+                'date_from': request.args.get('date_from'), 'date_to': request.args.get('date_to'),
+            })
+            items = non_oil_excel_items(cur, user, start, end)
+        finally:
+            close_db_resources(cur, conn)
+        if not items:
+            return jsonify(success=False, error='当前日期范围没有已选参与的问题。'), 400
+        title = non_oil_excel.list_title(start, end)
+        output = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
+        non_oil_excel.write_list(output, title, items, resolve_storage_abs_path)
+        length = output.tell()
+        output.seek(0)
+        response = send_file(output, as_attachment=True, download_name=title + '.xlsx',
+                             mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response.content_length = length
+        response.cache_control.no_store = True
+        output = None  # send_file owns the stream until the download finishes.
+        return response
+    except PermissionError as exc:
+        return jsonify(success=False, error=str(exc)), 403
+    except (LookupError, ValueError) as exc:
+        return jsonify(success=False, error=str(exc)), 400
+    except Exception:
+        logging.exception("Failed to export non-oil issue list")
+        return jsonify(success=False, error='非油检查问题清单导出失败，请稍后重试。'), 500
+    finally:
+        if output is not None:
+            output.close()
 
 
 @app.route(
