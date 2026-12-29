@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.6', date: '2026-12-29', title: '未适配的报告版本也可核对问题来源',
+    summary: '六类报告先展示本期检查表、实际版本、问题数量、日期范围及已有配置绑定字段，再提示无法生成的原因。' },
   { version: 'v18.5', date: '2026-12-29', title: 'AI 报告动态匹配检查表组合，新增查看模式',
     summary: '按真实版本列出已配置和未配置组合，非油现场 V1 复用原专属配置。督导组管理人员和组员可切换到查看模式，按月阅读、导出全部处室成稿。' },
   { version: 'v18.4', date: '2026-12-29', title: '六类 AI 报告按检查表版本匹配专属配置',

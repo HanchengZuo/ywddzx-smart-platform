@@ -20,10 +20,6 @@
     </div>
     <p v-if="error" class="edition-alert" role="alert">{{ error }}</p>
     <template v-else-if="state">
-      <p v-if="unavailable" class="edition-alert" role="alert">
-        {{ formatProfile(selected) }} 尚未配置专属面板，不能生成报告。历史成稿仍可查看和导出。
-      </p>
-      <template v-else>
       <div class="edition-grid">
         <article v-for="table in shownTables" :key="table.name" :class="{ mixed: table.usage.length > 1 }">
           <header>
@@ -41,12 +37,15 @@
             <b>{{ label(table.active) }}</b><span>本期无问题，按当前版本匹配</span>
           </div>
           <details v-if="bindings[table.name]">
-            <summary>配置绑定 {{ label(bindings[table.name]) }} · {{ bindings[table.name].fields.length }} 个字段</summary>
+            <summary>{{ unavailable ? '已有配置绑定' : '配置绑定' }} {{ label(bindings[table.name]) }} · {{ bindings[table.name].fields.length }} 个字段</summary>
             <p>{{ bindings[table.name].fields.join('、') }}</p>
           </details>
         </article>
       </div>
-      <p v-if="blocked" class="edition-alert" role="alert">
+      <p v-if="unavailable" class="edition-alert" role="alert">
+        {{ formatProfile(selected) }} 尚未配置专属面板，不能生成报告。历史成稿仍可查看和导出。
+      </p>
+      <p v-else-if="blocked" class="edition-alert" role="alert">
         暂不能生成报告。{{ state.reason || '所选配置与本期问题版本不符，请切回自动匹配或更改日期。' }}
         {{ modelValue ? '当前仅查看所选配置。' : '' }}历史成稿仍可查看和导出。
       </p>
@@ -57,7 +56,6 @@
         当前版本组合尚无适配配置。本期问题对应历史版本，可以使用历史配置生成。
       </p>
       <p class="edition-help">按本期已审核通过的问题逐表识别，先于手动筛选和剔除。不同检查表的版本号可以不同，同一张表不能跨版本。</p>
-      </template>
     </template>
   </section>
 </template>
@@ -76,8 +74,12 @@ const detected = computed(() => props.state?.profiles.find(item => item.key === 
 const selected = computed(() => props.modelValue
   ? props.state?.profiles.find(item => item.key === props.modelValue) : detected.value)
 const unavailable = computed(() => selected.value && !selected.value.config_key)
-const bindings = computed(() => Object.fromEntries((selected.value?.bindings || []).map(item => [item.table_name, item])))
-const shownTables = computed(() => props.state.tables.filter(t => !t.omitted || bindings.value[t.name]))
+const bindings = computed(() => {
+  const profile = unavailable.value ? props.state.profiles.find(item => item.config_key) : selected.value
+  return Object.fromEntries((profile?.bindings || []).map(item => [item.table_name, item]))
+})
+const shownTables = computed(() => props.state.tables.filter(t => !t.omitted ||
+  selected.value?.bindings.some(item => item.table_name === t.name)))
 const blocked = computed(() => Boolean(props.error || (props.state &&
   (!selected.value?.config_key || selected.value.config_key !== detected.value?.config_key))))
 const status = computed(() => {
