@@ -6,7 +6,7 @@
       <div class="export-heading">
         <span class="export-file-mark" aria-hidden="true">XLSX</span>
         <div>
-          <h3 id="issue-export-title">导出{{ highlight ? "亮点" : "巡检问题" }}数据</h3>
+          <h3 id="issue-export-title">导出{{ highlight ? noun : "巡检问题" }}数据</h3>
           <p id="issue-export-description">确认数据范围，选择需要保留的内容</p>
         </div>
       </div>
@@ -38,7 +38,7 @@
 
       <details class="export-notice">
         <summary>文件内容与兼容性说明</summary>
-        <p>不同检查表分别写入独立工作表。<template v-if="!highlight">外部规范按检查表原字段展开，内部规范保留ID和详情。</template>照片默认包含，可取消以减少生成时间和文件体积；旧版 Excel、WPS 请优先使用兼容模式，避免出现 #VALUE!。</p>
+        <p><template v-if="!panorama">不同检查表分别写入独立工作表。</template><template v-if="!highlight">外部规范按检查表原字段展开，内部规范保留ID和详情。</template>照片默认包含，可取消以减少生成时间和文件体积；旧版 Excel、WPS 请优先使用兼容模式，避免出现 #VALUE!。</p>
       </details>
       </aside>
 
@@ -163,6 +163,7 @@ import { issueExportFilterChips, beginIssueExportDownload } from '@/utils/issueE
 
 const props = defineProps({
   highlight: Boolean,
+  panorama: Boolean,
   totalRecords: Number,
   hideInspectorContactInfo: Boolean,
   exportFieldGroups: { type: Array, required: true },
@@ -171,7 +172,7 @@ const props = defineProps({
   summary: { type: Function, required: true }
 })
 const { totalRecords, hideInspectorContactInfo } = toRefs(props)
-const noun = props.highlight ? '亮点' : '问题'
+const noun = props.panorama ? '便利店全景' : props.highlight ? '亮点' : '问题'
 const emit = defineEmits(['notice'])
 const showActionMessage = (text, type) => emit('notice', text, type)
 const hiddenInspectorColumnKeys = new Set(['inspector', 'inspector_phone'])
@@ -200,7 +201,8 @@ watch(() => exportDialog.value.visible, async (visible) => {
   if (visible && exportModalRef.value && !exportModalRef.value.open) exportModalRef.value.showModal()
 })
 let exportPollTimer = null
-const exportFilterChips = computed(() => issueExportFilterChips(exportDialog.value.filterSummary, props.highlight))
+const exportFilterChips = computed(() => issueExportFilterChips(exportDialog.value.filterSummary, props.highlight)
+  .map(chip => props.panorama ? { ...chip, label: chip.label.replace('亮点', noun) } : chip))
 
 const exportStatusLabel = computed(() => {
   const labels = {
@@ -401,7 +403,7 @@ const submitIssueExportTask = async () => {
     exportDialog.value.error = ''
     const response = await axios.post('/api/issues/export-tasks', {
       user_id: localStorage.getItem('user_id') || '',
-      source: props.highlight ? 'highlights' : 'issues',
+      source: props.panorama ? 'store_panoramas' : props.highlight ? 'highlights' : 'issues',
       filter_query: props.query(),
       filter_summary: props.summary(),
       export_options: {

@@ -26,7 +26,7 @@ AREA_SHARED_MENU_PERMISSIONS = frozenset({
 SPECIALIST_READ_ENDPOINTS = frozenset({
     "get_issues", "get_issue_filter_options", "get_issue_flow_history",
     "get_inspections", "get_inspection_filter_options", "get_inspection_issues",
-    "get_inspection_tables", "highlights", "highlight_options",
+    "get_inspection_tables", "highlights", "highlight_options", "store_panoramas",
     "list_issue_appeals", "operations",
     "get_station_map", "get_station_map_issues", "get_event_feed",
     "get_inspection_table_originals", "get_inspection_table_fields", "get_external_standards",
@@ -69,7 +69,7 @@ def restrict_specialist_permissions(permissions, role):
     review_keys = {"view_my_review_issues", "submit_my_issue_reviews"} if role == "area_non_oil" else set()
     return {
         key: key in SPECIALIST_FIXED_ENABLED or key in review_keys or (
-            key in AREA_SHARED_MENU_PERMISSIONS and bool(enabled)
+            (key in AREA_SHARED_MENU_PERMISSIONS or (role == "area_non_oil" and key == "view_store_panoramas")) and bool(enabled)
         )
         for key, enabled in permissions.items()
     }

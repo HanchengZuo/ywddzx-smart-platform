@@ -209,6 +209,12 @@
           <span class="nav-item-icon">亮</span>
           <span v-if="!sidebarCollapsed">亮点列表</span>
         </button>
+        <button v-if="canViewStorePanoramas" class="nav-item"
+          :class="{ active: isActive('/inspection/store-panoramas'), collapsed: sidebarCollapsed }" type="button"
+          @click="go('/inspection/store-panoramas')" :title="sidebarCollapsed ? '便利店全景列表' : ''">
+          <span class="nav-item-icon">景</span>
+          <span v-if="!sidebarCollapsed">便利店全景列表</span>
+        </button>
 
         <button v-if="canViewRecords" class="nav-item"
           :class="{ active: isActive('/inspection/records'), collapsed: sidebarCollapsed }" type="button"
@@ -997,6 +1003,7 @@ const visibleCertificatePages = computed(() => certificatePages.filter(page => c
 const canViewStationMyIssues = computed(() => canAccessIssueQueue(authState.role, localPermissions.value, 'rectification') && isPageVisible(issueQueuePaths.rectification))
 const canViewSupervisorMyIssues = computed(() => canAccessIssueQueue(authState.role, localPermissions.value, 'review') && isPageVisible(issueQueuePaths.review))
 const canViewMyIssues = computed(() => canViewStationMyIssues.value || canViewSupervisorMyIssues.value)
+const canViewStorePanoramas = computed(() => hasPermissionKey('view_store_panoramas') && isPageVisible('/inspection/store-panoramas'))
 const canViewInspectionSection = computed(() => (
   isPageVisible('/inspection/appeals') ||
   canSubmitInspections.value ||
@@ -1005,6 +1012,7 @@ const canViewInspectionSection = computed(() => (
   canViewMyIssues.value ||
   canViewIssues.value ||
   canViewHighlights.value ||
+  canViewStorePanoramas.value ||
   canViewRecords.value
 ))
 const canViewAssessmentHome = computed(() => hasPermissionKey('view_assessment') && isPageVisible('/assessment'))
@@ -1851,6 +1859,7 @@ const resolveHomePath = (user) => {
   if (permissions.view_all_inspection_issues || permissions.limit_issue_station_region_scope || permissions.view_own_inspection_issues) {
     candidates.push('/inspection/issues')
   }
+  if (permissions.view_store_panoramas) candidates.push('/inspection/store-panoramas')
   if (permissions.view_all_inspection_records || permissions.limit_record_station_region_scope || permissions.view_own_inspection_records) {
     candidates.push('/inspection/records')
   }

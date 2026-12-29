@@ -41,6 +41,10 @@ const routes = [
     component: () => import('../views/inspection/HighlightsView.vue'),
   },
   {
+    path: '/inspection/store-panoramas',
+    component: () => import('../views/inspection/StorePanoramasView.vue'),
+  },
+  {
     path: '/inspection/standards',
     component: InspectionStandardsView
   },
@@ -226,6 +230,7 @@ const canAccessPath = (path, role, permissions) => {
   if (path === '/inspection/register') return hasPermission(role, permissions, 'submit_inspections')
   if (path === '/inspection/standards') return hasPermission(role, permissions, 'view_inspection_standards')
   if (path === '/inspection/checklist-originals') return hasPermission(role, permissions, 'view_checklist_originals')
+  if (path === '/inspection/store-panoramas') return hasPermission(role, permissions, 'view_store_panoramas')
   if (path === '/inspection/issues' || path === '/inspection/highlights') {
     return Boolean(
       permissions.view_all_inspection_issues ||
@@ -276,6 +281,7 @@ const resolveFallbackPath = (role, permissions, isPathVisible = () => true) => {
   if (permissions.view_all_inspection_issues || permissions.limit_issue_station_region_scope || permissions.view_own_inspection_issues) {
     candidates.push('/inspection/issues')
   }
+  if (permissions.view_store_panoramas) candidates.push('/inspection/store-panoramas')
   if (permissions.view_all_inspection_records || permissions.limit_record_station_region_scope || permissions.view_own_inspection_records) {
     candidates.push('/inspection/records')
   }

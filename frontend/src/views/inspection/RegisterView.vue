@@ -51,14 +51,16 @@
             <span v-if="locationHint" class="station-match" role="status">{{ locationHint }}</span>
           </div>
           <div class="form-item form-item-full">
-            <label>是否为亮点登记</label>
-            <div class="issue-toggle-group" role="radiogroup" aria-label="是否为亮点登记">
-              <button type="button" class="issue-toggle-btn" :class="{ active: !form.isHighlight }" :disabled="submitting" @click="form.isHighlight = false">否，巡检登记</button>
-              <button type="button" class="issue-toggle-btn" :class="{ active: form.isHighlight }" :disabled="submitting" @click="form.isHighlight = true">是，亮点登记</button>
+            <label>登记模式选择</label>
+            <div class="issue-toggle-group registration-modes" role="group" aria-label="登记模式选择">
+              <button v-for="mode in registrationModes" :key="mode.value" type="button" class="issue-toggle-btn"
+                :class="{ active: form.mode === mode.value }" :aria-pressed="form.mode === mode.value"
+                :disabled="submitting" @click="form.mode = mode.value">{{ mode.label }}</button>
             </div>
-            <p v-if="form.isHighlight" class="highlight-hint">选择检查表后填写亮点描述及照片。亮点独立审核，不进入巡检记录和整改复核。</p>
+            <p v-if="form.mode === 'highlight'" class="highlight-hint">选择检查表后填写亮点描述及照片。亮点独立审核，不进入巡检记录和整改复核。</p>
+            <p v-if="form.mode === 'panorama'" class="highlight-hint">选择站点后上传便利店全景照片，无需选择检查表，不进入审核或整改流程。</p>
           </div>
-          <div v-if="!form.isHighlight" class="form-item form-item-full">
+          <div v-if="form.mode === 'inspection'" class="form-item form-item-full">
             <label>是否发现问题</label>
             <div class="issue-toggle-group" role="radiogroup" aria-label="是否发现问题">
               <button type="button" class="issue-toggle-btn" :class="{ active: normalizedHasIssue === 'yes' }"
@@ -218,7 +220,7 @@
             </div>
           </div>
 
-          <div v-if="normalizedHasIssue !== 'yes'" class="form-item form-item-full">
+          <div v-if="normalizedHasIssue === 'no' || normalizedHasIssue === 'highlight'" class="form-item form-item-full">
             <label>检查表</label>
             <div class="search-select" ref="tableSelectRef">
               <input v-model="tableSearch" type="text" placeholder="搜索并选择检查表" @focus="openTableDropdown"
@@ -251,18 +253,18 @@
         </div>
 
         <template v-if="showIssueFields">
-          <div class="section-title issue-section-title">{{ form.isHighlight ? '亮点信息' : '问题照片' }}</div>
+          <div class="section-title issue-section-title">{{ photoLabel ? photoLabel + '信息' : '问题照片' }}</div>
 
           <div class="form-grid">
-            <div v-if="form.isHighlight" class="form-item form-item-full">
-              <label>{{ form.isHighlight ? '亮点描述' : '实际问题描述' }}</label>
-              <textarea v-model="form.description" rows="4" :placeholder="form.isHighlight ? '请记录值得推广的现场做法与亮点' : '请填写现场实际问题描述'"></textarea>
+            <div v-if="photoLabel" class="form-item form-item-full">
+              <label>{{ photoLabel }}描述</label>
+              <textarea v-model="form.description" rows="4" :placeholder="form.mode === 'highlight' ? '请记录值得推广的现场做法与亮点' : '请输入便利店全景描述'"></textarea>
             </div>
 
             <div class="form-item form-item-full">
-              <label>{{ form.isHighlight ? '上传亮点照片' : '上传问题照片' }}</label>
+              <label>上传{{ photoLabel || '问题' }}照片</label>
               <InspectionPhotoUpload ref="issuePhotoUploadRef" v-model="imageFile" id-prefix="issue-photo"
-                :label="form.isHighlight ? '亮点照片' : '问题照片'" :active="hasPermission && showIssueFields"
+                :label="(photoLabel || '问题') + '照片'" :active="hasPermission && showIssueFields"
                 :disabled="submitting" @update:model-value="rememberIssuePhoto" @notify="showSubmitToast"
                 @busy-change="photoProcessing = $event" />
             </div>
@@ -388,7 +390,7 @@ let registerDraftReady = false
 let restoringRegisterDraft = false
 
 const form = ref({
-  isHighlight: false,
+  mode: 'inspection',
   stationId: '',
   hasIssue: 'yes',
   inspectionTableId: '',
@@ -552,15 +554,22 @@ const selectedStandards = computed(() => form.value.standardIds.map(id => standa
 const isSelected = standard => isStandardSelected(form.value.standardIds, standard)
 const expectedIssueCount = computed(() => registrationIssueCount(selectedStandards.value))
 
+const registrationModes = [
+  { value: 'inspection', label: '巡检登记' },
+  { value: 'highlight', label: '亮点登记' },
+  { value: 'panorama', label: '便利店全景登记' }
+]
+const photoLabel = computed(() => form.value.mode === 'panorama' ? '便利店全景' : form.value.mode === 'highlight' ? '亮点' : '')
 const normalizedHasIssue = computed(() => {
-  if (form.value.isHighlight) return 'highlight'
+  if (form.value.mode !== 'inspection') return form.value.mode
   return String(form.value.hasIssue || 'yes').trim().toLowerCase()
 })
 
 const standardSourceModeLabel = computed(() => standardSourceMode.value === 'external' ? '外部规范库' : '内部规范库')
 
 const showIssueFields = computed(() => {
-  if (form.value.isHighlight) return Boolean(form.value.stationId && form.value.inspectionTableId)
+  if (form.value.mode === 'panorama') return Boolean(form.value.stationId)
+  if (form.value.mode === 'highlight') return Boolean(form.value.stationId && form.value.inspectionTableId)
   const hasIssueYes = String(form.value.hasIssue || 'yes').trim().toLowerCase() === 'yes'
   const hasStation = Boolean(String(form.value.stationId || '').trim())
   const hasStandard = selectedStandards.value.length > 0
@@ -811,15 +820,20 @@ watch(
   normalizedHasIssue,
   (hasIssueValue, previousValue) => {
     if (restoringRegisterDraft) return
-    if (previousValue === 'highlight') {
+    if (previousValue === 'highlight' || previousValue === 'panorama') {
       form.value.description = ''
       clearImage()
     }
     clearSelectedStandard()
     clearAiReferenceState()
-    if (hasIssueValue === 'no' || hasIssueValue === 'highlight') {
+    if (hasIssueValue !== 'yes') {
       referenceMode.value = 'manual'
-      form.value.description = ''
+      form.value.description = hasIssueValue === 'panorama' ? '便利店全景' : ''
+      if (hasIssueValue === 'panorama') {
+        form.value.inspectionTableId = ''
+        tableSearch.value = ''
+        tableDropdownVisible.value = false
+      }
       clearImage()
       return
     }
@@ -994,7 +1008,7 @@ const restoreRegisterDraft = async () => {
   try { await registerDraftManager.pause(async () => {
     const draftForm = draft.form || {}
     form.value = {
-      isHighlight: draftForm.isHighlight === true,
+      mode: registrationModes.some(m => m.value === draftForm.mode) ? draftForm.mode : draftForm.isHighlight ? 'highlight' : 'inspection',
       stationId: draftForm.stationId || '',
       hasIssue: draftForm.hasIssue === 'no' ? 'no' : 'yes',
       inspectionTableId: String(draftForm.inspectionTableId || ''),
@@ -1010,7 +1024,7 @@ const restoreRegisterDraft = async () => {
     referenceMode.value = draft.referenceMode === 'ai' ? 'ai' : 'manual'
     standardSearch.value = draft.standardSearch || ''
 
-    if (!form.value.isHighlight && form.value.hasIssue === 'yes' && draft.standardSourceMode && draft.standardSourceMode !== standardSourceMode.value) {
+    if (form.value.mode === 'inspection' && form.value.hasIssue === 'yes' && draft.standardSourceMode && draft.standardSourceMode !== standardSourceMode.value) {
       clearSelectedStandard()
     }
 
@@ -1063,7 +1077,7 @@ const resetForm = (preserveMessage = false, useDefaultStation = true) => {
   cancelStationMatch()
   stationEdited = false
   form.value = {
-    isHighlight: false,
+    mode: 'inspection',
     stationId: '',
     hasIssue: 'yes',
     inspectionTableId: '',
@@ -1122,18 +1136,18 @@ const handleSubmit = async () => {
     return
   }
 
-  if (hasIssueValue !== 'yes' && !form.value.inspectionTableId) {
+  if (['no', 'highlight'].includes(hasIssueValue) && !form.value.inspectionTableId) {
     showSubmitToast('请选择检查表。', 'error')
     return
   }
 
   if (hasIssueValue !== 'no' && !form.value.description.trim()) {
-    showSubmitToast(form.value.isHighlight ? '请填写亮点描述。' : '请填写实际问题描述。', 'error')
+    showSubmitToast(photoLabel.value ? '请填写' + photoLabel.value + '描述。' : '请填写实际问题描述。', 'error')
     return
   }
 
   if (hasIssueValue !== 'no' && !imageFile.value) {
-    showSubmitToast(form.value.isHighlight ? '请上传亮点照片。' : '请上传问题照片。', 'error')
+    showSubmitToast(photoLabel.value ? '请上传' + photoLabel.value + '照片。' : '请上传问题照片。', 'error')
     return
   }
 
@@ -1163,15 +1177,15 @@ const handleSubmit = async () => {
       formData.append('standards', JSON.stringify(registrationSelections))
       formData.append('description', form.value.description)
       formData.append('photo', imageFile.value)
-    } else {
+    } else if (hasIssueValue !== 'panorama') {
       formData.append('inspection_table_id', String(form.value.inspectionTableId))
     }
 
-    if (form.value.isHighlight) {
+    if (hasIssueValue === 'highlight' || hasIssueValue === 'panorama') {
       formData.append('description', form.value.description)
       formData.append('photo', imageFile.value)
     }
-    const endpoint = form.value.isHighlight ? '/api/highlights' : '/api/inspection-register'
+    const endpoint = hasIssueValue === 'panorama' ? '/api/store-panoramas' : hasIssueValue === 'highlight' ? '/api/highlights' : '/api/inspection-register'
     let response
     while (!response) {
       try {
@@ -1272,7 +1286,7 @@ onMounted(async () => {
     showSubmitToast(getRequestErrorMessage(stationResult.reason, '站点数据加载失败，请稍后重试。'), 'error')
   } else if (tableResult.status === 'rejected') {
     showSubmitToast(getRequestErrorMessage(tableResult.reason, '检查表数据加载失败，请稍后重试。'), 'error')
-  } else if (!form.value.isHighlight && standardLoadError.value) {
+  } else if (form.value.mode === 'inspection' && standardLoadError.value) {
     showSubmitToast(standardLoadError.value, 'error')
   }
 })
@@ -1431,6 +1445,16 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+.issue-toggle-group.registration-modes {
+  grid-template-columns: 1fr 1fr 1.6fr;
+  gap: 6px;
+}
+
+.registration-modes .issue-toggle-btn {
+  padding-inline: 3px;
+  font-size: clamp(12px, 3.6vw, 14px);
 }
 
 .issue-toggle-btn {

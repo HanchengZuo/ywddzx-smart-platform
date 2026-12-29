@@ -69,6 +69,7 @@ test('highlights reuse the same navigator with the desktop scroll target and lif
   const script = compileScript(descriptor, { id: 'highlights-navigation' })
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, id: 'highlights-navigation', compilerOptions: { bindingMetadata: script.bindings } }).errors, [])
   assert.match(source, /ref="tableScrollRef" class="desktop-table"/)
-  assert.match(source, /<TableHorizontalNavigator :target="tableScrollRef" label="亮点清单" :disabled="tableFullscreen \|\| columnSettingsOpen"/)
+  assert.match(source, /const noun = panorama \? '便利店全景' : '亮点'/)
+  assert.match(source, /<TableHorizontalNavigator :target="tableScrollRef" :label="noun \+ '清单'" :disabled="tableFullscreen \|\| columnSettingsOpen"/)
   assert.match(source, /:refresh-key="`\$\{tableZoom\}:\$\{visibleDefinitions.length\}:\$\{page\}:\$\{rows.length\}`"/)
 })

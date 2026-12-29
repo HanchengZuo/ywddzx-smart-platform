@@ -52,6 +52,10 @@ def operation_permissions(core, cur, user, row, *, scoped=False, caps=None):
 
 def filters(core, cur, user, source):
     where, params = core.build_issue_list_visibility_scope(cur, user)
+    return photo_filters(core, cur, user, source, where, params, panorama=False)
+
+
+def photo_filters(core, cur, user, source, where, params, *, panorama):
     def selections(key):
         value = source.get(key) or ''
         if isinstance(value, str) and value.startswith('['):
@@ -62,12 +66,13 @@ def filters(core, cur, user, source):
         if not isinstance(value, list): value = [value]
         if any(not isinstance(item, str) for item in value): raise ValueError('筛选条件格式不正确。')
         return list(dict.fromkeys(item.strip() for item in value if item.strip()))
-    editions.append_filter(where, params, selections('table'), mode=source.get('checklist_mode'))
+    if not panorama:
+        editions.append_filter(where, params, selections('table'), mode=source.get('checklist_mode'))
     for key, column in [('region', 's.region'), ('station', 's.station_name')]:
         value = selections(key)
         if value:
             where.append(f'{column} = ANY(%s)'); params.append(value)
-    if source.get('status'):
+    if not panorama and source.get('status'):
         where.append('i.audit_status = %s'); params.append(source['status'])
     for key, column in [('description', 'i.description'), ('manager', 's.station_manager_name')]:
         value = str(source.get(key) or '').strip()
@@ -81,7 +86,7 @@ def filters(core, cur, user, source):
         elif source.get('inspector'):
             where.append('u.real_name ILIKE %s'); params.append('%' + str(source['inspector']) + '%')
     if source.get('id'):
-        where.append("('HL' || i.id::text) = %s")
+        where.append("('QJ' || i.id::text) = %s" if panorama else "('HL' || i.id::text) = %s")
         params.append(str(source['id']).strip().upper())
     start, end = source.get('date_from'), source.get('date_to')
     if source.get('month'):
@@ -124,11 +129,15 @@ def fetch_rows(cur, where, params, page=None, size=None):
 
 
 def export_options(raw):
+    return photo_export_options(raw, EXPORT_COLUMNS, 'highlights')
+
+
+def photo_export_options(raw, columns, source):
     fields = raw.get('include_fields') if isinstance(raw, dict) else None
     if not isinstance(fields, dict):
-        raise ValueError('请选择亮点导出字段。')
-    selected = {k: fields.get(k) is True for _, k in EXPORT_COLUMNS}
-    return {'source': 'highlights', 'include_fields': selected,
+        raise ValueError('请选择导出字段。')
+    selected = {k: fields.get(k) is True for _, k in columns}
+    return {'source': source, 'include_fields': selected,
             'include_photos': {'issue_photo': selected['issue_photo']},
             'photo_mode': 'embedded' if raw.get('photo_mode') == 'embedded' else 'compatible'}
 

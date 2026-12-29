@@ -173,7 +173,7 @@
                   <div class="permission-section-label">1 数据范围</div>
                   <UserPermissionToggle v-for="permission in group.scopeItems" :key="permission.key" :permission="permission"
                     :mode="personalPermissionMode(permission.key)" :enabled="Boolean(form.permissions[permission.key])"
-                    :inherited="Boolean(buildDefaultPermissions(form.role)[permission.key])" :disabled="form.role === 'root' || isAreaSpecialist(form.role)"
+                    :inherited="Boolean(buildDefaultPermissions(form.role)[permission.key])" :disabled="form.role === 'root' || specialistPermissionLocked(form.role, permission.key)"
                     @change="setPersonalPermission(permission.key, $event)" />
                 </div>
 
@@ -181,7 +181,7 @@
                   <div class="permission-section-label">2 范围内操作</div>
                   <UserPermissionToggle v-for="permission in group.actionItems" :key="permission.key" :permission="permission"
                     :mode="personalPermissionMode(permission.key)" :enabled="Boolean(form.permissions[permission.key])"
-                    :inherited="Boolean(buildDefaultPermissions(form.role)[permission.key])" :disabled="form.role === 'root' || isAreaSpecialist(form.role)"
+                    :inherited="Boolean(buildDefaultPermissions(form.role)[permission.key])" :disabled="form.role === 'root' || specialistPermissionLocked(form.role, permission.key)"
                     @change="setPersonalPermission(permission.key, $event)" />
                 </div>
 
@@ -189,7 +189,7 @@
                   <div v-if="group.hasScopedLayout" class="permission-section-label">其他权限</div>
                   <UserPermissionToggle v-for="permission in group.regularItems" :key="permission.key" :permission="permission"
                     :mode="personalPermissionMode(permission.key)" :enabled="Boolean(form.permissions[permission.key])"
-                    :inherited="Boolean(buildDefaultPermissions(form.role)[permission.key])" :disabled="form.role === 'root' || isAreaSpecialist(form.role)"
+                    :inherited="Boolean(buildDefaultPermissions(form.role)[permission.key])" :disabled="form.role === 'root' || specialistPermissionLocked(form.role, permission.key)"
                     @change="setPersonalPermission(permission.key, $event)" />
                 </div>
 
@@ -298,7 +298,7 @@
 
         <div class="form-actions">
           <button class="btn btn-secondary" type="button" :disabled="saving" @click="closeEditor">取消</button>
-          <button v-if="editorMode !== 'permissions' || !isAreaSpecialist(form.role)" class="btn btn-primary" type="button" :disabled="saving" @click="saveUser">
+          <button v-if="editorMode !== 'permissions' || !isAreaSpecialist(form.role) || form.role === 'area_non_oil'" class="btn btn-primary" type="button" :disabled="saving" @click="saveUser">
             {{ saving ? '保存中...' : editorMode === 'permissions' ? '保存个人权限' : form.id ? '保存资料' : '创建并生成初始密码' }}
           </button>
         </div>
@@ -583,7 +583,7 @@
             恢复系统默认
           </button>
           <button class="btn btn-secondary" type="button" @click="closeRolePermissionDialog">取消</button>
-          <button v-if="!isAreaSpecialist(rolePermissionDialog.role)" class="btn btn-primary" type="button" :disabled="rolePermissionDialog.saving || !rolePermissionDialog.role" @click="saveRolePermissions">
+          <button v-if="!isAreaSpecialist(rolePermissionDialog.role) || rolePermissionDialog.role === 'area_non_oil'" class="btn btn-primary" type="button" :disabled="rolePermissionDialog.saving || !rolePermissionDialog.role" @click="saveRolePermissions">
             {{ rolePermissionDialog.saving ? '保存中...' : '保存角色模板' }}
           </button>
         </div>
@@ -1177,8 +1177,11 @@ const isPermissionDisabledForMap = (permissionMap, permissionKey) => {
   return Boolean(parentKeys && !parentKeys.some((key) => permissionMap?.[key]))
 }
 
+const specialistPermissionLocked = (role, key) => isAreaSpecialist(role) &&
+  !(role === 'area_non_oil' && key === 'view_store_panoramas')
+
 const isRolePermissionDisabled = (permissionKey) => {
-  if (isAreaSpecialist(rolePermissionDialog.role)) return true
+  if (specialistPermissionLocked(rolePermissionDialog.role, permissionKey)) return true
   if (permissionKey === 'review_quality_appeals') return currentRole !== 'root' || rolePermissionDialog.role !== 'quality_safety'
   return isPermissionDisabledForMap(rolePermissionDialog.permissions, permissionKey)
 }

@@ -51,6 +51,12 @@ export const PAGE_VISIBILITY_GROUPS = [
         description: '独立展示及审核亮点，沿用巡检问题的数据范围与审核权限。'
       },
       {
+        key: '/inspection/store-panoramas',
+        path: '/inspection/store-panoramas',
+        title: '便利店全景列表',
+        description: '按站点、时间查看和导出便利店全景照片。'
+      },
+      {
         key: '/inspection/records',
         path: '/inspection/records',
         title: '巡检记录',

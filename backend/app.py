@@ -14,6 +14,7 @@ import equipment_report_analysis as equipment_analysis
 import issue_export_cache
 import sys
 import highlights as highlight_data
+import store_panoramas
 import issue_export_download
 from external_standard_status import disabled_standard_ids, require_active_standards
 import checklist_versions as checklist_editions
@@ -897,6 +898,14 @@ PERMISSION_CATALOG = [
         "category": "巡检问题列表",
         "description": "只查看当前账号所属站点的巡检问题数据。",
         "defaults": {"root": True, "supervisor": False, "station_manager": True, "quality_safety": False},
+    },
+    {
+        "key": "view_store_panoramas",
+        "name": "查看与导出便利店全景",
+        "category": "便利店全景列表",
+        "description": "查看并导出便利店全景。站点仅限本站，片区账号仅限本人绑定的片区，其他获授权账号查看全部站点。检查人员信息沿用隐藏设置。",
+        "defaults": {"root": True, "supervisor_manager": True, "supervisor": True, "non_oil": True,
+                     "station_manager": True, "area_account": True},
     },
     {
         "key": "view_all_inspection_issues",
@@ -2687,7 +2696,31 @@ def verify_auth_token(token):
     return dict(user), dict(payload)
 
 
-def verify_file_access_token(token):
+def require_storage_scope(cur, user, relative_path):
+    category = relative_path.split('/', 1)[0]
+    if category == 'issues' and not is_root_user(user):
+        allowed = store_panoramas.media_access(sys.modules[__name__], cur, user, relative_path)
+        if allowed is False:
+            abort(404)
+        if allowed:
+            return
+    if is_area_specialist(user.get("role")):
+        permissions = get_effective_permissions(cur, user)
+        if category == "inspection_originals":
+            allowed = permissions["view_checklist_originals"]
+        else:
+            regions = get_effective_station_region_scope_values(cur, user, "limit_issue_station_region_scope", permissions)
+            tables = get_effective_inspection_table_scope_ids(cur, user, "limit_issue_inspection_table_scope", permissions)
+            map_statuses = (
+                tuple(status for group in STATION_MAP_ISSUE_STATUS_FILTERS.values() for status in group)
+                if permissions["view_station_map"] else ()
+            )
+            allowed = specialist_can_read_media(cur, relative_path, regions, tables, map_statuses=map_statuses)
+        if not allowed:
+            abort(404)
+
+
+def verify_file_access_token(token, *, relative_path=None):
     try:
         payload = get_file_access_serializer().loads(str(token or ""))
         user_id = int(payload.get("uid") or 0)
@@ -2716,29 +2749,30 @@ def verify_file_access_token(token):
         impersonator = fetch_auth_user_by_id(cur, impersonator_id) if impersonator_id else None
         if impersonator:
             impersonator = dict(impersonator)
+        if (
+            not user
+            or user.get("account_status") != "active"
+            or auth_version != int(user.get("auth_version") or 1)
+            or (
+                impersonator_id
+                and (
+                    not impersonator
+                    or impersonator.get("role") != "root"
+                    or impersonator.get("account_status") != "active"
+                    or payload.get("imp_username") != impersonator.get("username")
+                    or impersonator_auth_version != int(impersonator.get("auth_version") or 1)
+                )
+            )
+        ):
+            raise PermissionError("文件访问会话已失效。")
+        if impersonator_id:
+            # Match API impersonation only after validating both account sessions.
+            user["_password_change_enforced"] = False
+        if relative_path and not user.get('_password_change_enforced'):
+            require_storage_scope(cur, user, relative_path)
+        return user
     finally:
         close_db_resources(cur, conn)
-
-    if (
-        not user
-        or user.get("account_status") != "active"
-        or auth_version != int(user.get("auth_version") or 1)
-        or (
-            impersonator_id
-            and (
-                not impersonator
-                or impersonator.get("role") != "root"
-                or impersonator.get("account_status") != "active"
-                or payload.get("imp_username") != impersonator.get("username")
-                or impersonator_auth_version != int(impersonator.get("auth_version") or 1)
-            )
-        )
-    ):
-        raise PermissionError("文件访问会话已失效。")
-    if impersonator_id:
-        # Match API impersonation only after validating both account sessions.
-        user["_password_change_enforced"] = False
-    return user
 
 
 def normalize_identity_for_compare(value):
@@ -12980,6 +13014,16 @@ def build_issue_export_standard_field_columns(group, table_field_map):
     return columns
 
 
+PHOTO_LIST_EXPORTS = {
+    'highlights': (highlight_data, '亮点列表'),
+    'store_panoramas': (store_panoramas, '便利店全景列表'),
+}
+
+
+def photo_export_source(options):
+    return PHOTO_LIST_EXPORTS.get((options or {}).get('source'), (None, '巡检问题列表'))
+
+
 def write_issue_export_xlsx(
     file_path,
     rows,
@@ -12994,13 +13038,13 @@ def write_issue_export_xlsx(
         raise RuntimeError("服务器缺少 XlsxWriter 组件，暂时无法导出单元格照片。") from exc
 
     table_field_map = table_field_map or {}
-    is_highlight = (export_options or {}).get('source') == 'highlights'
-    selected_field_keys = set() if is_highlight else selected_issue_export_field_keys(export_options)
-    if is_highlight:
-        extra_columns = [(label, key) for label, key in highlight_data.EXPORT_COLUMNS
+    photo_source, title = photo_export_source(export_options)
+    selected_field_keys = set() if photo_source else selected_issue_export_field_keys(export_options)
+    if photo_source:
+        extra_columns = [(label, key) for label, key in photo_source.EXPORT_COLUMNS
                          if export_options['include_fields'].get(key)]
-        workbook_title = '亮点列表导出'
-    if not selected_field_keys and not (is_highlight and extra_columns):
+        workbook_title = title + '导出'
+    if not selected_field_keys and not (photo_source and extra_columns):
         raise ValueError("请至少选择一个导出字段。")
     selected_photo_keys = selected_issue_export_photo_keys(export_options)
     photo_mode = str((export_options or {}).get("photo_mode") or "compatible").strip().lower()
@@ -13135,7 +13179,7 @@ def write_issue_export_xlsx(
                                 column_index,
                                 image_path,
                                 cell_format,
-                                f"{header}（{row['display_id']}）" if is_highlight else f"{header}（问题ID {row.get('id') or '-'}）",
+                                f"{header}（{row['display_id']}）" if photo_source else f"{header}（问题ID {row.get('id') or '-'}）",
                                 photo_mode,
                             )
                             if result != 0:
@@ -13191,8 +13235,8 @@ def run_issue_export_task(task_id, issue_ids, user_id, export_options=None):
     conn = None
     cur = None
     try:
-        is_highlight = (export_options or {}).get('source') == 'highlights'
-        if not is_highlight:
+        photo_source, title = photo_export_source(export_options)
+        if not photo_source:
             export_options = normalize_issue_export_options(export_options)
         conn = get_db_connection()
         cur = conn.cursor()
@@ -13210,8 +13254,8 @@ def run_issue_export_task(task_id, issue_ids, user_id, export_options=None):
         user = get_user_by_id(cur, user_id)
         if not user:
             raise ValueError("导出用户不存在。")
-        if is_highlight:
-            rows = highlight_data.export_rows(sys.modules[__name__], cur, user, export_options, ids=issue_ids)
+        if photo_source:
+            rows = photo_source.export_rows(sys.modules[__name__], cur, user, export_options, ids=issue_ids)
             table_field_map = {}
         else:
             restrict_role_review_export(export_options, user)
@@ -13225,7 +13269,7 @@ def run_issue_export_task(task_id, issue_ids, user_id, export_options=None):
         reused = artifact is not None
 
         now = beijing_now()
-        filename = f"{'亮点列表' if is_highlight else '巡检问题列表'}_{now.strftime('%Y%m%d_%H%M%S')}_{task_id[:8]}.xlsx"
+        filename = f"{title}_{now.strftime('%Y%m%d_%H%M%S')}_{task_id[:8]}.xlsx"
         safe_filename = f"{cache_key}.xlsx"
         abs_path = os.path.join(ISSUE_EXPORTS_STORAGE_DIR, safe_filename)
         relative_path = f"issue_exports/{safe_filename}"
@@ -31355,8 +31399,8 @@ def create_issue_export_task():
         filter_query = data.get("filter_query") if isinstance(data.get("filter_query"), dict) else None
         issue_ids = [] if filter_query is not None else normalize_issue_export_ids(data.get("issue_ids"))
         filter_summary = normalize_issue_export_filter_summary(data.get("filter_summary"))
-        is_highlight = data.get('source') == 'highlights'
-        normalize_options = highlight_data.export_options if is_highlight else normalize_issue_export_options
+        photo_source, title = photo_export_source(data)
+        normalize_options = photo_source.export_options if photo_source else normalize_issue_export_options
         export_options = normalize_options(data.get("export_options"))
         conn = get_db_connection()
         cur = conn.cursor()
@@ -31366,10 +31410,10 @@ def create_issue_export_task():
         user = get_user_by_id(cur, user_id)
         if not user:
             return jsonify({"success": False, "error": "用户不存在。"}), 404
-        if is_highlight:
+        if photo_source:
             if filter_query is None:
-                raise ValueError('请指定亮点筛选范围。')
-            visible_issue_rows = highlight_data.export_rows(
+                raise ValueError(f'请指定{title}筛选范围。')
+            visible_issue_rows = photo_source.export_rows(
                 sys.modules[__name__], cur, user, export_options, query=filter_query)
             issue_ids = [row['id'] for row in visible_issue_rows]
             if not issue_ids:
@@ -31397,7 +31441,7 @@ def create_issue_export_task():
 
         task_id = uuid.uuid4().hex
         now = beijing_now()
-        download_filename = f"{'亮点列表' if is_highlight else '巡检问题列表'}_{now.strftime('%Y%m%d_%H%M%S')}_{task_id[:8]}.xlsx"
+        download_filename = f"{title}_{now.strftime('%Y%m%d_%H%M%S')}_{task_id[:8]}.xlsx"
         cur.execute(
             """
             INSERT INTO issue_export_tasks (
@@ -31515,10 +31559,11 @@ def require_issue_export_download_access(cur, task, user):
     if task['status'] != 'completed':
         raise ValueError('导出文件尚未生成完成。')
     ids = task.get('issue_ids')
-    if (task.get('export_options') or {}).get('source') == 'highlights':
+    photo_source, title = photo_export_source(task.get('export_options'))
+    if photo_source:
         if not ids:
-            raise PermissionError('缺少亮点导出范围，请重新导出。')
-        highlight_data.export_rows(sys.modules[__name__], cur, user, task['export_options'], ids=ids, check_only=True)
+            raise PermissionError(f'缺少{title}导出范围，请重新导出。')
+        photo_source.export_rows(sys.modules[__name__], cur, user, task['export_options'], ids=ids, check_only=True)
     elif ids:
         where, params = build_issue_list_visibility_scope(cur, user)
         where.append('i.id = ANY(%s)')
@@ -35098,16 +35143,6 @@ def uploaded_file(filename):
     if not token:
         return jsonify({"success": False, "error": "请先登录后查看文件。"}), 401
 
-    try:
-        user = verify_file_access_token(token)
-    except PermissionError:
-        response = jsonify({"success": False, "error": "文件访问会话已失效，请重新登录。"})
-        response.status_code = 401
-        return clear_file_access_cookie(response)
-
-    if user.get("_password_change_enforced"):
-        return jsonify({"success": False, "error": "请先完成密码修改。"}), 403
-
     normalized = str(filename or "").replace("\\", "/").strip().lstrip("/")
     path_parts = [part for part in normalized.split("/") if part]
     if (
@@ -35118,25 +35153,16 @@ def uploaded_file(filename):
         abort(404)
 
     relative_path = "/".join(path_parts)
-    if is_area_specialist(user.get("role")):
-        conn = get_db_connection()
-        try:
-            with conn.cursor() as cur:
-                permissions = get_effective_permissions(cur, user)
-                if path_parts[0] == "inspection_originals":
-                    allowed = permissions["view_checklist_originals"]
-                else:
-                    regions = get_effective_station_region_scope_values(cur, user, "limit_issue_station_region_scope", permissions)
-                    tables = get_effective_inspection_table_scope_ids(cur, user, "limit_issue_inspection_table_scope", permissions)
-                    map_statuses = (
-                        tuple(status for group in STATION_MAP_ISSUE_STATUS_FILTERS.values() for status in group)
-                        if permissions["view_station_map"] else ()
-                    )
-                    allowed = specialist_can_read_media(cur, relative_path, regions, tables, map_statuses=map_statuses)
-                if not allowed:
-                    abort(404)
-        finally:
-            conn.close()
+    try:
+        user = verify_file_access_token(token, relative_path=relative_path)
+    except PermissionError:
+        response = jsonify({"success": False, "error": "文件访问会话已失效，请重新登录。"})
+        response.status_code = 401
+        return clear_file_access_cookie(response)
+
+    if user.get("_password_change_enforced"):
+        return jsonify({"success": False, "error": "请先完成密码修改。"}), 403
+
     response = send_from_directory(STORAGE_ROOT, relative_path, conditional=True)
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -35147,6 +35173,7 @@ register_issue_appeals(app, globals())
 register_quality_deadlines(app, globals())
 from highlights import register_highlights
 register_highlights(app, globals())
+store_panoramas.register(app, sys.modules[__name__])
 from operations_dashboard import register_operations
 register_operations(app, globals())
 from scheduling_map import register_scheduling_map

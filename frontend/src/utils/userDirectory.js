@@ -1,5 +1,5 @@
 import { sortPermissionGroups } from './permissionPanel.js'
-import { AREA_SHARED_MENU_PERMISSIONS, isAreaSpecialist, matchesRoleFilter, rolePathLabel } from './roles.js'
+import { AREA_SHARED_MENU_PERMISSIONS, isAreaRole, isAreaSpecialist, matchesRoleFilter, rolePathLabel } from './roles.js'
 
 export const personalScopeDraft = (effective, overrides) => ({
   ...(effective || {}),
@@ -77,6 +77,14 @@ const scopeKinds = {
 }
 
 export function permissionScopeDetail(user, permissionKey, tables) {
+  if (permissionKey === 'view_store_panoramas' && (user.role === 'root' || user.permissions?.[permissionKey])) {
+    if (isAreaRole(user.role)) {
+      const regions = user.station_region_scope_overrides?.limit_issue_station_region_scope || []
+      return { title: '绑定片区', values: regions.length === 1 ? regions : ['未绑定唯一片区，无法查看全景'] }
+    }
+    if (user.role === 'station_manager') return { title: '绑定站点', values: [user.station_name || '未绑定站点'] }
+    return { title: '数据范围', values: ['全部站点'] }
+  }
   const kind = scopeKinds[permissionKey]
   if (!kind || (user.role !== 'root' && !user.permissions?.[permissionKey])) return null
   if (user.role === 'root') return { title: '数据范围', values: ['root 不受此范围限制'] }

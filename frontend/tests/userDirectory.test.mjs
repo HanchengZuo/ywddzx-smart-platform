@@ -3,6 +3,19 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
 import { changePermissionOverride, personalScopeDraft, previewPersonalPermissions, directoryPageNumbers, filterDirectoryUsers, permissionConfiguration, permissionScopeDetail, permissionSummary, roleLabelFor, userPermissionGroups, userRegions } from '../src/utils/userDirectory.js'
+
+test('store panorama scope is the actual station or area binding, not the role template', () => {
+  const key = 'view_store_panoramas'
+  const scope = user => permissionScopeDetail({ permissions: { [key]: true }, ...user }, key, [])
+  assert.deepEqual(scope({role:'station_manager',station_name:'甲站'}).values, ['甲站'])
+  assert.deepEqual(scope({role:'non_oil'}).values, ['全部站点'])
+  for (const role of ['area_non_oil', 'area_account']) {
+    assert.deepEqual(scope({role,station_region_scope_overrides:{limit_issue_station_region_scope:['片区甲']}}).values, ['片区甲'])
+    assert.match(scope({role,station_region_scope_values:{limit_issue_station_region_scope:['片区甲']}}).values[0], /无法查看/)
+    assert.equal(scope({role,permissions:{}}), null)
+  }
+})
+
 import { AREA_ROLE_FAMILY, regionalRoleOptions } from '../src/utils/roles.js'
 
 const roles = [{ value: 'supervisor_manager', label: '督导组管理人员' }, { value: 'station_manager', label: '站点账号' }, { value: 'area_account', label: '片区经理' }]

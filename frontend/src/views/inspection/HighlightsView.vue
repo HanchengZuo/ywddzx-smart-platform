@@ -1,11 +1,11 @@
 <template>
   <div class="page-shell highlights-page">
     <header class="page-header card-surface">
-      <div><div class="page-kicker">巡检系统</div><h2>亮点列表</h2></div>
+      <div><div class="page-kicker">巡检系统</div><h2>{{ noun }}列表</h2></div>
     </header>
     <form class="card-surface filter-card" :class="{ 'mobile-expanded': showMobileFilters }" @submit.prevent="apply">
       <div class="filter-head">
-        <div><div class="filter-kicker">筛选面板</div><h3>快速定位亮点记录</h3></div>
+        <div><div class="filter-kicker">筛选面板</div><h3>快速定位{{ noun }}记录</h3></div>
         <div class="filter-head-actions">
           <span v-if="activeFilterCount" class="active-filter-pill">已选 {{ activeFilterCount }} 项</span>
           <InspectionButton kind="filter" type="button" class="mobile-filter-toggle" @click="showMobileFilters = !showMobileFilters" :aria-expanded="showMobileFilters">{{ showMobileFilters ? '收起筛选' : '展开筛选' }}</InspectionButton>
@@ -13,17 +13,17 @@
       </div>
       <FilterSummary :fields="filterSummaryFields" manual />
       <div class="filter-grid">
-        <div class="filter-item" :data-filter-state="filterFieldState('id')"><label for="highlight-id">亮点ID</label><input id="highlight-id" v-model.trim="draft.id" placeholder="例如 HL1（精确匹配）" /></div>
+        <div class="filter-item" :data-filter-state="filterFieldState('id')"><label for="highlight-id">{{ noun }}ID</label><input id="highlight-id" v-model.trim="draft.id" :placeholder="panorama ? '例如 QJ1（精确匹配）' : '例如 HL1（精确匹配）'" /></div>
         <div class="filter-item" :data-filter-state="filterFieldState('month')"><label for="highlight-month">检查月度</label><input id="highlight-month" v-model="draft.month" type="month" @change="draft.date_from = ''; draft.date_to = ''" /></div>
-        <div class="filter-item" :data-filter-state="filterFieldState('dateRange')"><label>检查时间范围</label><DateRangePicker v-model:date-from="draft.date_from" v-model:date-to="draft.date_to" placeholder="选择检查时间范围" aria-label="选择亮点检查时间范围" @change="draft.month = ''" /></div>
+        <div class="filter-item" :data-filter-state="filterFieldState('dateRange')"><label>检查时间范围</label><DateRangePicker v-model:date-from="draft.date_from" v-model:date-to="draft.date_to" placeholder="选择检查时间范围" :aria-label="'选择' + noun + '检查时间范围'" @change="draft.month = ''" /></div>
         <div v-for="field in optionFields" :key="field.key" class="filter-item" :data-filter-state="filterFieldState(field.key)">
           <label>{{ field.label }}</label>
           <ChecklistModeFilter v-if="field.key === 'checklistMode'" v-model="draft.checklistMode" @clear-tables="draft.table = []" />
           <ChecklistVersionSelect v-else-if="field.key === 'table'" v-model="draft.table" :mode="draft.checklistMode" :options="options[field.options] || []" />
           <InspectionFilterSelect v-else v-model="draft[field.key]" :multiple="field.key !== 'manager'" :label="field.label" :options="options[field.options] || []" :loading="optionsLoading" :error="optionsError" @retry="loadOptions" />
         </div>
-        <div class="filter-item" :data-filter-state="filterFieldState('description')"><label for="highlight-description">亮点描述</label><input id="highlight-description" v-model.trim="draft.description" placeholder="输入亮点描述" /></div>
-        <div class="filter-item" :data-filter-state="filterFieldState('status')"><label for="highlight-status">亮点状态</label><select id="highlight-status" v-model="draft.status"><option value="">全部</option><option v-for="(label,key) in labels" :key="key" :value="key">{{ label }}</option></select></div>
+        <div class="filter-item" :data-filter-state="filterFieldState('description')"><label for="highlight-description">{{ noun }}描述</label><input id="highlight-description" v-model.trim="draft.description" :placeholder="'输入' + noun + '描述'" /></div>
+        <div v-if="!panorama" class="filter-item" :data-filter-state="filterFieldState('status')"><label for="highlight-status">亮点状态</label><select id="highlight-status" v-model="draft.status"><option value="">全部</option><option v-for="(label,key) in labels" :key="key" :value="key">{{ label }}</option></select></div>
       </div>
       <div class="filter-actions"><div class="filter-main-actions"><span v-if="dirty" class="filter-pending-hint">筛选条件已调整，点击开始筛选后生效</span>
         <InspectionButton kind="export" type="button" :disabled="loading || !total" @click="exportPanel.open()">导出数据</InspectionButton>
@@ -31,40 +31,40 @@
         <InspectionButton kind="search" :disabled="loading" type="submit">{{ loading ? '筛选中...' : '开始筛选' }}</InspectionButton></div></div>
       <p v-if="optionsError" role="alert">{{ optionsError }} <InspectionButton kind="reset" type="button" @click="loadOptions">重试</InspectionButton></p>
     </form>
-    <InspectionExportDialog ref="exportPanel" highlight :total-records="total"
+    <InspectionExportDialog ref="exportPanel" highlight :panorama="panorama" :total-records="total"
       :hide-inspector-contact-info="Boolean(options.hide_inspector_contact)"
       :export-field-groups="exportGroups" :export-photo-field-keys="['issue_photo']"
       :query="appliedQuery" :summary="exportSummary" @notice="message = $event" />
     <p v-if="message && !tableFullscreen" class="notice card-surface" role="status">{{ message }}</p>
     <section ref="tableCard" class="card-surface results" :class="{ 'fullscreen-table-card': tableFullscreen }" :aria-busy="loading">
-      <div class="table-card-head"><div><div class="filter-kicker">亮点清单</div><h3>{{ tableFullscreen ? '全屏查看亮点' : '亮点明细' }}</h3></div>
+      <div class="table-card-head"><div><div class="filter-kicker">{{ noun }}清单</div><h3>{{ tableFullscreen ? '全屏查看' + noun : noun + '明细' }}</h3></div>
         <div class="table-view-actions">
           <label v-if="tableFullscreen" class="zoom-control">缩放 {{ Math.round(tableZoom * 100) }}%<input v-model.number="tableZoom" type="range" min="0.2" max="1" step="0.02" /></label>
           <div ref="columnSettings" class="column-settings-wrap"><InspectionButton kind="columns" type="button" :aria-expanded="columnSettingsOpen" @click="columnSettingsOpen = !columnSettingsOpen">字段显示 {{ visibleDefinitions.length }}/{{ columnDefinitions.length }}</InspectionButton>
-            <div v-if="columnSettingsOpen" class="column-settings-panel card-surface"><header><strong>字段显示设置</strong><button class="column-close" aria-label="关闭字段设置" @click="columnSettingsOpen = false">×</button></header><p>隐藏暂时不看的字段，亮点数据不会受影响。</p><div class="actions"><InspectionButton kind="primary" compact @click="setColumns('all')">全部显示</InspectionButton><InspectionButton compact @click="setColumns('compact')">常用精简</InspectionButton><InspectionButton compact @click="setColumns('all')">恢复默认</InspectionButton></div><div class="column-options"><label v-for="column in columnDefinitions" :key="column.key" :class="{ active: visible(column.key) }"><input type="checkbox" :checked="visible(column.key)" @change="toggleColumn(column.key)" />{{ column.label }}</label></div></div>
+            <div v-if="columnSettingsOpen" class="column-settings-panel card-surface"><header><strong>字段显示设置</strong><button class="column-close" aria-label="关闭字段设置" @click="columnSettingsOpen = false">×</button></header><p>隐藏暂时不看的字段，{{ noun }}数据不会受影响。</p><div class="actions"><InspectionButton kind="primary" compact @click="setColumns('all')">全部显示</InspectionButton><InspectionButton compact @click="setColumns('compact')">常用精简</InspectionButton><InspectionButton compact @click="setColumns('all')">恢复默认</InspectionButton></div><div class="column-options"><label v-for="column in columnDefinitions" :key="column.key" :class="{ active: visible(column.key) }"><input type="checkbox" :checked="visible(column.key)" @change="toggleColumn(column.key)" />{{ column.label }}</label></div></div>
           </div><InspectionButton :kind="tableFullscreen ? 'restore' : 'fullscreen'" @click="toggleFullscreen" :aria-pressed="tableFullscreen">{{ tableFullscreen ? '退出全屏' : '全屏显示' }}</InspectionButton>
         </div>
       </div>
-      <div v-if="loading" class="table-empty-state" role="status"><div><div class="filter-kicker">筛选中</div><h3>正在查询亮点记录</h3><p>系统正在按已应用条件查询当前页，无需加载全部亮点。</p><div class="filter-query-progress" aria-hidden="true"><span></span></div></div></div>
-      <div v-else-if="!rows.length" class="table-empty-state"><div><div class="filter-kicker">暂无记录</div><h3>当前没有符合条件的亮点记录</h3><p>可以调整筛选条件，然后点击“开始筛选”重新查询。</p></div></div>
+      <div v-if="loading" class="table-empty-state" role="status"><div><div class="filter-kicker">筛选中</div><h3>正在查询{{ noun }}记录</h3><p>系统正在按已应用条件查询当前页，无需加载全部{{ noun }}。</p><div class="filter-query-progress" aria-hidden="true"><span></span></div></div></div>
+      <div v-else-if="!rows.length" class="table-empty-state"><div><div class="filter-kicker">暂无记录</div><h3>当前没有符合条件的{{ noun }}记录</h3><p>可以调整筛选条件，然后点击“开始筛选”重新查询。</p></div></div>
       <div v-else class="table-content">
-        <div ref="tableScrollRef" class="desktop-table"><table :style="{ zoom: tableFullscreen ? tableZoom : 1 }"><thead><tr><th v-if="visible('id')">亮点ID</th><th v-for="column in columns" :key="column.key">{{ column.label }}</th><th v-if="visible('photo')">亮点照片</th><th v-if="visible('status')">亮点状态</th><th v-if="visible('audit')">审核</th><th v-if="canManage">操作</th></tr></thead>
-          <tbody><tr v-for="row in rows" :key="row.id" class="data-row-guide" :class="`audit-${row.audit_status}`"><td v-if="visible('id')"><strong>{{ row.display_id }}</strong></td><td v-for="column in columns" :key="column.key" :class="{ description: column.key === 'description' }">{{ (column.key === 'inspection_table_name' ? row.inspection_table_display_name : row[column.key]) || '—' }}</td>
-            <td v-if="visible('photo')"><button class="photo" @click="preview = image(row.photo_path)"><img :src="image(row.photo_path)" loading="lazy" alt="亮点照片，点击放大" /></button></td>
+        <div ref="tableScrollRef" class="desktop-table"><table :style="{ zoom: tableFullscreen ? tableZoom : 1 }"><thead><tr><th v-if="visible('id')">{{ noun }}ID</th><th v-for="column in columns" :key="column.key">{{ column.label }}</th><th v-if="visible('photo')">{{ noun }}照片</th><th v-if="visible('status')">亮点状态</th><th v-if="visible('audit')">审核</th><th v-if="canManage">操作</th></tr></thead>
+          <tbody><tr v-for="row in rows" :key="row.id" class="data-row-guide" :class="panorama ? null : `audit-${row.audit_status}`"><td v-if="visible('id')"><strong>{{ row.display_id }}</strong></td><td v-for="column in columns" :key="column.key" :class="{ description: column.key === 'description' }">{{ (column.key === 'inspection_table_name' ? row.inspection_table_display_name : row[column.key]) || '—' }}</td>
+            <td v-if="visible('photo')"><button class="photo" @click="preview = image(row.photo_path)"><img :src="image(row.photo_path)" loading="lazy" :alt="noun + '照片，点击放大'" /></button></td>
             <td v-if="visible('status')"><span class="status" :class="row.audit_status">{{ labels[row.audit_status] }}</span></td>
             <td v-if="visible('audit')"><div class="actions audit-actions"><span v-if="busy.has(row.id)" class="audit-submitting-chip">后台提交中</span><template v-else><InspectionButton :kind="auditButtonKind(action.key)" compact v-for="action in row.can_audit ? auditActions(row) : []" :key="action.key" @click="audit(row, action.key)">{{ action.label }}</InspectionButton><span v-if="!row.can_audit && row.audit_status === 'pending'">待审核</span></template></div><div v-if="row.audited_by_name" class="audit-meta">{{ row.audited_by_name }}<br />{{ formatTime(row.audited_at) }}</div><p v-if="row.audit_note">{{ row.audit_note }}</p></td>
 <td v-if="canManage"><div class="table-actions"><InspectionButton kind="edit" compact v-if="row.can_edit || row.can_change_inspector" :disabled="busy.has(row.id)" @click="openEdit(row)">{{ row.can_edit ? '编辑' : '调检查人' }}</InspectionButton><InspectionButton kind="delete" compact v-if="row.can_delete" :disabled="busy.has(row.id)" @click="openDelete(row)">删除</InspectionButton><span v-if="!row.can_edit && !row.can_delete && !row.can_change_inspector" class="audit-meta">{{ row.audit_status !== 'pending' ? '已审核，无操作权限' : '暂无可操作' }}</span></div></td>
           </tr></tbody></table></div>
         <div class="mobile-cards"><article v-for="row in rows" :key="row.id" class="highlight-card"><header><strong v-if="visible('id')">{{ row.display_id }}</strong><span v-if="visible('status')" class="status" :class="row.audit_status">{{ labels[row.audit_status] }}</span></header>
-          <p v-if="visible('description')" class="description">{{ row.description }}</p><button v-if="visible('photo')" class="photo" @click="preview = image(row.photo_path)"><img :src="image(row.photo_path)" loading="lazy" alt="亮点照片，点击放大" /></button>
+          <p v-if="visible('description')" class="description">{{ row.description }}</p><button v-if="visible('photo')" class="photo" @click="preview = image(row.photo_path)"><img :src="image(row.photo_path)" loading="lazy" :alt="noun + '照片，点击放大'" /></button>
           <dl><template v-for="column in columns.filter(c => c.key !== 'description')" :key="column.key"><dt>{{ column.label }}</dt><dd>{{ (column.key === 'inspection_table_name' ? row.inspection_table_display_name : row[column.key]) || '—' }}</dd></template><template v-if="visible('audit')"><dt>审核人员</dt><dd>{{ row.audited_by_name || '待审核' }}</dd><dt>审核时间</dt><dd>{{ formatTime(row.audited_at) || '—' }}</dd><dt>审核说明</dt><dd>{{ row.audit_note || '—' }}</dd></template></dl>
           <div class="actions audit-actions" v-if="row.can_audit && visible('audit')"><span v-if="busy.has(row.id)" class="audit-submitting-chip">后台提交中</span><template v-else><InspectionButton :kind="auditButtonKind(action.key)" v-for="action in auditActions(row)" :key="action.key" @click="audit(row, action.key)">{{ action.label }}</InspectionButton></template></div>
           <div v-if="canManage" class="table-actions"><InspectionButton kind="edit" v-if="row.can_edit || row.can_change_inspector" :disabled="busy.has(row.id)" @click="openEdit(row)">{{ row.can_edit ? '编辑亮点' : '调整检查人' }}</InspectionButton><InspectionButton kind="delete" v-if="row.can_delete" :disabled="busy.has(row.id)" @click="openDelete(row)">删除</InspectionButton></div>
         </article></div>
       </div>
-      <TableHorizontalNavigator :target="tableScrollRef" label="亮点清单" :disabled="tableFullscreen || columnSettingsOpen"
+      <TableHorizontalNavigator :target="tableScrollRef" :label="noun + '清单'" :disabled="tableFullscreen || columnSettingsOpen"
         :refresh-key="`${tableZoom}:${visibleDefinitions.length}:${page}:${rows.length}`" />
-      <nav class="pagination-bar" aria-label="亮点清单分页">
+      <nav class="pagination-bar" :aria-label="noun + '清单分页'">
         <div class="pagination-summary">共 {{ total }} 条</div>
         <div class="pagination-controls">
           <div class="pagination-size-control"><label for="highlight-page-size">每页显示</label><select id="highlight-page-size" v-model.number="size" :disabled="loading" @change="load(1)"><option v-for="count in [5,10,20,50]" :key="count" :value="count">{{ count }}</option></select></div>
@@ -78,8 +78,8 @@
     </section>
     <Teleport :to="tableFullscreen && overlayHost ? overlayHost : 'body'">
       <p v-if="message && tableFullscreen" class="notice fullscreen-notice" role="status" @click="message = ''">{{ message }}</p>
-      <InspectionPhotoPreview v-if="preview" :url="preview" title="亮点照片" @close="preview = ''" />
-      <div v-if="editing" class="highlight-overlay" @click.self="closeEdit"><form class="decision card-surface" role="dialog" aria-modal="true" aria-label="编辑亮点" @submit.prevent="saveEdit"><h3>{{ editing.row.can_edit ? '编辑亮点' : '调整检查人' }} · {{ editing.row.display_id }}</h3><label v-if="editing.row.can_edit">亮点描述<textarea v-model="editing.description" required maxlength="10000" rows="5" :disabled="saving" /></label><template v-if="editing.row.can_edit"><label>亮点照片（不选择则保留原照片）<input type="file" accept="image/*" :disabled="saving" @change="selectEditPhoto" /></label><button type="button" class="photo" @click="preview = editing.photoUrl || image(editing.row.photo_path)"><img :src="editing.photoUrl || image(editing.row.photo_path)" alt="当前亮点照片" /></button></template><label v-if="editing.row.can_change_inspector">检查人员<select v-model="editing.inspector" :disabled="saving || inspectorsLoading"><option value="">保留原检查人</option><option v-for="person in editInspectors" :key="person.id" :value="person.id">{{ person.name }}</option></select></label><p v-if="editError" role="alert">{{ editError }}</p><div class="actions"><InspectionButton type="button" :disabled="saving" @click="closeEdit">取消</InspectionButton><InspectionButton kind="primary" :disabled="saving" type="submit">{{ saving ? '保存中…' : '保存' }}</InspectionButton></div></form></div>
+      <InspectionPhotoPreview v-if="preview" :url="preview" :title="noun + '照片'" @close="preview = ''" />
+      <div v-if="editing" class="highlight-overlay" @click.self="closeEdit"><form class="decision card-surface" role="dialog" aria-modal="true" aria-label="编辑亮点" @submit.prevent="saveEdit"><h3>{{ editing.row.can_edit ? '编辑亮点' : '调整检查人' }} · {{ editing.row.display_id }}</h3><label v-if="editing.row.can_edit">{{ noun }}描述<textarea v-model="editing.description" required maxlength="10000" rows="5" :disabled="saving" /></label><template v-if="editing.row.can_edit"><label>亮点照片（不选择则保留原照片）<input type="file" accept="image/*" :disabled="saving" @change="selectEditPhoto" /></label><button type="button" class="photo" @click="preview = editing.photoUrl || image(editing.row.photo_path)"><img :src="editing.photoUrl || image(editing.row.photo_path)" alt="当前亮点照片" /></button></template><label v-if="editing.row.can_change_inspector">检查人员<select v-model="editing.inspector" :disabled="saving || inspectorsLoading"><option value="">保留原检查人</option><option v-for="person in editInspectors" :key="person.id" :value="person.id">{{ person.name }}</option></select></label><p v-if="editError" role="alert">{{ editError }}</p><div class="actions"><InspectionButton type="button" :disabled="saving" @click="closeEdit">取消</InspectionButton><InspectionButton kind="primary" :disabled="saving" type="submit">{{ saving ? '保存中…' : '保存' }}</InspectionButton></div></form></div>
       <div v-if="deletion" class="highlight-overlay"><section class="decision card-surface" role="dialog" aria-modal="true" aria-label="确认删除亮点"><h3>删除 {{ deletion.display_id }}？</h3><p>此操作将删除该亮点及其关联审核记录，不能恢复。</p><p v-if="editError" role="alert">{{ editError }}</p><div class="actions"><InspectionButton :disabled="saving" @click="deletion = null">取消</InspectionButton><InspectionButton kind="delete" :disabled="saving" @click="removeHighlight">{{ saving ? '删除中…' : '确认删除' }}</InspectionButton></div></section></div>
     </Teleport>
   </div>
@@ -98,14 +98,18 @@ import InspectionFilterSelect from '@/components/InspectionFilterSelect.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
 import TableHorizontalNavigator from '@/components/TableHorizontalNavigator.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
+const props = defineProps({ panorama: Boolean })
+const panorama = props.panorama
+const noun = panorama ? '便利店全景' : '亮点'
+const listApi = panorama ? '/api/store-panoramas' : '/api/highlights'
 const showMobileFilters = ref(false)
 const tableCard = ref(null), overlayHost = ref(null), tableFullscreen = ref(false), tableZoom = ref(1)
 const tableScrollRef = ref(null)
 const columnSettings = ref(null), columnSettingsOpen = ref(false), hiddenColumns = ref([]), canManage = ref(false)
 const editing = ref(null), deletion = ref(null), saving = ref(false), editError = ref(''), editInspectors = ref([]), inspectorsLoading = ref(false)
-const COLUMN_KEY = 'highlight-list-hidden-columns-v1'
+const COLUMN_KEY = panorama ? 'store-panorama-hidden-columns-v1' : 'highlight-list-hidden-columns-v1'
 try { const stored = JSON.parse(localStorage.getItem(COLUMN_KEY) || '[]'); if (Array.isArray(stored)) hiddenColumns.value = stored.filter(key => typeof key === 'string') } catch { /* Browser storage may be disabled. */ }
-const visible = key => !hiddenColumns.value.includes(key)
+const visible = key => columnDefinitions.value.some(c => c.key === key) && !hiddenColumns.value.includes(key)
 const visibleDefinitions = computed(() => columnDefinitions.value.filter(column => visible(column.key)))
 function persistColumns() { try { localStorage.setItem(COLUMN_KEY, JSON.stringify(hiddenColumns.value)) } catch { message.value = '浏览器不允许保存字段偏好，本次显示仍有效。' } }
 function toggleColumn(key) {
@@ -188,37 +192,44 @@ function jumpToPage() {
 const optionFields = computed(() => [
   { key: 'region', label: '站点所属地', options: 'regions' }, { key: 'station', label: '站点名称', options: 'stations' },
   { key: 'manager', label: '站点负责人', options: 'managers' },
-  { key: 'checklistMode', label: '检查方式' },
-  { key: 'table', label: '检查表', options: 'tables' },
+  ...(panorama ? [] : [
+    { key: 'checklistMode', label: '检查方式' },
+    { key: 'table', label: '检查表', options: 'tables' }
+  ]),
   ...(!options.value.hide_inspector_contact ? [{ key: 'inspectors', label: '检查人员', options: 'inspectors' }] : [])
 ])
 const summaryValues = value => ({ ...value, dateFrom: value.date_from, dateTo: value.date_to, status: labels[value.status] || '' })
 const filterSummaryFields = computed(() => buildFilterSummary(
-  [['id', '亮点ID'], ['month', '检查月度'], ['dateRange', '检查时间范围'], ...optionFields.value.map(field => [field.key, field.label]), ['description', '亮点描述'], ['status', '亮点状态']],
+  [['id', noun + 'ID'], ['month', '检查月度'], ['dateRange', '检查时间范围'], ...optionFields.value.map(field => [field.key, field.label]), ['description', noun + '描述'], ...(panorama ? [] : [['status', '亮点状态']])],
   summaryValues(draft.value), summaryValues(applied.value)
 ))
 const activeFilterCount = computed(() => filterSummaryFields.value.filter(field => field.value).length)
 const filterFieldState = key => filterSummaryFields.value.find(field => field.key === key)?.state || 'empty'
-const baseColumns = [{key:'month',label:'检查月度'},{key:'time',label:'检查时间'},{key:'region',label:'站点所属地'},{key:'station',label:'站点名称'},{key:'station_manager',label:'站点负责人'},{key:'station_manager_phone',label:'站点负责人手机号'},{key:'inspector',label:'检查人员'},{key:'inspector_phone',label:'检查人员手机号'},{key:'inspection_table_name',label:'检查表'},{key:'description',label:'亮点描述'}]
+const baseColumns = [{key:'month',label:'检查月度'},{key:'time',label:'检查时间'},{key:'region',label:'站点所属地'},{key:'station',label:'站点名称'},{key:'station_manager',label:'站点负责人'},{key:'station_manager_phone',label:'站点负责人手机号'},{key:'inspector',label:'检查人员'},{key:'inspector_phone',label:'检查人员手机号'},...(panorama ? [] : [{key:'inspection_table_name',label:'检查表'}]),{key:'description',label:noun + '描述'}]
 const exportPanel = ref(null)
 const exportGroups = [
   { title: '基础信息', options: [
-    { key: 'display_id', label: '亮点ID', help: '保留 HL 前缀' },
+    { key: 'display_id', label: noun + 'ID', help: panorama ? '保留 QJ 前缀' : '保留 HL 前缀' },
     ...baseColumns.filter(c => c.key !== 'description').map(c => ({
       ...c, help: c.key === 'inspection_table_name' ? '检查表名称及版本' : ''
     }))
   ] },
-  { title: '亮点内容', options: [
-    { key: 'description', label: '亮点描述', help: '登记时填写的亮点内容' },
-    { key: 'issue_photo', label: '亮点照片', photo: true, help: '嵌入现场亮点照片' }
+  { title: noun + '内容', options: [
+    { key: 'description', label: noun + '描述', help: '登记时填写的' + noun + '内容' },
+    { key: 'issue_photo', label: noun + '照片', photo: true, help: '嵌入现场' + noun + '照片' }
   ] },
-  { title: '审核信息', options: [
+  ...(panorama ? [] : [{ title: '审核信息', options: [
     { key: 'status_label', label: '亮点状态' }, { key: 'audited_by_name', label: '审核人员' },
     { key: 'audited_at', label: '审核时间' }, { key: 'audit_note', label: '审核说明' }
-  ] }
+  ] }])
 ]
 function appliedQuery() {
   const { checklistMode, ...other } = applied.value
+  if (panorama) {
+    delete other.table
+    delete other.status
+    return other
+  }
   return { ...other, checklist_mode: checklistMode }
 }
 function exportSummary() {
@@ -230,7 +241,7 @@ function exportSummary() {
     checklistMode: f.checklistMode, inspectionTableName: f.table.join('、'), issueDescription: f.description, status: labels[f.status] || ''
   }
 }
-const columnDefinitions = computed(() => [{key:'id',label:'亮点ID'},...baseColumns.filter(column => !options.value.hide_inspector_contact || !['inspector','inspector_phone'].includes(column.key)),{key:'photo',label:'亮点照片'},{key:'status',label:'亮点状态'},{key:'audit',label:'审核'}])
+const columnDefinitions = computed(() => [{key:'id',label:noun + 'ID'},...baseColumns.filter(column => !options.value.hide_inspector_contact || !['inspector','inspector_phone'].includes(column.key)),{key:'photo',label:noun + '照片'},...(panorama ? [] : [{key:'status',label:'亮点状态'},{key:'audit',label:'审核'}])])
 const columns = computed(() => baseColumns.filter(column => visibleDefinitions.value.some(entry => entry.key === column.key)))
 const image = path => {
   if (!path) return ''
@@ -246,16 +257,16 @@ async function load(next = 1) {
   loading.value = true
   try {
     const params = { ...appliedQuery(), page: next, page_size: size.value }
-    for (const key of ['region', 'station', 'table', 'inspectors']) params[key] = JSON.stringify(applied.value[key])
-    const { data } = await axios.get('/api/highlights', { params, signal: controller.signal })
+    for (const key of ['region', 'station', 'table', 'inspectors']) if (Array.isArray(params[key])) params[key] = JSON.stringify(params[key])
+    const { data } = await axios.get(listApi, { params, signal: controller.signal })
     if (current !== sequence) return
-    rows.value = data.items; total.value = data.total; page.value = data.page; canManage.value = data.can_manage || data.items.some(row => row.can_edit || row.can_delete || row.can_change_inspector)
-  } catch (e) { if (!axios.isCancel(e)) message.value = e.response?.data?.error || '亮点加载失败，请重新筛选。' }
+    rows.value = data.items; total.value = data.total; page.value = data.page; canManage.value = !panorama && (data.can_manage || data.items.some(row => row.can_edit || row.can_delete || row.can_change_inspector))
+  } catch (e) { if (!axios.isCancel(e)) message.value = e.response?.data?.error || noun + '加载失败，请重新筛选。' }
   finally { if (current === sequence) loading.value = false }
 }
 async function loadOptions() {
   optionsLoading.value = true
-  try { options.value = (await axios.get('/api/highlights/filter-options')).data; optionsError.value = '' }
+  try { options.value = (await axios.get(listApi + '/filter-options')).data; optionsError.value = '' }
   catch { optionsError.value = '筛选选项加载失败，请重试。' }
   finally { optionsLoading.value = false }
 }

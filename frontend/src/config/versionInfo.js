@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.7', date: '2026-12-30', title: '便利店全景独立登记、查询与导出',
+    summary: '巡检登记新增便利店全景模式，无需检查表和审核。新增全景列表及独立权限，支持按站点、日期等筛选和带照片导出，站点、片区按归属查看。' },
   { version: 'v18.6', date: '2026-12-29', title: '未适配的报告版本也可核对问题来源',
     summary: '六类报告先展示本期检查表、实际版本、问题数量、日期范围及已有配置绑定字段，再提示无法生成的原因。' },
   { version: 'v18.5', date: '2026-12-29', title: 'AI 报告动态匹配检查表组合，新增查看模式',
