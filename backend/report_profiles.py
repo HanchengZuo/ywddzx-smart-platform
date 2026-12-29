@@ -1,4 +1,64 @@
 """Resolve a report's fixed checklist combination from its actual issue pool."""
+from itertools import product
+
+
+# Availability is determined by implemented panels, not the existence of a
+# settings row. 18.4 also copied V1 settings to two unimplemented service panels.
+IMPLEMENTED = {
+    'quality_measurement-v1', 'safety_quality-v1', 'finance-v1',
+    'equipment_facilities-v1', 'on_site_service-v1', 'non_oil-v1',
+}
+GROUP_PURCHASE = '非油合规性检查（团购）'
+NON_OIL_ONSITE = '非油检查表（现场）'
+
+
+def _combinations(cur, kind, tables, versions):
+    cur.execute("""SELECT profile_key,bindings FROM inspection_report_config_profiles
+                   WHERE report_type=%s ORDER BY profile_key""", (kind,))
+    configured = {}
+    for profile in cur.fetchall():
+        if profile['profile_key'] not in IMPLEMENTED:
+            continue
+        bindings = {b['table_name']: b for b in profile['bindings']}
+        if bindings.keys() != tables.keys():
+            continue
+        for name, binding in bindings.items():
+            current = versions.get(binding['version_id'])
+            if not current or current['name'] != name or any(
+                current[k] != binding[k] for k in ('table_id', 'version_number', 'fields')
+            ):
+                break
+        else:
+            configured[tuple(bindings[name]['version_id'] for name in tables)] = profile['profile_key']
+            if kind == 'non_oil' and profile['profile_key'] == 'non_oil-v1':
+                configured[(bindings[NON_OIL_ONSITE]['version_id'],)] = profile['profile_key']
+
+    choices = []
+    for name, table in tables.items():
+        editions = [v for v in versions.values() if v['name'] == name]
+        # A paused table can still appear in historical data. Also offer
+        # the remaining enabled tables without that table for newer periods.
+        if len(tables) > 1 and not table['enabled']:
+            editions.append(None)
+        choices.append(editions)
+
+    options = []
+    for combination in product(*choices):
+        rows = [v for v in combination if v]
+        if not rows:
+            continue
+        ids = tuple(v['version_id'] for v in rows)
+        config_key = configured.get(ids, '')
+        complete = len(rows) == len(tables)
+        key = config_key if config_key and complete else 'versions-' + '-'.join(map(str, ids))
+        active = all(
+            (v is None and not table['enabled']) or
+            (v is not None and (table['enabled'] or len(tables) == 1) and v['version_id'] == v['active_version_id'])
+            for v, table in zip(combination, tables.values())
+        )
+        bindings = [dict(_edition(v), table_id=v['table_id'], table_name=v['name'], fields=v['fields']) for v in rows]
+        options.append(dict(key=key, config_key=config_key, bindings=bindings, active=active))
+    return options
 
 
 def _usage(cur, kind, names, start, end):
@@ -39,6 +99,7 @@ def resolve(cur, kind, names, start, end):
             ARRAY(SELECT f->>'field_label' FROM jsonb_array_elements(v.fields) f) AS fields
         FROM inspection_tables t LEFT JOIN inspection_checklist_versions v ON v.inspection_table_id=t.id
         WHERE REPLACE(t.table_name,'加油站','')=ANY(%s)
+        ORDER BY v.version_number DESC, v.id DESC
     """, (list(names),))
     versions = {}
     tables = {name: dict(name=name, enabled=False, active=None, usage=[]) for name in names}
@@ -51,25 +112,7 @@ def resolve(cur, kind, names, start, end):
         if row['active_version_id'] == row['version_id']:
             table['active'] = _edition(row)
 
-    cur.execute("""SELECT profile_key,bindings FROM inspection_report_config_profiles
-                   WHERE report_type=%s ORDER BY profile_key DESC""", (kind,))
-    profiles = []
-    for row in cur.fetchall():
-        bindings = {b['table_name']: b for b in row['bindings']}
-        if bindings.keys() != tables.keys():
-            continue
-        items = []
-        for name in names:
-            binding = bindings[name]
-            current = versions.get(binding['version_id'])
-            if not current or current['name'] != name or any(
-                current[k] != binding[k] for k in ('table_id', 'version_number', 'fields')
-            ):
-                break
-            items.append(dict(binding, version_name=current['version_name']))
-        else:
-            active = all(versions[b['version_id']]['active_version_id'] == b['version_id'] for b in items)
-            profiles.append(dict(key=row['profile_key'], bindings=items, active=active))
+    profiles = _combinations(cur, kind, tables, versions)
 
     for item in _usage(cur, kind, names, start, end):
         row = versions.get(item['version_id'])
@@ -80,6 +123,9 @@ def resolve(cur, kind, names, start, end):
     required = {}
     for name, table in tables.items():
         usage = table['usage']
+        if len(tables) > 1 and not usage and not table['enabled'] and table['active']:
+            table['omitted'] = True
+            continue
         if len(usage) > 1:
             labels = '、'.join(_label(u) for u in usage)
             reasons.append(f"{name}的问题横跨多个检查表版本（{labels}），请缩短日期范围或分段生成。")
@@ -90,17 +136,20 @@ def resolve(cur, kind, names, start, end):
             continue
         required[name] = target['version_id']
 
-    matched = ''
+    matched = detected = ''
     if not reasons:
         for profile in profiles:
-            if all(required[b['table_name']] == b['version_id'] for b in profile['bindings']):
-                matched = profile['key']
+            if required == {b['table_name']: b['version_id'] for b in profile['bindings']}:
+                detected = profile['key']
+                if profile['config_key']:
+                    matched = detected
                 break
         if not matched:
             labels = '、'.join(name + ' ' + _label(versions[vid]) for name, vid in required.items())
-            reasons.append(f"尚无适配以下检查表版本及字段的专属配置：{labels}。请调整日期范围或先适配新版本。")
-    return dict(tables=list(tables.values()), profiles=profiles, matched_key=matched,
-                active_key=next((p['key'] for p in profiles if p['active']), ''),
+            reasons.append(f"尚无适配以下检查表版本及字段的专属配置：{labels}。请调整日期范围或先适配新版本。"
+                           if labels else "本期没有可匹配的检查表。")
+    return dict(tables=list(tables.values()), profiles=profiles, matched_key=matched, detected_key=detected,
+                active_key=next((p['key'] for p in profiles if p['active'] and p['config_key']), ''),
                 reason=' '.join(reasons))
 
 
@@ -120,6 +169,8 @@ def select(state, key=None, *, preview=False):
         raise ValueError("专属配置与本次问题的检查表版本不一致，请重新匹配后再生成。")
     for profile in state['profiles']:
         if profile['key'] == key:
+            if not profile['config_key']:
+                raise ValueError("所选检查表版本尚未配置专属面板，不能生成报告。")
             return {'key': key, 'bindings': profile['bindings']}
     raise ValueError("找不到对应的检查表版本配置，请刷新后重试。")
 

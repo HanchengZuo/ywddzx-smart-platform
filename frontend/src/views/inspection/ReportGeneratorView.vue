@@ -3,12 +3,21 @@
     <section class="report-hero card-surface">
       <div class="studio-hero-copy">
         <div class="page-kicker">智能运营系统 / AI REPORT STUDIO</div>
-        <h2>AI报告生成</h2>
-        <p>{{ isDepartmentView ? '查看本处室业务报告，阅读与导出均使用最后成功生成的成稿。' : '从巡检数据到正式报告，在一个工作台完成。查看成稿不会自动生成报告。' }}</p>
-        <div class="studio-hero-meta"><span>{{ isDepartmentView ? '处室部门视角 · 只读' : '督导中心视角 · 报告与配置全局共享' }}</span><span>保留最后一次成功成稿</span></div>
+        <div class="studio-heading">
+          <h2>AI报告生成</h2>
+          <div v-if="canSwitchReportMode" class="studio-mode" role="group" aria-label="报告工作模式">
+            <button v-for="mode in reportModes" :key="mode.value" type="button"
+              :aria-pressed="viewPerspective === mode.value"
+              :disabled="workspaceSaving || profileLoading || (loading && !activeJob)"
+              @click="switchReportMode(mode.value)">{{ mode.label }}</button>
+          </div>
+        </div>
+        <p v-if="isDepartmentView">按月份查看{{ canSwitchReportMode ? '全部处室' : '本处室' }}业务报告，阅读与导出均使用当月最后成功生成的成稿。</p>
+        <p v-else>从巡检数据到正式报告，在一个工作台完成。查看成稿不会自动生成报告。</p>
+        <div class="studio-hero-meta"><span>{{ isDepartmentView ? (canSwitchReportMode ? '督导中心 · 全部处室只读' : '处室部门视角 · 只读') : '督导中心视角 · 报告与配置全局共享' }}</span><span>保留最后一次成功成稿</span></div>
       </div>
       <div class="report-month-control">
-        <span :class="['studio-status', { running: loading, pending: hasSavedReportChanges || templateUnavailable, ready: hasReport && !loading && !hasSavedReportChanges && !templateUnavailable }]" role="status"><i aria-hidden="true"></i>{{ loading ? activeJob ? '报告生成中' : '正在读取报告' : templateUnavailable ? '模板待配置' : hasSavedReportChanges ? '设置有更新，待重新生成' : hasReport ? '当前成稿可查看与导出' : '等待生成首份报告' }}</span>
+        <span :class="['studio-status', { running: loading, pending: hasSavedReportChanges || templateUnavailable || configurationBlocked, ready: hasReport && !loading && !hasSavedReportChanges && !templateUnavailable && !configurationBlocked }]" role="status"><i aria-hidden="true"></i>{{ studioStatus }}</span>
         <div class="studio-hero-actions">
         <ReportViewModeSwitch v-model="reportDisplayMode" variant="hero" />
         <button
@@ -38,7 +47,7 @@
       <div class="report-type-panel-head">
         <div>
           <span>REPORT TYPE / 报告类型</span>
-          <h3 id="report-studio-types-title">{{ isDepartmentView ? '本处室业务报告' : '选择需要制作的报告' }}</h3>
+          <h3 id="report-studio-types-title">{{ isDepartmentView ? (canSwitchReportMode ? '全部处室业务报告' : '本处室业务报告') : '选择需要制作的报告' }}</h3>
         </div>
         <small>{{ reportTypes.length }} 类业务报告{{ isDepartmentView ? ' · 只读查看与导出' : ' · 独立模板与配置' }}</small>
       </div>
@@ -47,11 +56,14 @@
           v-for="(item, index) in reportTypes"
           :key="item.key"
           type="button"
-          :class="['report-type-card', { active: selectedReportType === item.key, pending: !item.template_ready }]"
+          :class="['report-type-card', { active: selectedReportType === item.key, pending: !item.template_ready || (selectedReportType === item.key && configurationBlocked) }]"
           :aria-pressed="selectedReportType === item.key"
           @click="selectReportType(item.key)"
         >
-          <span class="studio-type-top"><span class="studio-type-number">{{ String(index + 1).padStart(2, '0') }}</span><span class="report-type-status">{{ item.template_ready ? '模板已配置' : '模板待配置' }}</span></span>
+          <span class="studio-type-top">
+            <span class="studio-type-number">{{ String(index + 1).padStart(2, '0') }}</span>
+            <span class="report-type-status">{{ isDepartmentView ? '按月查看' : !item.template_ready ? '模板待配置' : selectedReportType !== item.key ? '选择后匹配' : configurationBlocked ? '版本不匹配' : profileReady ? '配置已匹配' : '待匹配' }}</span>
+          </span>
           <strong>{{ item.name }}</strong>
           <p>{{ item.description }}</p>
           <div class="report-type-sources">
@@ -131,8 +143,8 @@
 
     <section v-if="!isDepartmentView && !templateUnavailable" class="report-config-workspace card-surface" :data-report="selectedReportType">
       <header class="report-config-heading">
-        <div><span>REPORT CONFIGURATION</span><h3>{{ currentReportType.name }} · 专属配置</h3><p>{{ isFinanceReport ? '财务报告按绑定版本的项目、关键环节和管理规范汇总，无需额外设置。' : '同一版本配置由所有用户共享；保存不调用 AI，重新生成后应用到报告。' }}</p></div>
-        <span class="shared-config-badge">全局共享</span>
+        <div><span>REPORT CONFIGURATION</span><h3>{{ currentReportType.name }} · 专属配置</h3><p v-if="profileReady">{{ isFinanceReport ? '财务报告按绑定版本的项目、关键环节和管理规范汇总，无需额外设置。' : '同一版本配置由所有用户共享；保存不调用 AI，重新生成后应用到报告。' }}</p></div>
+        <span v-if="profileReady" class="shared-config-badge">全局共享</span>
       </header>
       <ReportVersionPanel v-model="profileChoice" :state="profileState" :busy="loading || workspaceSaving || profileLoading"
         :error="!validReportDateRange ? '请选择有效的报告日期范围。' : profileError || workspaceSaveError"
@@ -1952,6 +1964,8 @@ let workspaceSaveSequence = 0
 const selectedSnapshotId = ref(0)
 const viewPerspective = ref(reportPerspective(currentRole, storedPermissions))
 const isDepartmentView = computed(() => viewPerspective.value === 'department')
+const canSwitchReportMode = ref(false)
+const reportModes = [{ value: 'center', label: '生成模式' }, { value: 'department', label: '查看模式' }]
 const selectedReportType = ref(visibleReportTypes(DEFAULT_REPORT_TYPES, currentRole, storedPermissions)[0]?.key || '')
 const reportDisplayMode = ref(isDepartmentView.value ? 'html' : readReportViewMode())
 watch(reportDisplayMode, (mode) => { if (!isDepartmentView.value) saveReportViewMode(mode) })
@@ -1968,6 +1982,7 @@ const canManageQualityReportSource = ref(true)
 const canManageQualityReportSelectionRules = ref(true)
 
 const applyReportCapabilities = (payload = {}) => {
+  canSwitchReportMode.value = Boolean(payload.can_switch_report_mode)
   if (payload.view_mode === 'department' && !isDepartmentView.value) reportDisplayMode.value = 'html'
   if (payload.view_mode) viewPerspective.value = payload.view_mode
   if (Object.prototype.hasOwnProperty.call(payload, 'can_generate')) {
@@ -2090,9 +2105,26 @@ const profileState = ref(null)
 const profileChoice = ref('')
 const profileError = ref('')
 const profileLoading = ref(false)
-const selectedProfileKey = computed(() => profileChoice.value || profileState.value?.matched_key || '')
+const selectedProfileKey = computed(() => {
+  const state = profileState.value
+  if (!state || !profileChoice.value) return state?.matched_key || ''
+  const selected = state.profiles.find(p => p.key === profileChoice.value)
+  if (!selected?.config_key) return ''
+  // The two V1 non-oil combinations share a panel. Pin the actual data scope.
+  const matched = state.profiles.find(p => p.key === state.matched_key)
+  return matched?.config_key === selected.config_key ? matched.key : selected.key
+})
 const profileReady = computed(() => Boolean(validReportDateRange.value && !profileLoading.value
   && selectedProfileKey.value && selectedProfileKey.value === profileState.value?.matched_key))
+const configurationBlocked = computed(() => !isDepartmentView.value && Boolean(profileState.value) && !profileReady.value)
+const studioStatus = computed(() => {
+  if (loading.value) return activeJob.value ? '报告生成中' : '正在读取报告'
+  if (templateUnavailable.value) return '模板待配置'
+  if (configurationBlocked.value) return hasReport.value ? '本期暂不能生成，已有成稿可导出' : '本期暂不能生成，请查看专属配置'
+  if (hasSavedReportChanges.value) return '设置有更新，待重新生成'
+  if (hasReport.value) return '当前成稿可查看与导出'
+  return isDepartmentView.value ? '暂无历史成稿' : '等待生成首份报告'
+})
 const hasSavedReportChanges = computed(() => {
   if (isDepartmentView.value || !profileReady.value) return false
   if (!configurationReady.value || loading.value || workspaceSaving.value) return false
@@ -3848,7 +3880,9 @@ const loadReportState = async () => {
     await workspaceSaveQueue.catch(() => {})
     if (requestId !== contextRequestId) return
     const response = await axios.get('/api/inspection-reports/status', {
-      params: { report_type: selectedReportType.value, ...(isDepartmentView.value && departmentMonth.value ? { month: departmentMonth.value } : {}) }
+      params: { report_type: selectedReportType.value,
+        ...(isDepartmentView.value && canSwitchReportMode.value ? { view_mode: 'reader' } : {}),
+        ...(isDepartmentView.value && departmentMonth.value ? { month: departmentMonth.value } : {}) }
     })
     if (requestId !== contextRequestId) return
     if (!response.data?.success) {
@@ -3942,8 +3976,19 @@ const handleReportDateRangeChange = async () => {
   if (requestId === contextRequestId) configurationReady.value = true
 }
 
+const switchReportMode = async (mode) => {
+  if (!canSwitchReportMode.value || mode === viewPerspective.value || workspaceSaving.value) return
+  viewPerspective.value = mode
+  reportDisplayMode.value = isDepartmentView.value ? 'html' : readReportViewMode()
+  canGenerateReports.value = false
+  await resetReportContext(selectedReportType.value)
+}
+
 const selectReportType = async (reportType) => {
-  if (selectedReportType.value === reportType) return
+  if (selectedReportType.value !== reportType) await resetReportContext(reportType)
+}
+
+const resetReportContext = async (reportType) => {
   closeExportDialog()
   exportTask.value = null
   exportError.value = ''

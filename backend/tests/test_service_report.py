@@ -277,7 +277,7 @@ class ServicePersistenceTests(unittest.TestCase):
             return g.user
         register_service_report(self.app,connect=self.connect,authorize=authorize,
             resolve_profiles=lambda *args:dict(reason='',matched_key='service',profiles=[
-                dict(key='service',bindings=[dict(version_id=None)])]),
+                dict(key='service',config_key='service',bindings=[dict(version_id=None)])]),
             period=lambda *args:(date(2026,9,1),date(2026,10,1)),fetch_inputs=lambda *args:([raw(),raw(2,'onsite')],[],[]),
             fetch_catalog=lambda *args:catalog(),has_permission=lambda cur,user,key:user['id']==1,
             save_workspace=lambda *args,**kwargs:None,log_usage=lambda *args:None)

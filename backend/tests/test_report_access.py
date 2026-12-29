@@ -50,6 +50,37 @@ class ReportAccessTest(unittest.TestCase):
         self.assertEqual(result['workspace'], {})
         self.assertEqual(result['history'], [])
 
+    def test_center_reader_switch_requires_independent_permission_and_never_loads_workspace(self):
+        key = 'switch_inspection_report_mode'
+        self.assertEqual({role for role in reports.ROLE_OPTIONS if reports.role_default_permission(role,key)},
+                         {'supervisor_manager','supervisor'})
+        self.assertFalse(reports.enforce_exclusive_permissions({key:True}, 'supervisor')[key])
+        path = '/api/inspection-reports/status?report_type=finance&view_mode=reader&month=2026-07'
+        for role in ('supervisor_manager','supervisor'):
+            user = dict(id=7,role=role)
+            permissions = dict(view_inspection_reports=True,generate_inspection_reports=True)
+            with reports.app.test_request_context(path), self.authorize(user, permissions), patch(
+                'app.get_db_connection', return_value=MagicMock()
+            ), patch('app.list_report_months',return_value=[dict(month='2026-07',snapshot_id=9)]), patch(
+                'app.get_inspection_report_snapshot_by_id',return_value=dict(month='2026-07')
+            ), patch('app.get_current_report_workspace',side_effect=AssertionError), patch(
+                'app.get_active_inspection_report_job',side_effect=AssertionError):
+                self.assertEqual(reports.get_inspection_report_status()[1],403)
+                permissions[key]=True
+                result=reports.get_inspection_report_status().get_json()
+                self.assertTrue(result['can_switch_report_mode'])
+                self.assertEqual(result['view_mode'],'department')
+                self.assertFalse(result['can_generate'])
+                self.assertEqual(result['workspace'],{})
+                self.assertEqual(result['history'],[])
+                self.assertEqual(result['selected_month'],'2026-07')
+                self.assertEqual(len(allowed_report_types(user,permissions,reports.INSPECTION_REPORT_TYPE_CONFIGS)),6)
+                self.assertTrue(reports.get_inspection_report_capabilities(None,user)['can_generate'])
+        with reports.app.test_request_context(path), self.authorize(
+                dict(id=3,role='finance'),self.permissions(switch_inspection_report_mode=True)), patch(
+                'app.get_db_connection',return_value=MagicMock()):
+            self.assertEqual(reports.get_inspection_report_status()[1],403)
+
     def test_types_filter_and_cross_department_status_export_denied_before_side_effects(self):
         user = {'id': 3, 'role': 'finance'}
         with reports.app.test_request_context('/api/inspection-reports/types'), self.authorize(user, self.permissions()), patch('app.get_db_connection', return_value=MagicMock()):

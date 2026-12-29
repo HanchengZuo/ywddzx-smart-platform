@@ -681,6 +681,7 @@ const dependentPermissionMap = {
   adjust_station_scores: 'view_station_scores',
   reset_station_account_password: 'manage_stations',
   generate_inspection_reports: 'view_inspection_reports',
+  switch_inspection_report_mode: 'view_inspection_reports',
   edit_inspection_schedule: 'view_inspection_schedule'
 }
 

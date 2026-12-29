@@ -65,9 +65,10 @@ class ProfileTests(unittest.TestCase):
     def test_all_six_and_settings_isolation(self):
         for kind in app.INSPECTION_REPORT_TYPE_CONFIGS:
             result = self.resolve(kind)
-            self.assertEqual(len(result['profiles']), 3 if kind == 'on_site_service' else 1)
+            configured = {p['config_key'] for p in result['profiles'] if p['config_key']}
+            self.assertEqual(configured, {kind+'-v1'})
             self.assertEqual(result['matched_key'], result['active_key'])
-            self.assertFalse(result['reason'])
+            self.assertEqual(bool(result['reason']), kind == 'on_site_service')
         old, new = 'on_site_service-v1', 'on_site_service-v3'
         self.assertEqual(load_settings(self.cur, old)['settings']['station_ids'], [1])
         save_settings(self.cur, {'station_ids':[2]}, 3, {'id':1}, old)
@@ -82,15 +83,17 @@ class ProfileTests(unittest.TestCase):
             (1,1,1,11,10000,'2026-11-02','approved'),(1,1,2,NULL,11039,'2026-11-02','approved'),
             (1,1,2,23,11053,'2026-10-01','pending')""")
         state = self.resolve()
-        self.assertEqual(state['matched_key'], 'on_site_service-v2')
-        self.assertEqual(state['active_key'], 'on_site_service-v3')
-        with self.assertRaisesRegex(ValueError, '不一致'):
-            report_profiles.select(state, state['active_key'])
+        self.assertFalse(state['matched_key'])
+        self.assertIn('V2',state['reason'])
+        with self.assertRaisesRegex(ValueError, '尚无适配'):
+            report_profiles.select(state, 'on_site_service-v1')
+        with self.assertRaisesRegex(ValueError, '尚未配置'):
+            report_profiles.select(state, state['detected_key'], preview=True)
         self.cur.execute("UPDATE issues SET audit_status='approved'")
         state = self.resolve()
         self.assertIn('V2、V3', state['reason'])
         self.assertFalse(state['matched_key'])
-        self.assertEqual(report_profiles.select(state, state['active_key'], preview=True)['key'],state['active_key'])
+        self.assertEqual(report_profiles.select(state, 'on_site_service-v1', preview=True)['key'],'on_site_service-v1')
         with self.assertRaisesRegex(ValueError, '横跨'):
             app.queue_or_get_inspection_report_job(self.cur, {'id':1}, 'on_site_service', '2026-10',
                 True, {'date_from':'2026-10-01','date_to':'2026-10-31'}, state['active_key'])
@@ -127,6 +130,14 @@ class ProfileTests(unittest.TestCase):
             app.save_inspection_report_snapshot(self.cur,'on_site_service','2026-10','test',{},None,options)
 
     def test_non_oil_created_date_confirmation_and_paused_table(self):
+        standalone = self.resolve('non_oil')
+        binding = report_profiles.select(standalone)
+        self.assertEqual([b['version_id'] for b in binding['bindings']], [41])
+        options = {tuple(b['version_id'] for b in p['bindings']):p['config_key'] for p in standalone['profiles']}
+        self.assertEqual(options[(41,)], 'non_oil-v1')
+        self.assertEqual(options[(31,41)], 'non_oil-v1')
+        self.assertEqual(options[(42,)], '')
+        self.assertEqual(options[(31,42)], '')
         self.cur.execute("""INSERT INTO issues VALUES
             (1,1,3,31,1,'2026-10-31','approved'),(2,1,4,42,2,'2026-10-01','approved'),
             (1,1,4,42,2,'2026-11-01','approved')""")
@@ -136,6 +147,23 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(state['tables'][0]['usage'][0]['count'], 1)
         self.cur.execute('UPDATE inspection_tables SET active_version_id=42 WHERE id=4')
         self.assertIn('V2', self.resolve('non_oil')['reason'])
+
+    def test_drafts_follow_real_versions_without_enabling_their_panels(self):
+        self.cur.execute('DELETE FROM inspection_checklist_versions WHERE id NOT IN (11,21,22,23,91,92,101)')
+        service = self.resolve()
+        safety = self.resolve('safety_quality')
+        for state, count in ((service,3),(safety,2)):
+            self.assertEqual(len(state['profiles']), count)
+            self.assertEqual(sum(bool(p['config_key']) for p in state['profiles']), 1)
+        self.assertIn('V3',service['reason'])
+        self.assertTrue(safety['matched_key'])
+        self.cur.execute("INSERT INTO issues VALUES(1,1,9,92,1,'2026-10-01','approved')")
+        with self.assertRaisesRegex(ValueError, 'V2'):
+            report_profiles.select(self.resolve('safety_quality'),'safety_quality-v1')
+        self.cur.execute("INSERT INTO issues VALUES(1,1,2,21,2,'2026-10-01','approved')")
+        self.assertEqual(report_profiles.select(self.resolve())['key'], 'on_site_service-v1')
+        with self.assertRaisesRegex(ValueError, '不一致'):
+            report_profiles.select(self.resolve(), 'on_site_service-v3')
 
     def test_quality_video_restricted_to_onsite_stations(self):
         self.cur.execute("""INSERT INTO issues VALUES

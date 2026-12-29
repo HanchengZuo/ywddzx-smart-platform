@@ -7,11 +7,11 @@
       </div>
       <div class="edition-actions">
         <label v-if="state?.profiles.length">
-          <span>专属配置</span>
-          <select :value="modelValue" :disabled="busy" @change="$emit('update:modelValue', $event.target.value)">
-            <option value="">自动匹配本期问题</option>
+          <span>版本选择</span>
+          <select aria-label="检查表版本组合" :value="modelValue" :disabled="busy" @change="$emit('update:modelValue', $event.target.value)">
+            <option value="">自动匹配{{ detected ? ' · ' + formatProfile(detected) : '本期问题' }}</option>
             <option v-for="item in state.profiles" :key="item.key" :value="item.key">
-              {{ formatProfile(item) }}{{ item.active ? '（当前版本）' : '' }}
+              {{ formatProfile(item) }} · {{ item.config_key ? '已配置' : '未配置' }}{{ item.active ? '（当前）' : '' }}
             </option>
           </select>
         </label>
@@ -20,8 +20,12 @@
     </div>
     <p v-if="error" class="edition-alert" role="alert">{{ error }}</p>
     <template v-else-if="state">
+      <p v-if="unavailable" class="edition-alert" role="alert">
+        {{ formatProfile(selected) }} 尚未配置专属面板，不能生成报告。历史成稿仍可查看和导出。
+      </p>
+      <template v-else>
       <div class="edition-grid">
-        <article v-for="table in state.tables" :key="table.name" :class="{ mixed: table.usage.length > 1 }">
+        <article v-for="table in shownTables" :key="table.name" :class="{ mixed: table.usage.length > 1 }">
           <header>
             <strong>{{ table.name }}</strong>
             <small>{{ table.enabled ? '当前启用' : '整表停用' }} {{ label(table.active) }}</small>
@@ -32,7 +36,8 @@
             <strong>{{ row.count }} 条</strong>
             <time>{{ row.first }}{{ row.last === row.first ? '' : ' 至 ' + row.last }}</time>
           </div>
-          <div v-if="!table.usage.length" class="edition-row">
+          <div v-if="table.omitted" class="edition-row">本期无问题，不参与匹配</div>
+          <div v-else-if="!table.usage.length" class="edition-row">
             <b>{{ label(table.active) }}</b><span>本期无问题，按当前版本匹配</span>
           </div>
           <details v-if="bindings[table.name]">
@@ -45,10 +50,14 @@
         暂不能生成报告。{{ state.reason || '所选配置与本期问题版本不符，请切回自动匹配或更改日期。' }}
         {{ modelValue ? '当前仅查看所选配置。' : '' }}历史成稿仍可查看和导出。
       </p>
+      <p v-else-if="selected?.config_key === 'non_oil-v1' && state.tables.some(t => t.omitted)" class="edition-note">
+        团购表已停用且本期无团购问题。现场 V1 与团购 V1 + 现场 V1 共用同一套专属配置。
+      </p>
       <p v-else-if="!state.active_key" class="edition-note">
         当前版本组合尚无适配配置。本期问题对应历史版本，可以使用历史配置生成。
       </p>
       <p class="edition-help">按本期已审核通过的问题逐表识别，先于手动筛选和剔除。不同检查表的版本号可以不同，同一张表不能跨版本。</p>
+      </template>
     </template>
   </section>
 </template>
@@ -63,15 +72,21 @@ const props = defineProps({
   busy: Boolean,
 })
 defineEmits(['update:modelValue', 'refresh'])
-const selected = computed(() => props.state?.profiles.find(item => item.key === (props.modelValue || props.state.matched_key)))
+const detected = computed(() => props.state?.profiles.find(item => item.key === props.state.detected_key))
+const selected = computed(() => props.modelValue
+  ? props.state?.profiles.find(item => item.key === props.modelValue) : detected.value)
+const unavailable = computed(() => selected.value && !selected.value.config_key)
 const bindings = computed(() => Object.fromEntries((selected.value?.bindings || []).map(item => [item.table_name, item])))
-const blocked = computed(() => Boolean(props.error || (props.state && (!selected.value || selected.value.key !== props.state.matched_key))))
+const shownTables = computed(() => props.state.tables.filter(t => !t.omitted || bindings.value[t.name]))
+const blocked = computed(() => Boolean(props.error || (props.state &&
+  (!selected.value?.config_key || selected.value.config_key !== detected.value?.config_key))))
 const status = computed(() => {
   if (props.error) return '未匹配'
   if (!props.state) return '正在识别'
+  if (unavailable.value) return '未配置'
   if (props.state.tables.some(t => t.usage.length > 1)) return '跨版本'
   if (blocked.value) return props.modelValue ? '查看其他配置' : '无适配配置'
-  return selected.value.active ? '已匹配当前配置' : '已匹配历史配置'
+  return detected.value.active ? '已匹配当前配置' : '已匹配历史配置'
 })
 const label = row => row?.version_number ? 'V' + row.version_number : '未知'
 const formatProfile = item => item.bindings.map(b => {

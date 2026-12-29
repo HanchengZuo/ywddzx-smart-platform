@@ -38,6 +38,30 @@ test('report choice keeps its handler and now exposes selected state; mobile ret
   assert.match(source,/v-for="tableName in item.target_tables"/)
 })
 
+test('unconfigured choices never mount a panel, while both non-oil V1 options use the actual period binding',()=>{
+  const code=source.slice(source.indexOf('const selectedProfileKey ='),source.indexOf('const configurationBlocked ='))
+  const state={matched_key:'onsite',profiles:[
+    {key:'combined',config_key:'non_oil-v1'},{key:'onsite',config_key:'non_oil-v1'},{key:'v2',config_key:''}
+  ]}
+  const choice={value:''}
+  const ctx=vm.createContext({computed:get=>({get value(){return get()}}),profileState:{value:state},
+    profileChoice:choice,validReportDateRange:{value:true},profileLoading:{value:false}})
+  vm.runInContext(code,ctx)
+  for (const [key,expected] of [['','onsite'],['combined','onsite'],['onsite','onsite'],['v2',''],['deleted','']]) {
+    choice.value=key
+    assert.equal(vm.runInContext('selectedProfileKey.value',ctx),expected)
+    assert.equal(vm.runInContext('profileReady.value',ctx),Boolean(expected))
+  }
+})
+
+test('viewer mode is a separate permission and requests read-only month data',()=>{
+  assert.equal(expression(byClass('studio-mode'),'if'),'canSwitchReportMode')
+  assert.match(source,/isDepartmentView.value && canSwitchReportMode.value \? \{ view_mode: 'reader' \}/)
+  const code=source.slice(source.indexOf('const switchReportMode ='),source.indexOf('const selectReportType ='))
+  assert.doesNotMatch(code,/axios.post|startGeneration|saveReport/)
+  assert.match(code,/resetReportContext\(selectedReportType.value\)/)
+})
+
 test('date saving and force action require a matching configuration before generation',()=>{
   for(const model of ['reportDateFrom','reportDateTo']){
     const input=elements.find(node=>node.tag==='input'&&expression(node,'model')===model)

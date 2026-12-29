@@ -26,6 +26,40 @@
 .report-studio .studio-hero-copy {
   min-width: 0;
 }
+.report-studio .studio-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px 18px;
+  flex-wrap: wrap;
+  margin: 6px 0 10px;
+}
+.report-studio .report-hero .studio-heading h2 { margin: 0; }
+.report-studio .studio-mode {
+  display: inline-flex;
+  padding: 3px;
+  background: #09273f99;
+  border: 1px solid #96ccdf66;
+  border-radius: 10px;
+}
+.report-studio .studio-mode button {
+  padding: 7px 13px;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: #e0f1f8;
+  background: transparent;
+  cursor: pointer;
+}
+.report-studio .studio-mode button:hover { background: #ffffff20; }
+.report-studio .studio-mode button[aria-pressed='true'] {
+  background: #e1faf5;
+  color: #105960;
+}
+.report-studio .studio-mode button:focus-visible { outline: 2px solid #72e7fb; }
+.report-studio .studio-mode button:disabled { cursor: wait; }
 .report-studio .page-kicker {
   color: var(--studio-accent);
   font-size: 12px;

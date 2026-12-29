@@ -1039,6 +1039,13 @@ PERMISSION_CATALOG = [
         "defaults": {"root": True},
     },
     {
+        "key": "switch_inspection_report_mode",
+        "name": "切换生成与查看模式",
+        "category": "AI报告生成",
+        "description": "在督导中心工作台切换到按月查看模式，只读浏览和导出全部处室报告。需已有督导中心视角，不授予生成权限。",
+        "defaults": {"supervisor_manager": True, "supervisor": True},
+    },
+    {
         "key": "generate_inspection_reports",
         "name": "生成AI报告",
         "category": "AI报告生成",
@@ -1260,6 +1267,7 @@ PERMISSION_DEPENDENCIES = {
     "adjust_station_scores": "view_station_scores",
     "reset_station_account_password": "manage_stations",
     "generate_inspection_reports": "view_inspection_reports",
+    "switch_inspection_report_mode": "view_inspection_reports",
     "edit_inspection_schedule": "view_inspection_schedule",
     "edit_staff_availability": "view_staff_availability",
 }
@@ -29272,14 +29280,19 @@ def require_inspection_report_type_access(cur, user, report_type, permissions=No
         raise PermissionError("当前账号无权查看该业务报告。")
 
 
-def get_inspection_report_capabilities(cur, user):
+def get_inspection_report_capabilities(cur, user, *, reader=False):
     permissions = get_effective_permissions(cur, user)
     center = report_perspective(user, permissions) == "center"
+    can_switch = center and bool(permissions.get("switch_inspection_report_mode"))
+    if reader and not can_switch:
+        raise PermissionError("当前账号无权切换到全部处室报告查看模式。")
+    editing = center and not reader
     return {
-        "view_mode": "center" if center else "department",
-        "can_generate": center and bool(permissions.get("generate_inspection_reports")),
-        "can_manage_quality_report_source": center,
-        "can_manage_quality_report_selection_rules": center,
+        "view_mode": "center" if editing else "department",
+        "can_switch_report_mode": can_switch,
+        "can_generate": editing and bool(permissions.get("generate_inspection_reports")),
+        "can_manage_quality_report_source": editing,
+        "can_manage_quality_report_selection_rules": editing,
     }
 
 
@@ -29399,7 +29412,7 @@ def get_inspection_report_status():
         conn = get_db_connection()
         cur = conn.cursor()
         user = get_authorized_inspection_report_user(cur, allow_department=True, report_type=report_type)
-        capabilities = get_inspection_report_capabilities(cur, user)
+        capabilities = get_inspection_report_capabilities(cur, user, reader=request.args.get("view_mode") == "reader")
         department = capabilities.get("view_mode") == "department"
         report = None
         job = None
