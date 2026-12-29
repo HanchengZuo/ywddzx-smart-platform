@@ -228,13 +228,17 @@ class ReportMemory:
         # Serialize only the short classification batches, not whole report jobs.
         with self.locked("report-ai-classification:" + operation) as cur:
             table = CLASSIFICATION_TABLES[operation]
+            signature = context.get("product_signature") if operation == "non_oil_key" else None
+            scope = " AND (classification_source = 'manual' OR product_signature = %s)" if signature is not None else ""
+            params = (list(candidates), signature) if signature is not None else (list(candidates),)
             cur.execute(f"""SELECT issue_id, effective_category AS category, reason
                 FROM {table} WHERE issue_id = ANY(%s)
-                AND classification_source IN ('ai', 'manual')""", (list(candidates),))
+                AND classification_source IN ('ai', 'manual')""" + scope, params)
             for item in cur.fetchall():
                 if item["category"] in allowed:
                     decisions[int(item["issue_id"])] = dict(item)
-            keys = {item_id: fingerprint(["classification", operation, item_id]) for item_id in candidates}
+            suffix = [signature] if signature else []
+            keys = {item_id: fingerprint(["classification", operation, item_id, *suffix]) for item_id in candidates}
             for item_id in candidates:
                 if item_id in decisions:
                     continue

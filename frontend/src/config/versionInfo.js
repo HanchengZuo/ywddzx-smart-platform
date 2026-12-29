@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.3', date: '2026-12-29', title: '非油重点问题分类规则可配置，修复 PPT 换行乱码',
+    summary: '可维护重点商品名单，为月度盘点、商品过期和团购问题配置多个外部规范 ID。保留人工调整，未命中交给 AI。修复月度盘点等页面回车符显示异常。' },
   { version: 'v18.2', date: '2026-12-29', title: '非油检查报告支持导出 Excel 问题清单',
     summary: '专属配置可按日期导出已选参与的问题，应用“其他”归类、重点问题分类及人工调整，保留原始问题 ID 和现场照片。' },
   { version: 'v18.1', date: '2026-12-29', title: '按检查人确认问题，优化巡检记录高亮和外部规范编号',

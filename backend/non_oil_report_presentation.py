@@ -35,6 +35,9 @@ from pptx.opc.packuri import PackURI
 from pptx.util import Inches, Pt
 from pptx_compatibility import COMPATIBILITY_VERSION, normalize_presentation
 from non_oil_analysis_pages import edit_causes, edit_results, inventory_pages
+from non_oil_key_rules import DEFAULT_PRODUCTS
+
+RENDERER_VERSION = 'non-oil-18.3'
 
 
 TEMPLATE_FILE = (
@@ -260,9 +263,32 @@ def _set_summary_bullets(shape, rows, max_font_size=18):
             run.font.color.rgb = RGBColor.from_string(color or "111111")
 
 
+def _normalize_breaks(value):
+    # python-pptx escapes bare CR as literal _x000D_ when writing a run.
+    return re.sub(r'(?i)(?:_x000d_|\r)\n?', '\n', str(value or ''))
+
+
+def _clean_slide_breaks(deck):
+    changed = []
+    for page, slide in enumerate(deck.slides, 1):
+        dirty = False
+        for node in slide.element.iter(qn('a:t')):
+            text = node.text or ''
+            if '\r' not in text and '_x000d_' not in text.lower():
+                continue
+            cleaned = re.sub(r'(?i)(?:_x000d_|\r)(?=\n|$)', '', text)
+            cleaned = _normalize_breaks(cleaned)
+            if cleaned != text:
+                node.text = cleaned
+                dirty = True
+        if dirty:
+            changed.append(page)
+    return changed
+
+
 def _set_text_frame(text_frame, value, style=None, font_size=None, bold=None):
     style = style or _capture_run_style(text_frame)
-    lines = str(value or "").split("\n")
+    lines = _normalize_breaks(value).split("\n")
     text_frame.clear()
     text_frame.word_wrap = True
     for index, line in enumerate(lines):
@@ -397,7 +423,7 @@ def _wrap_scope_cell(value, width_inches, font_size):
     # Reserve a little width for font differences between Office and the renderer.
     limit = max(1, (width_inches * 72 - 6) * 0.90 / font_size)
     lines = []
-    for paragraph in str(value or "").split("\n"):
+    for paragraph in _normalize_breaks(value).split("\n"):
         line, units = "", 0.0
         for character in paragraph:
             character_units = _visual_text_units(character)
@@ -1257,14 +1283,19 @@ def _edit_key_product_overview_slide(slide, report):
     detail = _find_key_detail(report, "重点商品")
     issues = detail.get("issues") or []
     relationship = detail.get("relationship") or []
-    brand_distribution = _feature_distribution(
-        issues,
-        [
-            ("中华烟", ("中华", "软中", "硬中")),
-            ("五粮液", ("五粮液",)),
-            ("茅台", ("茅台", "贵州茅台")),
-        ],
-    )
+    products = (report.get('non_oil_key_rules') or {}).get('products') or DEFAULT_PRODUCTS
+    groups = {}
+    for name in products:
+        label = '中华烟' if name in ('中华', '软中华', '硬中华', '软中', '硬中') else name
+        if name == '贵州茅台' and '茅台' in products:
+            label = '茅台'
+        groups.setdefault(label, []).append(name)
+    brand_distribution = _feature_distribution(issues, groups.items())
+    brand_distribution.sort(key=lambda item: -item['count'])
+    if len(brand_distribution) > 6:
+        extra = len(brand_distribution) - 5
+        brand_distribution = brand_distribution[:5] + [
+            {'name': f'其余{extra}种', 'count': sum(i['count'] for i in brand_distribution[5:])}]
     manifestation_distribution = _feature_distribution(
         issues,
         [
@@ -1938,6 +1969,7 @@ def build_non_oil_template_presentation(
     _normalize_presentation_fonts(prs)
     _remove_presentation_comments(prs)
     normalize_presentation(prs)
+    _clean_slide_breaks(prs)
     prs.save(output_path)
     slide_files = _render_presentation_preview(output_path, output_dir)
     return {
@@ -1962,7 +1994,8 @@ def copy_existing_non_oil_presentation(report, destination, storage_root=None):
     deck = Presentation(source)
     from report_branding import apply_report_branding
     branding_changed = apply_report_branding(deck)
-    if branding_changed or has_comments or deck.core_properties.version != COMPATIBILITY_VERSION:
+    fixed_breaks = _clean_slide_breaks(deck)
+    if fixed_breaks or branding_changed or has_comments or deck.core_properties.version != COMPATIBILITY_VERSION:
         _remove_presentation_comments(deck)
         normalize_presentation(deck)
         deck.save(destination)

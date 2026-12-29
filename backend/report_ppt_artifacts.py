@@ -38,6 +38,9 @@ def artifact_key(report_type, report, storage_root):
     if not source_path.is_file():
         source_path = TEMPLATE_FILE
     source_hash = _digest_file(source_path) if report_type == 'non_oil' and source_path.is_file() else ''
+    if report_type == 'non_oil':
+        from non_oil_report_presentation import RENDERER_VERSION
+        source_hash += RENDERER_VERSION
     if report_type == 'quality_measurement':
         from quality_report_styles import RENDERER_VERSION
         source_hash = RENDERER_VERSION
@@ -55,6 +58,9 @@ def artifact_key(report_type, report, storage_root):
 
 
 def _current_renderer(manifest, report_type=None):
+    if (report_type or manifest.get('report_type')) == 'non_oil':
+        from non_oil_report_presentation import RENDERER_VERSION
+        return manifest.get('non_oil_renderer') == RENDERER_VERSION
     if (report_type or manifest.get('report_type')) == 'quality_measurement':
         from quality_report_styles import RENDERER_VERSION
         return manifest.get('quality_renderer') == RENDERER_VERSION
@@ -116,6 +122,9 @@ def build_artifact(report_type, report, storage_root):
             if report_type == 'quality_measurement':
                 from quality_report_styles import RENDERER_VERSION
                 manifest['quality_renderer'] = RENDERER_VERSION
+            if report_type == 'non_oil':
+                from non_oil_report_presentation import RENDERER_VERSION
+                manifest['non_oil_renderer'] = RENDERER_VERSION
             (staging / 'manifest.json').write_text(json.dumps(manifest))
             if directory.exists():
                 shutil.rmtree(directory)

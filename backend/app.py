@@ -131,6 +131,7 @@ from passkey_service import (
 from report_ppt_artifacts import build_artifact, attach_export, export_preview_manifest, preview_slide_path, cleanup_artifacts
 import non_oil_results
 import non_oil_excel
+import non_oil_key_rules as key_rules
 import standard_numbers
 from non_oil_report_presentation import (
     build_non_oil_template_presentation,
@@ -11591,7 +11592,7 @@ def get_non_oil_key_issue_classification_map(cur, issue_ids):
         """
         SELECT c.issue_id, c.ai_category, c.effective_category, c.classification_source,
                c.reason, c.model_name, c.updated_at,
-               COALESCE(NULLIF(u.real_name, ''), u.username, '') AS updated_by_name
+               COALESCE(NULLIF(u.real_name, ''), u.username, '') AS updated_by_name, c.product_signature
         FROM inspection_report_non_oil_key_issue_classifications c
         LEFT JOIN users u ON u.id = c.updated_by
         WHERE c.issue_id = ANY(%s);
@@ -11601,7 +11602,12 @@ def get_non_oil_key_issue_classification_map(cur, issue_ids):
     return {int(row["issue_id"]): dict(row) for row in cur.fetchall()}
 
 
-def local_non_oil_key_issue_fallback(row):
+def non_oil_key_settings(cur):
+    meta = get_report_workspace(cur, REPORT_SNAPSHOT_TYPE_NON_OIL)["section_meta"]
+    return meta.get(key_rules.META_KEY) or key_rules.defaults()
+
+
+def local_non_oil_key_issue_fallback(row, products=key_rules.DEFAULT_PRODUCTS):
     combined = " ".join(
         str(value or "")
         for value in (
@@ -11613,7 +11619,7 @@ def local_non_oil_key_issue_fallback(row):
     )
     if any(
         keyword in combined
-        for keyword in ("贵州茅台", "茅台", "五粮液", "软中华", "硬中华", "软中", "硬中")
+        for keyword in products
     ):
         return "重点商品"
     if any(keyword in combined for keyword in ("过期", "临期", "销毁", "报废", "保质期")):
@@ -11636,7 +11642,7 @@ def build_non_oil_key_issue_classification_context(rows, classification_map):
     for row in rows or []:
         issue_id = int(row.get("id") or 0)
         existing = classification_map.get(issue_id) or {}
-        if existing.get("classification_source") in {"ai", "manual"}:
+        if existing.get("classification_source") in {"ai", "manual", "standard"}:
             continue
         detail_text = row.get("standard_detail_text")
         issues.append(
@@ -11689,14 +11695,14 @@ def build_non_oil_key_issue_classification_decisions(rows, context, ai_result):
     decisions = {}
     for issue_id in eligible:
         decisions[issue_id] = ai_map.get(issue_id) or {
-            "category": local_non_oil_key_issue_fallback(raw_map.get(issue_id) or {}),
+            "category": local_non_oil_key_issue_fallback(raw_map.get(issue_id) or {}, context.get('products') or key_rules.DEFAULT_PRODUCTS),
             "source": "fallback",
             "reason": "AI不可用或结果不完整，使用本地严格关键词规则选题。",
         }
     return decisions
 
 
-def persist_non_oil_key_issue_classifications(cur, decisions, user_id=None):
+def persist_non_oil_key_issue_classifications(cur, decisions, user_id=None, product_signature=''):
     if not decisions or not non_oil_key_issue_classification_table_available(cur):
         return
     for issue_id, decision in decisions.items():
@@ -11704,9 +11710,9 @@ def persist_non_oil_key_issue_classifications(cur, decisions, user_id=None):
             """
             INSERT INTO inspection_report_non_oil_key_issue_classifications (
                 issue_id, ai_category, effective_category, classification_source,
-                reason, model_name, updated_by, classified_at, updated_at
+                reason, model_name, updated_by, classified_at, updated_at, product_signature
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, %s)
             ON CONFLICT (issue_id) DO UPDATE SET
                 ai_category = EXCLUDED.ai_category,
                 effective_category = EXCLUDED.effective_category,
@@ -11714,9 +11720,12 @@ def persist_non_oil_key_issue_classifications(cur, decisions, user_id=None):
                 reason = EXCLUDED.reason,
                 model_name = EXCLUDED.model_name,
                 updated_by = EXCLUDED.updated_by,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE inspection_report_non_oil_key_issue_classifications.classification_source = 'fallback'
-              AND EXCLUDED.classification_source = 'ai';
+                updated_at = CURRENT_TIMESTAMP,
+                product_signature = EXCLUDED.product_signature
+            WHERE inspection_report_non_oil_key_issue_classifications.classification_source <> 'manual'
+              AND (inspection_report_non_oil_key_issue_classifications.product_signature <> EXCLUDED.product_signature
+                   OR (inspection_report_non_oil_key_issue_classifications.classification_source = 'fallback'
+                       AND EXCLUDED.classification_source = 'ai'));
             """,
             (
                 issue_id,
@@ -11726,6 +11735,7 @@ def persist_non_oil_key_issue_classifications(cur, decisions, user_id=None):
                 decision.get("reason"),
                 decision.get('model') if decision.get("source") == "ai" else None,
                 user_id,
+                product_signature,
             ),
         )
 
@@ -28624,6 +28634,9 @@ def generate_non_oil_report_job(
             cur,
             [row.get("id") for row in issue_rows],
         )
+        policy = non_oil_key_settings(cur)
+        key_issue_classification_map = key_rules.effective_map(issue_rows, key_issue_classification_map, policy)
+        signature = key_rules.product_signature(policy['products'])
         previous_issue_rows = fetch_non_oil_report_issue_rows(
             cur,
             user,
@@ -28765,6 +28778,8 @@ def generate_non_oil_report_job(
                 batch_index * batch_size : (batch_index + 1) * batch_size
             ]
             batch_context = {
+                "products": policy['products'],
+                "product_signature": signature,
                 "allowed_categories": key_issue_classification_context.get(
                     "allowed_categories"
                 ),
@@ -28811,6 +28826,7 @@ def generate_non_oil_report_job(
                     cur,
                     key_issue_decisions,
                     user_id,
+                    product_signature=signature,
                 )
                 if key_issue_ai_result:
                     record_ai_usage_log(
@@ -28836,6 +28852,7 @@ def generate_non_oil_report_job(
                 cur,
                 [row.get("id") for row in issue_rows],
             )
+            key_issue_classification_map = key_rules.effective_map(issue_rows, key_issue_classification_map, policy)
         finally:
             close_db_resources(cur, conn)
 
@@ -28857,6 +28874,7 @@ def generate_non_oil_report_job(
         normalized_generation_options.get("date_from")
         and normalized_generation_options.get("date_to")
     )
+    report["non_oil_key_rules"] = policy
     report["issue_selection"] = {
         "period_start": period_start.strftime("%Y-%m-%d"),
         "period_end": (period_end - timedelta(days=1)).strftime("%Y-%m-%d"),
@@ -30181,6 +30199,8 @@ def selected_non_oil_classification_data(cur, user, period_start, period_end, ke
     ids = [row["id"] for row in raw_rows]
     category_map = get_non_oil_report_classification_map(cur, ids)
     key_map = get_non_oil_key_issue_classification_map(cur, ids) if key_issues else {}
+    if key_issues:
+        key_map = key_rules.effective_map(raw_rows, key_map, non_oil_key_settings(cur))
     return raw_rows, category_map, key_map
 
 
@@ -30373,6 +30393,51 @@ def manage_non_oil_report_category_classifications():
             conn.rollback()
         logging.exception("Failed to manage non-oil report category classifications.")
         return jsonify({"success": False, "error": "非油问题分类处理失败，请稍后重试。"}), 500
+    finally:
+        close_db_resources(cur, conn)
+
+
+@app.route('/api/inspection-reports/non-oil-key-rules', methods=['GET', 'PUT'])
+def manage_non_oil_key_rules():
+    conn = cur = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        kind = REPORT_SNAPSHOT_TYPE_NON_OIL
+        user = get_authorized_inspection_report_user(cur, report_type=kind)
+        if request.method == 'PUT':
+            data = request.get_json(silent=True) or {}
+            if not isinstance(data, dict):
+                raise ValueError('分类规则格式不正确。')
+            rules = key_rules.normalize(data.get('rules'))
+            ids = {int(standard_numbers.decode(code)) for codes in rules['standards'].values() for code in codes}
+            if ids:
+                cur.execute("""
+                    SELECT r.standard_id FROM checklist_standard_registry r
+                    JOIN inspection_tables t ON t.id = r.inspection_table_id
+                    WHERE r.standard_id = ANY(%s) AND NOT r.is_deleted
+                      AND REPLACE(t.table_name, %s, '') IN (%s, %s)
+                """, (list(ids), DISPLAY_REMOVED_STATION_PHRASE, NON_OIL_REPORT_ONSITE_TABLE,
+                      NON_OIL_REPORT_GROUP_PURCHASE_TABLE))
+                missing = ids - {row['standard_id'] for row in cur.fetchall()}
+                if missing:
+                    codes = '、'.join(standard_numbers.display(n) for n in sorted(missing)[:10])
+                    raise ValueError(f'以下 ID 不属于非油检查表或已删除：{codes}')
+            save_report_workspace(cur, kind, user, section='key_rules')
+            if data.get('previous') != non_oil_key_settings(cur):
+                raise ValueError('其他用户已修改分类规则，请重新打开后再保存。')
+            cur.execute("""UPDATE inspection_report_workspaces
+                SET section_meta = jsonb_set(section_meta, ARRAY[%s], %s::jsonb)
+                WHERE report_type = %s""", (key_rules.META_KEY, Json(rules), kind))
+            conn.commit()
+        return jsonify(success=True, rules=non_oil_key_settings(cur), defaults=key_rules.defaults())
+    except PermissionError as exc:
+        return jsonify(success=False, error=str(exc)), 403
+    except (ValueError, LookupError) as exc:
+        return jsonify(success=False, error=str(exc)), 400
+    except Exception:
+        logging.exception("Failed to manage non-oil key rules")
+        return jsonify(success=False, error='读写重点问题分类规则失败，请稍后重试。'), 500
     finally:
         close_db_resources(cur, conn)
 

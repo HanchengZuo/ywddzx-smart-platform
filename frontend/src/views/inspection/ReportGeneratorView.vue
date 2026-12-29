@@ -337,7 +337,7 @@
         <div>
           <span>KEY ISSUE REVIEW</span>
           <h3>AI重点问题分类</h3>
-          <p>AI只挑选符合定义的重点商品、月度盘点、商品过期和团购问题，其他问题保持不纳入。</p>
+          <p>保留人工调整，优先按外部规范 ID 归类，未命中时由 AI 判断。</p>
         </div>
       </div>
       <div class="classification-panel-stats">
@@ -349,17 +349,22 @@
       <div class="classification-panel-preview">
         <span v-if="nonOilKeyClassificationsLoading">正在读取重点问题分类结果...</span>
         <span v-else-if="nonOilKeyClassificationsError" class="classification-panel-error">{{ nonOilKeyClassificationsError }}</span>
-        <template v-else-if="selectedNonOilKeyClassifications.length">
+        <span v-if="nonOilKeyClassificationStats.standard">规范 ID 命中 {{ nonOilKeyClassificationStats.standard }} 条</span>
+        <template v-if="selectedNonOilKeyClassifications.length">
           <span v-for="item in selectedNonOilKeyClassifications.slice(0, 4)" :key="`non-oil-key-preview-${item.issue_id}`">
             ID {{ item.issue_id }} · {{ item.effective_category }}
           </span>
           <em v-if="selectedNonOilKeyClassifications.length > 4">另有 {{ selectedNonOilKeyClassifications.length - 4 }} 条</em>
         </template>
-        <span v-else>当前报告暂无纳入四类重点问题的数据。</span>
+        <span v-else-if="!nonOilKeyClassificationsLoading && !nonOilKeyClassificationsError">当前报告暂无纳入四类重点问题的数据。</span>
       </div>
-      <button type="button" class="classification-manage-btn" :disabled="nonOilKeyClassificationsLoading" @click="openNonOilKeyClassificationDialog">
-        查看与调整分类
-      </button>
+      <div class="key-classification-actions">
+        <button type="button" class="classification-manage-btn" :disabled="nonOilKeyClassificationsLoading" @click="openNonOilKeyClassificationDialog">
+          查看与调整分类
+        </button>
+        <NonOilKeyRules :issues="nonOilKeyClassifications" :busy="nonOilKeyClassificationsLoading || nonOilKeyClassificationsSaving"
+          :saved-label="configSavedLabel('key_rules')" @saved="refreshKeyRules" />
+      </div>
       <small class="config-last-saved">{{ configSavedLabel('key_classification', latestClassificationSave(nonOilKeyClassifications)) }}</small>
     </section>
 
@@ -1778,6 +1783,7 @@ import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
 import ReportGenerationLog from '@/components/ReportGenerationLog.vue'
 import NonOilRectificationPeriod from '@/components/NonOilRectificationPeriod.vue'
 import NonOilIssueExport from '@/components/NonOilIssueExport.vue'
+import NonOilKeyRules from '@/components/NonOilKeyRules.vue'
 import EquipmentReportTopics from '@/components/EquipmentReportTopics.vue'
 import EquipmentReportPhrases from '@/components/EquipmentReportPhrases.vue'
 import SafetyReportConfig from '@/components/SafetyReportConfig.vue'
@@ -2240,6 +2246,7 @@ const nonOilKeyClassificationStats = computed(() => ({
   total: nonOilKeyClassifications.value.length,
   selected: selectedNonOilKeyClassifications.value.length,
   ai: nonOilKeyClassifications.value.filter((item) => item.classification_source === 'ai').length,
+  standard: nonOilKeyClassifications.value.filter((item) => item.classification_source === 'standard').length,
   manual: nonOilKeyClassifications.value.filter((item) => item.classification_source === 'manual').length
 }))
 const filteredNonOilKeyClassifications = computed(() => {
@@ -2907,6 +2914,7 @@ const loadFlowClassifications = async (requestId = contextRequestId) => {
 
 const formatFlowClassificationSource = (source) => {
   const labels = {
+    standard: '规范 ID 命中',
     ai: 'AI分类',
     manual: '人工调整',
     fallback: '系统兜底',
@@ -3261,6 +3269,11 @@ const loadNonOilKeyClassifications = async (requestId = contextRequestId) => {
   } finally {
     if (requestId === contextRequestId) nonOilKeyClassificationsLoading.value = false
   }
+}
+
+const refreshKeyRules = async () => {
+  await loadNonOilKeyClassifications(contextRequestId)
+  await refreshWorkspaceMeta()
 }
 
 const openNonOilKeyClassificationDialog = async () => {
@@ -3978,6 +3991,10 @@ onBeforeUnmount(() => {
 }
 .report-config-sections > .card-surface + .card-surface { border-top: 1px solid #e3ebef; }
 .report-config-sections > .rectification-period { background: #f8fbfc; }
+.key-classification-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; margin-top: auto; }
+.report-studio [data-report='non_oil'] .key-classification-actions .classification-manage-btn {
+  align-self: stretch; margin: 0;
+}
 .config-last-saved { grid-column: 1 / -1; display: block; color: #638177; font-size: 11px; line-height: 1.6; }
 .report-period-workspace > .report-generation-log { grid-column: 1 / -1; margin: 0; border-radius: 12px; box-shadow: none; }
 .report-history-panel > .workspace-save-note { padding: 0 12px 12px; color: #7a8b9a; }

@@ -118,6 +118,7 @@ class MemoryPostgresTest(unittest.TestCase):
                 connection.execute(sa.text(f"""CREATE TABLE {table} (
                     issue_id BIGINT PRIMARY KEY, effective_category TEXT,
                     classification_source TEXT, reason TEXT)"""))
+            connection.execute(sa.text("ALTER TABLE inspection_report_non_oil_key_issue_classifications ADD product_signature text DEFAULT ''"))
 
     @classmethod
     def connect(cls):
@@ -250,6 +251,12 @@ class MemoryPostgresTest(unittest.TestCase):
         result = second.classifications(run, {"issues": [{"issue_id": 1}, {"issue_id": 3}], "allowed_categories": ["A", "B"]}, "non_oil_key", "different-provider-model")
         self.assertEqual(batches, [[1, 2], [3]])
         self.assertEqual({item["issue_id"]: item["category"] for item in result["payload"]["classifications"]}, {1: "B", 3: "A"})
+        with second.connection() as cur:
+            cur.execute("INSERT INTO inspection_report_non_oil_key_issue_classifications VALUES (2, 'A', 'ai', 'old list')")
+        context = {"issues": [{"issue_id": i} for i in [1, 2, 3]], "allowed_categories": ["A", "B"], "product_signature": "changed"}
+        for _ in range(2):
+            second.classifications(run, context, "non_oil_key", "model")
+        self.assertEqual(batches, [[1, 2], [3], [2, 3]])
 
     def test_partial_classification_retries_only_missing_items_and_batches_25(self):
         memory = self.new_job("non_oil")

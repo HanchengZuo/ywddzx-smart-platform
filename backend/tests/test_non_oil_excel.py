@@ -17,6 +17,7 @@ class NonOilExcelTests(TestCase):
         self.db = MagicMock()
         self.user = {'id': 19}
         self.mock('get_db_connection', self.db)
+        self.mock('non_oil_key_settings', api.key_rules.defaults())
         self.auth = self.mock('get_authorized_inspection_report_user', self.user)
         self.context = api.app.test_request_context('/api/inspection-reports/non-oil-issues.xlsx?'
                                                     'month=2026-12&date_from=2026-11-01&date_to=2026-11-30')

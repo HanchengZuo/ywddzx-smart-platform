@@ -155,6 +155,8 @@ class ReportWorkspacePostgresTest(unittest.TestCase):
             with Operations.context(MigrationContext.configure(connection)):
                 cls.migration.upgrade()
                 cls.meta_migration.upgrade()
+                from importlib import import_module
+                import_module('migrations.versions.20261229_003_key_product_signature').upgrade()
 
     @classmethod
     def tearDownClass(cls):
@@ -239,6 +241,35 @@ class ReportWorkspacePostgresTest(unittest.TestCase):
             snapshot.assert_not_called()
             generate.assert_not_called()
         return response
+
+    def test_key_rule_save_and_reuse(self):
+        def update(previous, rules):
+            with reports.app.test_request_context(method='PUT', json={'previous': previous, 'rules': rules}), patch(
+                'app.get_authorized_inspection_report_user', return_value={'id': 2, 'real_name': '用户乙'}
+            ), patch('app.get_db_connection', side_effect=lambda: self.connect(True)):
+                return reports.manage_non_oil_key_rules()
+        with self.connect(True) as conn, conn.cursor() as cur:
+            cur.execute("CREATE TABLE checklist_standard_registry (standard_id bigint, inspection_table_id int, is_deleted bool)")
+            cur.execute("CREATE TABLE inspection_tables (id int, table_name text)")
+            cur.execute("INSERT INTO inspection_tables VALUES(5, %s)", (reports.NON_OIL_REPORT_ONSITE_TABLE,))
+            cur.execute("INSERT INTO checklist_standard_registry VALUES(5018,5,false),(5019,5,true)")
+        default = reports.key_rules.defaults()
+        policy = reports.key_rules.defaults()
+        policy['products'] = ['新品']
+        policy['standards']['月度盘点'] = ['5018']
+        self.assertEqual(update(default, policy).json['rules'], policy)
+        self.assertEqual(update(default, default)[1], 400)
+        invalid = reports.key_rules.defaults()
+        invalid['standards']['团购问题'] = ['5019']
+        self.assertEqual(update(policy, invalid)[1], 400)
+        with self.connect(True) as conn, conn.cursor() as cur:
+            self.assertEqual(reports.non_oil_key_settings(cur), policy)
+            with patch('app.non_oil_key_issue_classification_table_available', return_value=True):
+                for sig, cat in [('', '重点商品'), ('new', '月度盘点')]:
+                    reports.persist_non_oil_key_issue_classifications(
+                        cur, {51: {'category': cat, 'source': 'ai'}}, 1, product_signature=sig)
+                result = reports.get_non_oil_key_issue_classification_map(cur, [51])[51]
+                self.assertEqual((result['effective_category'], result['product_signature']), ('月度盘点', 'new'))
 
     def test_manual_key_classification_save_reload_and_ai_protection(self):
         handler = reports.manage_non_oil_key_issue_classifications
