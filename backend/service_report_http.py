@@ -5,16 +5,24 @@ from service_report_data import serialize,chosen,scope
 from service_report_analysis import (load_settings,normalize_settings,save_settings,read_phrases,
     ensure_phrases,behaviors,examples,category_groups)
 from service_report_units import unit_discoveries
+import report_profiles
 
-def register_service_report(app,*,connect,authorize,period,fetch_inputs,fetch_catalog,has_permission,save_workspace,log_usage):
+def register_service_report(app,*,connect,authorize,period,fetch_inputs,fetch_catalog,has_permission,save_workspace,log_usage,resolve_profiles):
     bp=Blueprint('service_report',__name__)
     def context(cur,source):
-        user=authorize(cur)
+        user=authorize(cur,report_type='on_site_service')
         start,end=period('on_site_service',source.get('month',''),dict(source))
+        state=resolve_profiles(cur,'on_site_service',start,end)
+        profile=report_profiles.select(state,source.get('profile_key'),preview=request.method=='GET')
         raw,visits,_=fetch_inputs(cur,user,start,end)
-        catalog=fetch_catalog(cur,user); rows=serialize(raw,catalog); meta=load_settings(cur)
+        if state['matched_key'] != profile['key']:
+            raw=report_profiles.scoped(raw,profile)
+            visits=report_profiles.scoped(visits,profile)
+        catalog=report_profiles.scoped(fetch_catalog(cur,user),profile)
+        rows=serialize(raw,catalog)
+        meta=load_settings(cur,profile['key'])
         return user,rows,visits,catalog,meta
-    def signature(rows,catalog):return fingerprint({'issues':rows,'catalog':catalog})
+    def signature(rows,catalog,meta):return fingerprint({'issues':rows,'catalog':catalog,'profile':meta['profile_key']})
     def response(cur,rows,visits,catalog,meta):
         settings=meta['settings'];selected=chosen(rows,settings);selected_visits=chosen(visits,settings)
         phrases=read_phrases(cur,catalog,settings)
@@ -26,7 +34,7 @@ def register_service_report(app,*,connect,authorize,period,fetch_inputs,fetch_ca
             stations.setdefault(row['station_id'],{'station_id':row['station_id'],'station_name':row['station_name'],'region':row.get('unit_name') or row.get('region'),'issue_count':0})
             if row.get('issue_id'):stations[row['station_id']]['issue_count']+=1
         from safety_report_data import unit_key
-        return jsonify(success=True,meta=meta,settings=settings,data_signature=signature(rows,catalog),
+        return jsonify(success=True,meta=meta,settings=settings,data_signature=signature(rows,catalog,meta),
             issues=selected,catalog=[dict(item,phrase=phrases.get(item['key'],'')) for item in catalog],
             stations=sorted(stations.values(),key=lambda r:(unit_key(r['region']),r['station_name'])),
             summary=scope(selected,selected_visits),modes=[scope(selected,selected_visits,mode) for mode in ('video','onsite')],
@@ -50,7 +58,7 @@ def register_service_report(app,*,connect,authorize,period,fetch_inputs,fetch_ca
             source=(request.get_json(silent=True) or {}) if request.method=='PUT' else request.args
             user,rows,visits,catalog,meta=context(cur,source)
             if request.method=='PUT':
-                if source.get('data_signature')!=signature(rows,catalog):raise ValueError('问题或规范数据已变化，请重新读取后再保存。')
+                if source.get('data_signature')!=signature(rows,catalog,meta):raise ValueError('问题或规范数据已变化，请重新读取后再保存。')
                 settings=normalize_settings(source.get('settings'))
                 old=meta['settings']
                 if settings['station_ids']!=old['station_ids'] and settings['station_ids'] is not None and not set(settings['station_ids'])<={r['station_id'] for r in [*rows,*visits]}:
@@ -77,9 +85,9 @@ def register_service_report(app,*,connect,authorize,period,fetch_inputs,fetch_ca
                         if ids==old[section].get(name):continue
                         allowed=groups[section].get(name,set())
                         if any(i not in allowed or not by_id[i]['issue_photo'] for i in ids):raise ValueError('照片必须来自当前分类的有照片问题。')
-                save_settings(cur,settings,int(source.get('revision',-1)),user)
+                save_settings(cur,settings,int(source.get('revision',-1)),user,meta['profile_key'])
                 save_workspace(cur,'on_site_service',user,section='service_settings')
-                meta=load_settings(cur)
+                meta=load_settings(cur,meta['profile_key'])
             return response(cur,rows,visits,catalog,meta)
         return run(operation)
     @bp.post('/api/inspection-reports/service-analysis')
@@ -88,7 +96,7 @@ def register_service_report(app,*,connect,authorize,period,fetch_inputs,fetch_ca
         def operation(conn,cur):
             user,rows,visits,catalog,meta=context(cur,source)
             if not has_permission(cur,user,'generate_inspection_reports'):raise PermissionError('当前账号无生成AI报告权限，不能调用AI分析。')
-            if source.get('revision')!=meta['revision'] or source.get('data_signature')!=signature(rows,catalog):raise ValueError('配置或数据已变化，请重新读取后再分析。')
+            if source.get('revision')!=meta['revision'] or source.get('data_signature')!=signature(rows,catalog,meta):raise ValueError('配置或数据已变化，请重新读取后再分析。')
             kind=source.get('kind');selected=chosen(rows,meta['settings']);usage=[]
             if kind not in ('phrases','examples','behaviors','units'):raise ValueError('请选择有效的分析任务。')
             conn.commit()  # Do not hold a read transaction during provider calls.

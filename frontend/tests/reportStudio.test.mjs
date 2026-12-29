@@ -38,7 +38,7 @@ test('report choice keeps its handler and now exposes selected state; mobile ret
   assert.match(source,/v-for="tableName in item.target_tables"/)
 })
 
-test('date saving, generation conditions and force action are unchanged',()=>{
+test('date saving and force action require a matching configuration before generation',()=>{
   for(const model of ['reportDateFrom','reportDateTo']){
     const input=elements.find(node=>node.tag==='input'&&expression(node,'model')===model)
     assert.equal(expression(input,'bind','disabled'),'!canGenerateReports || loading')
@@ -48,7 +48,9 @@ test('date saving, generation conditions and force action are unchanged',()=>{
   assert.equal(expression(button,'if'),'canGenerateReports')
   assert.equal(expression(button,'on','click'),'startGeneration({ force: true })')
   assert.equal(normalized(expression(button,'bind','disabled')),
-    'loading || workspaceSaving || templateUnavailable || !validReportDateRange || (isNonOilReport && !!nonOilRectificationError)')
+    'loading || workspaceSaving || templateUnavailable || !profileReady || !configurationReady || (isNonOilReport && !!nonOilRectificationError)')
+  assert.ok(elements.some(node=>node.tag==='ReportVersionPanel'))
+  assert.equal(expression(elements.find(node=>node.tag==='ServiceReportConfig'),'bind','profile-key'),'selectedProfileKey')
 })
 
 test('all six report types expose HTML reading without generation privileges or a legacy type exclusion',()=>{

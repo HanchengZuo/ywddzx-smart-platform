@@ -58,7 +58,7 @@
           <button @click="close" :disabled="working" aria-label="关闭现场服务配置">×</button>
         </header>
         <div class="dialog-toolbar">
-          <span>设置全局共享；保存不调用 AI，重新生成报告后应用。</span
+          <span>{{ preview ? '仅预览所选版本。请先选择与之匹配的日期，再保存或调用 AI。' : '同版本设置全局共享；保存不调用 AI，重新生成报告后应用。' }}</span
           ><button
             v-if="panel !== 'source' && !(panel === 'stages' && selected === 'onsite')"
             :disabled="working || busy || !canGenerate || dirty"
@@ -67,7 +67,7 @@
             {{ analyzing ? '正在分析，历史结果自动复用…' : 'AI准备 / 复用历史结果' }}
           </button>
         </div>
-        <p v-if="!canGenerate && panel !== 'source'" class="hint">
+        <p v-if="!canGenerate && !preview && panel !== 'source'" class="hint">
           可查看和保存人工调整；调用 AI 需要生成AI报告权限。
         </p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -279,7 +279,7 @@
           }}</span>
           <div>
             <button @click="close" :disabled="working">取消</button
-            ><button class="primary" @click="save" :disabled="working || busy || !dirty">
+            ><button v-if="!preview" class="primary" @click="save" :disabled="working || busy || !dirty">
               {{ saving ? '正在保存…' : '保存调整' }}
             </button>
           </div>
@@ -293,6 +293,8 @@ import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue'
 import axios from 'axios'
 import ServiceReportUnits from './ServiceReportUnits.vue'
 const props = defineProps({
+  profileKey: String,
+  preview: Boolean,
   month: String,
   dateFrom: String,
   dateTo: String,
@@ -390,7 +392,7 @@ const selectedIds = computed(() => {
   const key = panel.value === 'photos' ? 'examples' : 'behavior_examples'
   return draft.value[key]?.[selected.value] ?? data.value?.[key]?.[selected.value] ?? []
 })
-const params = () => ({ month: props.month, date_from: props.dateFrom, date_to: props.dateTo })
+const params = () => ({ month: props.month, date_from: props.dateFrom, date_to: props.dateTo, profile_key: props.profileKey })
 const copySettings = (value) => JSON.parse(JSON.stringify(value))
 let controller,
   serial = 0,

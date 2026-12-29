@@ -40,11 +40,11 @@ test('month labels contain no day boundaries; only actual historical months are 
 test('department view hides mutation/history UI and returns before loading mutable panels', () => {
   const source = readFileSync(new URL('../src/views/inspection/ReportGeneratorView.vue', import.meta.url), 'utf8')
   assert.match(source, /<nav v-if="!isDepartmentView" class="studio-workflow"/)
-  assert.match(source, /v-if="!isDepartmentView && \(isQualityMeasurementReport \|\| isSafetyQualityReport \|\| isOnSiteServiceReport \|\| hasIssueLibrary\)/)
+  assert.match(source, /<section v-if="!isDepartmentView && !templateUnavailable" class="report-config-workspace[^>]+>[\s\S]*?<ReportVersionPanel/)
   const earlyReturn = source.slice(source.indexOf('if (isDepartmentView.value) {'), source.indexOf('applyWorkspaceSettings(response.data'))
   assert.match(earlyReturn, /report.value.snapshot\?\.date_from/)
   assert.match(earlyReturn, /return/)
-  assert.doesNotMatch(earlyReturn, /loadSourceOptions|loadSelectionSettings|loadNonOil|axios/)
+  assert.doesNotMatch(earlyReturn, /loadProfiles|loadSourceOptions|loadSelectionSettings|loadNonOil|axios/)
   const exportAction = source.slice(source.indexOf('const exportCurrentReport ='), source.indexOf('const closeExportDialog'))
   assert.match(exportAction, /reportDisplayMode.value === 'ppt'\) return openExportDialog\(\)/)
   assert.match(exportAction, /downloadReportHtml\(document.querySelector\('\.report-document-html'\)/)

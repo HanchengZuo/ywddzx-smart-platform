@@ -17,6 +17,7 @@ import highlights as highlight_data
 import issue_export_download
 from external_standard_status import disabled_standard_ids, require_active_standards
 import checklist_versions as checklist_editions
+import report_profiles
 import checklist_standard_excel as standard_excel
 import internal_standard_excel
 from inspection_registration import parse_standard_selections
@@ -8014,6 +8015,7 @@ def get_quality_report_selection_settings(cur):
 
 
 def get_quality_measurement_standard_options(cur):
+    version_ids = report_profiles.catalog_ids(cur, 'quality_measurement-v1')
     target_tables = {
         QUALITY_MEASUREMENT_REPORT_ONSITE_TABLE,
         QUALITY_MEASUREMENT_REPORT_VIDEO_TABLE,
@@ -8021,7 +8023,7 @@ def get_quality_measurement_standard_options(cur):
     options = []
     for item in fetch_external_standard_map(cur).values():
         table_name = str(sanitize_display_string(item.get("inspection_table_name")) or "").strip()
-        if table_name not in target_tables:
+        if table_name not in target_tables or item.get('checklist_version_id') not in version_ids:
             continue
         detail_text = str(item.get("standard_detail_text") or "").strip()
         options.append(
@@ -8899,6 +8901,9 @@ def save_inspection_report_snapshot(
         else ""
     )
     normalized_report = dict(report or {})
+    if (generation_options or {}).get("config_profile"):
+        profile = check_report_job_profile(cur, report_type, report_month, generation_options)
+        normalized_report["config_profile"] = profile
     normalized_report["workspace_revision"] = int((generation_options or {}).get("workspace_revision") or 0)
     generation_log = report_ai_generation_log()
     if generation_log is not None:
@@ -11027,6 +11032,7 @@ def manage_equipment_analysis():
 
 
 def fetch_equipment_report_catalog(cur, user):
+    version_ids = report_profiles.catalog_ids(cur, 'equipment_facilities-v1')
     clauses=["REPLACE(t.table_name,%s,'')=%s"]
     params=[DISPLAY_REMOVED_STATION_PHRASE,EQUIPMENT_FACILITIES_REPORT_TABLE]
     if not append_inspection_table_scope_filter(cur,user,clauses,params,'t.id',
@@ -11037,7 +11043,8 @@ def fetch_equipment_report_catalog(cur, user):
         physical=get_physical_table_name_by_code(table['table_code'])
         if not physical or not checklist_physical_table_exists(cur,physical):continue
         for row, fields in checklist_editions.report_standard_rows(cur, table['id'], physical, get_checklist_field_meta):
-            rows.append({'external_standard_id':str(row['standard_id']), 'fields':fields})
+            if row.get('checklist_version_id') in version_ids:
+                rows.append({'external_standard_id':str(row['standard_id']), 'fields':fields})
     return rows
 
 
@@ -27926,6 +27933,7 @@ def generate_quality_measurement_report_job(
 
 def fetch_safety_standard_catalog(cur, user):
     """Read all labelled standard fields, not only the registration-visible subset."""
+    version_ids = report_profiles.catalog_ids(cur, 'safety_quality-v1')
     from safety_report_data import TABLES
     clauses = ["REPLACE(t.table_name,%s,'') IN (%s,%s)"]
     params = [DISPLAY_REMOVED_STATION_PHRASE,TABLES['onsite'],TABLES['video']]
@@ -27940,6 +27948,7 @@ def fetch_safety_standard_catalog(cur, user):
         if not physical or not checklist_physical_table_exists(cur,physical): continue
         mode = 'video' if table['checklist_mode']=='online' else 'onsite'
         for row, fields in checklist_editions.report_standard_rows(cur, table['id'], physical, get_checklist_field_meta):
+            if row.get('checklist_version_id') not in version_ids: continue
             standard_id = str(row['standard_id'])
             result.append({'key':mode+':'+standard_id,'mode':mode,'external_standard_id':standard_id,
                 'fields':{'检查表':table['table_name'],'规范ID':standard_id, **fields}})
@@ -28091,8 +28100,9 @@ def generate_on_site_service_report_job(task_id,user_id,report_month,snapshot_sc
         user=get_user_by_id(cur,user_id)
         if not user or not has_permission(cur,user,'view_inspection_reports'):
             raise PermissionError('当前账号无权生成巡检报告。')
-        settings=normalize_settings((generation_options or {}).get('service_settings') or load_settings(cur)['settings'])
-        catalog=fetch_service_report_catalog(cur,user)
+        profile=generation_options['config_profile']
+        settings=normalize_settings(generation_options.get('service_settings') or load_settings(cur,profile['key'])['settings'])
+        catalog=report_profiles.scoped(fetch_service_report_catalog(cur,user),profile)
         raw,visits,_=fetch_service_report_inputs(cur,user,start,end)
         historical,_,history=fetch_service_report_inputs(cur,user,start,end,cumulative=True)
         rows=serialize(raw,catalog);pending=cumulative(historical,history,end,settings)
@@ -29050,6 +29060,13 @@ def run_owned_inspection_report_generation_job(task_id):
     metering_token = set_ai_metering_actor(job.get("requested_by"))
     try:
         report_type = job.get("report_type")
+        options = job.get("generation_options") or {}
+        conn = get_db_connection()
+        try:
+            options["config_profile"] = check_report_job_profile(conn.cursor(), report_type, job["report_month"], options)
+            job["generation_options"] = options
+        finally:
+            conn.close()
         memory_token = begin_report_ai_memory(get_db_connection, task_id, report_type)
         if report_type == REPORT_SNAPSHOT_TYPE_QUALITY_MEASUREMENT:
             generate_quality_measurement_report_job(
@@ -29126,6 +29143,20 @@ def start_inspection_report_generation_job(task_id):
     thread.start()
 
 
+def resolve_report_profiles(cur, report_type, start, end):
+    config = INSPECTION_REPORT_TYPE_CONFIGS[report_type]
+    return report_profiles.resolve(cur, report_type, config["target_tables"], start, end)
+
+
+def check_report_job_profile(cur, report_type, month, options):
+    start, end = resolve_inspection_report_period(report_type, month, options)
+    pinned = options.get("config_profile") or {}
+    profile = report_profiles.select(resolve_report_profiles(cur, report_type, start, end), pinned.get("key"))
+    if pinned and pinned["bindings"] != profile["bindings"]:
+        raise ValueError("检查表版本或字段已变化，请刷新配置后重新生成。")
+    return profile
+
+
 def queue_or_get_inspection_report_job(
     cur,
     user,
@@ -29133,6 +29164,7 @@ def queue_or_get_inspection_report_job(
     report_month,
     force_regenerate=False,
     generation_options=None,
+    profile_key=None,
 ):
     normalized_generation_options = normalize_inspection_report_generation_options(
         generation_options or {}
@@ -29155,6 +29187,10 @@ def queue_or_get_inspection_report_job(
         if cached_report:
             return cached_report, None, False
 
+    profile = report_profiles.select(
+        resolve_report_profiles(cur, report_type, period_start, period_end_exclusive), profile_key
+    )
+    normalized_generation_options["config_profile"] = profile
     lock_key = (
         f"inspection-report:{report_type}:{period_start.isoformat()}:"
         f"{period_end_exclusive.isoformat()}"
@@ -29173,7 +29209,7 @@ def queue_or_get_inspection_report_job(
     normalized_generation_options["workspace_revision"] = get_report_workspace(cur, report_type)["revision"]
     if report_type == REPORT_SNAPSHOT_TYPE_ON_SITE_SERVICE:
         from service_report_analysis import load_settings, normalize_settings
-        normalized_generation_options['service_settings'] = normalize_settings(load_settings(cur)['settings'])
+        normalized_generation_options['service_settings'] = normalize_settings(load_settings(cur,profile['key'])['settings'])
     if report_type == REPORT_SNAPSHOT_TYPE_SAFETY_QUALITY:
         from safety_report_analysis import load_settings, normalize_settings
         from safety_requirements import requirements_signature
@@ -30551,6 +30587,26 @@ def manage_non_oil_key_issue_classifications():
         close_db_resources(cur, conn)
 
 
+@app.get("/api/inspection-reports/config-versions")
+def get_inspection_report_config_versions():
+    kind = request.args.get("report_type", "")
+    if kind not in INSPECTION_REPORT_TYPE_CONFIGS:
+        return jsonify(error="报告类型不存在。"), 400
+    conn = cur = None
+    try:
+        start, end = resolve_inspection_report_period(kind, request.args.get("month", ""), request.args)
+        conn = get_db_connection()
+        cur = conn.cursor()
+        get_authorized_inspection_report_user(cur, report_type=kind)
+        return jsonify(success=True, **resolve_report_profiles(cur, kind, start, end))
+    except (LookupError, PermissionError) as exc:
+        return jsonify(error=str(exc)), 403
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    finally:
+        close_db_resources(cur, conn)
+
+
 @app.route("/api/inspection-reports/generate", methods=["POST"])
 def create_inspection_report_generation_job():
     data = request.get_json(silent=True) or {}
@@ -30578,6 +30634,8 @@ def create_inspection_report_generation_job():
         if data.get("use_saved_configuration") is True:
             saved_dates = get_report_workspace(cur, report_type)["generation_options"]
             if saved_dates.get("date_from") and saved_dates.get("date_to"):
+                if data.get("profile_key") and (month_start, month_end) != resolve_inspection_report_period(report_type, "", saved_dates):
+                    raise ValueError("报告日期已被修改，请刷新后重新匹配专属配置。")
                 raw_generation_options = saved_dates
                 generation_options = normalize_inspection_report_generation_options(saved_dates)
                 month_start, month_end = resolve_inspection_report_period(report_type, "", generation_options)
@@ -30609,6 +30667,7 @@ def create_inspection_report_generation_job():
             report_month,
             force_regenerate,
             generation_options,
+            profile_key=data.get("profile_key"),
         )
         conn.commit()
         if created and job:
@@ -31001,6 +31060,10 @@ def get_quality_measurement_report_summary():
             "job": serialize_inspection_report_job(job),
             "background": bool(job),
         }), (202 if job else 200)
+    except ValueError as exc:
+        if conn:
+            conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 400
     except InspectionReportJobSchemaUnavailable as exc:
         if conn:
             conn.rollback()
@@ -35160,9 +35223,11 @@ register_certificates(
     storage_root=STORAGE_ROOT, file_user=certificate_file_user,
 )
 register_service_report(app,connect=get_db_connection,authorize=get_authorized_inspection_report_user,
+    resolve_profiles=resolve_report_profiles,
     period=resolve_inspection_report_period,fetch_inputs=fetch_service_report_inputs,fetch_catalog=fetch_service_report_catalog,
     has_permission=has_permission,save_workspace=save_report_workspace,log_usage=record_ai_usage_log)
 register_safety_report(app, connect=get_db_connection, authorize=get_authorized_inspection_report_user,
+    resolve_profiles=resolve_report_profiles,
     period=resolve_inspection_report_period, fetch_inputs=fetch_safety_report_inputs,
     has_permission=has_permission, save_workspace=save_report_workspace, log_usage=record_ai_usage_log,
     fetch_topics=fetch_safety_report_topics, fetch_requirements=fetch_safety_requirements, fetch_phrases=fetch_safety_phrases)

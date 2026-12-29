@@ -87,7 +87,7 @@
             v-if="canGenerateReports"
             type="button"
             class="period-generate-btn"
-            :disabled="loading || workspaceSaving || templateUnavailable || !validReportDateRange || (isNonOilReport && !!nonOilRectificationError)"
+            :disabled="loading || workspaceSaving || templateUnavailable || !profileReady || !configurationReady || (isNonOilReport && !!nonOilRectificationError)"
             @click="startGeneration({ force: true })"
           >
             {{ hasReport ? '重新生成报告' : '生成此时间段报告' }}
@@ -129,14 +129,18 @@
       />
     </section>
 
-    <section v-if="!isDepartmentView && (isQualityMeasurementReport || isSafetyQualityReport || isOnSiteServiceReport || hasIssueLibrary) && !templateUnavailable" class="report-config-workspace card-surface" :data-report="selectedReportType">
+    <section v-if="!isDepartmentView && !templateUnavailable" class="report-config-workspace card-surface" :data-report="selectedReportType">
       <header class="report-config-heading">
-        <div><span>REPORT CONFIGURATION</span><h3>{{ currentReportType.name }} · 专属配置</h3><p>所有用户共享最新保存设置；保存不调用 AI，重新生成后应用到报告。</p></div>
+        <div><span>REPORT CONFIGURATION</span><h3>{{ currentReportType.name }} · 专属配置</h3><p>{{ isFinanceReport ? '财务报告按绑定版本的项目、关键环节和管理规范汇总，无需额外设置。' : '同一版本配置由所有用户共享；保存不调用 AI，重新生成后应用到报告。' }}</p></div>
         <span class="shared-config-badge">全局共享</span>
       </header>
-      <div class="report-config-sections">
-    <ServiceReportConfig v-if="isOnSiteServiceReport" :month="selectedMonth" :date-from="reportDateFrom" :date-to="reportDateTo"
-      :generated-at="reportGeneratedAt" :resolve-image="resolveImage" :can-generate="canGenerateReports" :busy="loading"
+      <ReportVersionPanel v-model="profileChoice" :state="profileState" :busy="loading || workspaceSaving || profileLoading"
+        :error="!validReportDateRange ? '请选择有效的报告日期范围。' : profileError || workspaceSaveError"
+        @refresh="loadReportState" />
+      <div v-if="!isFinanceReport && (profileReady || (isOnSiteServiceReport && selectedProfileKey))" class="report-config-sections">
+    <ServiceReportConfig v-if="isOnSiteServiceReport" :key="selectedProfileKey" :profile-key="selectedProfileKey"
+      :preview="!profileReady" :month="selectedMonth" :date-from="reportDateFrom" :date-to="reportDateTo"
+      :generated-at="reportGeneratedAt" :resolve-image="resolveImage" :can-generate="canGenerateReports && profileReady" :busy="loading"
       @change="serviceSettings = $event" @saved="refreshWorkspaceMeta" @photo="openImagePreview($event.issue_photo, `问题 #${$event.issue_id}`)" />
     <SafetyReportConfig v-if="isSafetyQualityReport" :month="selectedMonth"
       :date-from="reportDateFrom" :date-to="reportDateTo" :generated-at="reportGeneratedAt"
@@ -1788,6 +1792,7 @@ import EquipmentReportTopics from '@/components/EquipmentReportTopics.vue'
 import EquipmentReportPhrases from '@/components/EquipmentReportPhrases.vue'
 import SafetyReportConfig from '@/components/SafetyReportConfig.vue'
 import ServiceReportConfig from '@/components/ServiceReportConfig.vue'
+import ReportVersionPanel from '@/components/ReportVersionPanel.vue'
 import ServiceReportHtml from '@/components/ServiceReportHtml.vue'
 import { defaultRectificationPeriod, historicalRectificationPeriod, rectificationPeriodError } from '@/utils/nonOilRectificationPeriod'
 import { reportConfigurationDiffers } from '@/utils/reportConfiguration'
@@ -2081,8 +2086,15 @@ const validReportDateRange = computed(() => Boolean(
   && reportDateTo.value
   && reportDateFrom.value <= reportDateTo.value
 ))
+const profileState = ref(null)
+const profileChoice = ref('')
+const profileError = ref('')
+const profileLoading = ref(false)
+const selectedProfileKey = computed(() => profileChoice.value || profileState.value?.matched_key || '')
+const profileReady = computed(() => Boolean(validReportDateRange.value && !profileLoading.value
+  && selectedProfileKey.value && selectedProfileKey.value === profileState.value?.matched_key))
 const hasSavedReportChanges = computed(() => {
-  if (isDepartmentView.value) return false
+  if (isDepartmentView.value || !profileReady.value) return false
   if (!configurationReady.value || loading.value || workspaceSaving.value) return false
   if (isQualityMeasurementReport.value && (sourceError.value || selectionSettingsError.value || flowClassificationsError.value)) return false
   if (hasIssueLibrary.value && nonOilIssueLibraryError.value) return false
@@ -3741,7 +3753,33 @@ const pollActiveJob = async () => {
   }
 }
 
+const resetProfiles = () => {
+  profileChoice.value = ''
+  profileState.value = null
+  profileError.value = ''
+  profileLoading.value = false
+  serviceSettings.value = null
+  safetySettings.value = null
+}
+
+const loadProfiles = async (requestId) => {
+  profileLoading.value = true
+  try {
+    const { data } = await axios.get('/api/inspection-reports/config-versions', {
+      params: { report_type: selectedReportType.value, month: selectedMonth.value,
+        date_from: reportDateFrom.value, date_to: reportDateTo.value }
+    })
+    if (!data?.success) throw new Error(data?.error || '版本匹配失败')
+    if (requestId === contextRequestId) profileState.value = data
+  } catch (err) {
+    if (requestId === contextRequestId) profileError.value = err?.response?.data?.error || '无法识别检查表版本，请重新匹配。'
+  } finally {
+    if (requestId === contextRequestId) profileLoading.value = false
+  }
+}
+
 const startGeneration = async (options = {}) => {
+  if (!profileReady.value || !configurationReady.value) return
   if (loading.value || workspaceSaving.value || !validReportDateRange.value || templateUnavailable.value || !canGenerateReports.value) return
   if (isNonOilReport.value && nonOilRectificationError.value) return
   if (workspaceSaveError.value) return
@@ -3760,6 +3798,7 @@ const startGeneration = async (options = {}) => {
       month: selectedMonth.value,
       force: options?.force === true,
       use_saved_configuration: true,
+      profile_key: selectedProfileKey.value,
       generation_options: currentDateOptions()
     }
     const response = await axios.post('/api/inspection-reports/generate', payload)
@@ -3787,6 +3826,7 @@ const startGeneration = async (options = {}) => {
 
 const loadReportState = async () => {
   configurationReady.value = false
+  resetProfiles()
   const requestId = ++contextRequestId
   clearPolling()
   activeJob.value = null
@@ -3829,7 +3869,9 @@ const loadReportState = async () => {
       return
     }
     applyWorkspaceSettings(response.data?.workspace || {}, report.value)
-    if (isQualityMeasurementReport.value) {
+    await loadProfiles(requestId)
+    if (requestId !== contextRequestId) return
+    if (profileReady.value && isQualityMeasurementReport.value) {
       await loadSourceOptions({}, {}, requestId)
       if (requestId !== contextRequestId) return
       await loadSelectionSettings()
@@ -3839,7 +3881,7 @@ const loadReportState = async () => {
       resetNonOilIssueLibraryState()
       resetNonOilClassificationState()
       resetNonOilKeyClassificationState()
-    } else if (hasIssueLibrary.value) {
+    } else if (profileReady.value && hasIssueLibrary.value) {
       await loadNonOilIssueLibrary(requestId)
       if (requestId !== contextRequestId) return
       await loadNonOilClassifications(requestId)
@@ -3875,13 +3917,19 @@ const loadReportState = async () => {
 }
 
 const handleReportDateRangeChange = async () => {
-  if (!canGenerateReports.value || !validReportDateRange.value) return
+  if (!canGenerateReports.value) return
   const requestId = ++contextRequestId
   configurationReady.value = false
+  resetProfiles()
+  if (!validReportDateRange.value) return
   if (!await saveReportDateSettings() || requestId !== contextRequestId) return
   syncSelectedMonthFromDateRange()
+  await loadProfiles(requestId)
+  if (requestId !== contextRequestId || !profileReady.value) return
   if (isQualityMeasurementReport.value) {
     await loadSourceOptions({}, {}, requestId)
+    if (requestId !== contextRequestId) return
+    await loadSelectionSettings()
     if (requestId !== contextRequestId) return
     await loadFlowClassifications(requestId)
   } else if (hasIssueLibrary.value) {

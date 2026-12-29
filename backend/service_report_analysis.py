@@ -148,20 +148,21 @@ def normalize_settings(raw):
         result['unit_evidence'][key]=item
     return result
 
-def load_settings(cur):
-    cur.execute('SELECT settings,revision,updated_by_name,updated_at FROM inspection_report_service_settings WHERE id=1')
-    row=cur.fetchone() or {}
-    return {'settings':normalize_settings(row.get('settings') or {}),'revision':row.get('revision',0),
+def load_settings(cur,profile_key):
+    cur.execute("""SELECT settings,revision,updated_by_name,updated_at FROM inspection_report_config_profiles
+                   WHERE report_type='on_site_service' AND profile_key=%s""",(profile_key,))
+    row=cur.fetchone()
+    if not row: raise ValueError('现场服务配置不存在，请重新匹配版本。')
+    return {'profile_key':profile_key,'settings':normalize_settings(row.get('settings') or {}),'revision':row.get('revision',0),
         'updated_by_name':row.get('updated_by_name') or '',
         'updated_at':row['updated_at'].astimezone(ZoneInfo('Asia/Shanghai')).strftime('%Y-%m-%d %H:%M:%S') if row.get('updated_at') else ''}
 
-def save_settings(cur,settings,revision,user):
-    cur.execute('INSERT INTO inspection_report_service_settings(id) VALUES(1) ON CONFLICT DO NOTHING')
-    cur.execute('SELECT revision FROM inspection_report_service_settings WHERE id=1 FOR UPDATE')
-    if cur.fetchone()['revision']!=revision: raise ValueError('配置已被其他用户更新，请重新读取后再保存。')
-    cur.execute('''UPDATE inspection_report_service_settings SET settings=%s,revision=revision+1,updated_by=%s,
-        updated_by_name=%s,updated_at=CURRENT_TIMESTAMP WHERE id=1''',
-        (Json(settings),user['id'],user.get('real_name') or user.get('username') or ''))
+def save_settings(cur,settings,revision,user,profile_key):
+    cur.execute("""UPDATE inspection_report_config_profiles SET settings=%s,revision=revision+1,updated_by=%s,
+        updated_by_name=%s,updated_at=CURRENT_TIMESTAMP
+        WHERE report_type='on_site_service' AND profile_key=%s AND revision=%s""",
+        (Json(settings),user['id'],user.get('real_name') or user.get('username') or '',profile_key,revision))
+    if cur.rowcount != 1: raise ValueError('配置已被其他用户更新，请重新读取后再保存。')
 
 def phrase_context(items):
     return {'kind':'phrases','items':[{'ref':f'R{i+1}','standard_key':row['key'],'fields':row['fields']}

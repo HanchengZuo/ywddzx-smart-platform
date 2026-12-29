@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.4', date: '2026-12-29', title: '六类 AI 报告按检查表版本匹配专属配置',
+    summary: '根据报告日期逐表识别问题版本，展示问题数、日期分布和配置字段。支持切换历史配置；同表跨版本或缺少适配配置时提示原因并停止生成，已有成稿仍可查看和导出。' },
   { version: 'v18.3', date: '2026-12-29', title: '非油重点问题分类规则可配置，修复 PPT 换行乱码',
     summary: '可维护重点商品名单，为月度盘点、商品过期和团购问题配置多个外部规范 ID。保留人工调整，未命中交给 AI。修复月度盘点等页面回车符显示异常。' },
   { version: 'v18.2', date: '2026-12-29', title: '非油检查报告支持导出 Excel 问题清单',

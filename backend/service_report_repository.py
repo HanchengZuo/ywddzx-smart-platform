@@ -30,11 +30,14 @@ def fetch_inputs(cur,user,start,end,*,cumulative=False,removed,table_scope,regio
         clauses.extend(["COALESCE(ins.inspection_date::date,i.created_at::date)>=%s","COALESCE(i.audit_status,'pending')='approved'"])
         params.append(start)
     cur.execute('''SELECT i.id,i.station_id,i.standard_id,i.standard_detail_text,i.description,i.photo_path AS issue_photo,
+        COALESCE(i.checklist_version_id,r.checklist_version_id,ins.checklist_version_id) AS checklist_version_id,
         i.status,i.audit_status,i.audited_at,i.rectification_at,i.review_at,i.review_result,ins.station_manager_signed_at,
         s.station_name,s.region,t.table_name,t.checklist_mode,
         COALESCE(ins.inspection_date::date,i.created_at::date) AS report_date
         FROM issues i JOIN inspections ins ON ins.id=i.inspection_id JOIN stations s ON s.id=i.station_id
-        JOIN inspection_tables t ON t.id=i.inspection_table_id WHERE '''+' AND '.join(clauses)+' ORDER BY i.id',params)
+        JOIN inspection_tables t ON t.id=i.inspection_table_id
+        LEFT JOIN checklist_standard_registry r ON r.standard_id=i.standard_id AND r.inspection_table_id=t.id
+            AND i.checklist_version_id IS NULL WHERE '''+' AND '.join(clauses)+' ORDER BY i.id',params)
     rows=[dict(r) for r in cur.fetchall()]
     if cumulative:
         cur.execute('SELECT issue_id,action_type,to_status,created_at FROM inspection_issue_flow_history WHERE issue_id=ANY(%s) AND created_at<%s ORDER BY created_at,id',([r['id'] for r in rows],end))
@@ -45,6 +48,6 @@ def fetch_inputs(cur,user,start,end,*,cumulative=False,removed,table_scope,regio
     table_allowed=table_scope(cur,user,clauses,params,'ins.inspection_table_id','limit_plan_inspection_table_scope',permissions=permissions)
     region_allowed=region_scope(cur,user,clauses,params,'s.region','limit_plan_station_region_scope',permissions=permissions)
     if not table_allowed or not region_allowed:return rows,[],[]
-    cur.execute('''SELECT DISTINCT ins.station_id,s.station_name,s.region,t.checklist_mode FROM inspections ins
+    cur.execute('''SELECT DISTINCT ins.station_id,s.station_name,s.region,t.checklist_mode,ins.checklist_version_id FROM inspections ins
         JOIN stations s ON s.id=ins.station_id JOIN inspection_tables t ON t.id=ins.inspection_table_id WHERE '''+' AND '.join(clauses)+' ORDER BY ins.station_id,t.checklist_mode',params)
     return rows,[dict(r) for r in cur.fetchall()],[]

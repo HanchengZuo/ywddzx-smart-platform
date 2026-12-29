@@ -262,15 +262,22 @@ class ServicePersistenceTests(unittest.TestCase):
         with conn.cursor() as cur:cur.execute(f'DROP SCHEMA {cls.schema} CASCADE')
         conn.close()
     def setUp(self):
-        with self.connect() as conn,conn.cursor() as cur:cur.execute('TRUNCATE inspection_report_service_settings,inspection_report_ai_memory')
+        with self.connect() as conn,conn.cursor() as cur:
+            cur.execute("""CREATE TABLE IF NOT EXISTS inspection_report_config_profiles
+                (profile_key text PRIMARY KEY,report_type text,settings jsonb,revision int,
+                 updated_by int,updated_by_name text,updated_at timestamptz);
+                TRUNCATE inspection_report_config_profiles,inspection_report_ai_memory;
+                INSERT INTO inspection_report_config_profiles VALUES ('service','on_site_service','{}',0)""")
         self.app=Flask(__name__)
         @self.app.before_request
         def auth():
             if request.headers.get('X-User'):g.user={'id':int(request.headers['X-User']),'real_name':'测试用户'}
-        def authorize(cur):
+        def authorize(cur,report_type):
             if not getattr(g,'user',None):raise PermissionError('请先登录')
             return g.user
         register_service_report(self.app,connect=self.connect,authorize=authorize,
+            resolve_profiles=lambda *args:dict(reason='',matched_key='service',profiles=[
+                dict(key='service',bindings=[dict(version_id=None)])]),
             period=lambda *args:(date(2026,9,1),date(2026,10,1)),fetch_inputs=lambda *args:([raw(),raw(2,'onsite')],[],[]),
             fetch_catalog=lambda *args:catalog(),has_permission=lambda cur,user,key:user['id']==1,
             save_workspace=lambda *args,**kwargs:None,log_usage=lambda *args:None)
@@ -289,6 +296,17 @@ class ServicePersistenceTests(unittest.TestCase):
             self.assertEqual(self.call(method='put',json=request_body).status_code,400)
             self.assertEqual(self.call().json['meta']['revision'],1)
             self.assertEqual(self.call('/api/inspection-reports/service-analysis','post',user=2,json={'kind':'phrases'}).status_code,403)
+    def test_analysis_checks_versioned_signature_before_ai(self):
+        value=self.call().json
+        body=dict(kind='phrases',profile_key='service',revision=0,data_signature=value['data_signature'])
+        with patch('service_report_http.ensure_phrases') as run:
+            url='/api/inspection-reports/service-analysis'
+            for changes in [{'profile_key':'wrong'},{'data_signature':'stale'}]:
+                self.assertEqual(self.call(url,'post',json={**body,**changes}).status_code,400)
+            run.assert_not_called()
+            self.assertEqual(self.call(url,'post',json=body).status_code,200)
+            run.assert_called_once()
+
     def test_outside_scope_and_invalid_photos_cannot_be_saved(self):
         value=self.call().json
         for settings in [{**value['settings'],'station_ids':[999]}, {**value['settings'],'examples':{'暖心服务':[999]}},

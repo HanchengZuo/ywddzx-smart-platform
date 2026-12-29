@@ -1,5 +1,6 @@
 """Safety-only shared configuration. Reads and saves never generate a report."""
 import uuid
+import report_profiles
 from flask import Blueprint, jsonify, request
 from safety_report_data import serialize, scope, period_label, category_rows, focus_topics, focus_topic_options, unit, unit_key, ONSITE_PAGES, VIDEO_PAGES
 from safety_report_analysis import (load_settings, normalize_settings, save_settings, cached_analysis,
@@ -26,12 +27,14 @@ def config_categories(issues, settings, catalog=None):
     return options, focus_options, focus
 
 
-def register_safety_report(app, *, connect, authorize, period, fetch_inputs, has_permission, save_workspace, log_usage, fetch_topics=None, fetch_requirements=None, fetch_phrases=None):
+def register_safety_report(app, *, connect, authorize, period, fetch_inputs, has_permission, save_workspace, log_usage, fetch_topics=None, fetch_requirements=None, fetch_phrases=None, resolve_profiles=None):
     blueprint = Blueprint('safety_report', __name__)
 
     def read_context(cur, source):
         user = authorize(cur)
         start, end = period('safety_quality', source.get('month', ''), dict(source))
+        if resolve_profiles and request.method != 'GET':
+            report_profiles.select(resolve_profiles(cur, 'safety_quality', start, end), 'safety_quality-v1')
         raw, visits, _ = fetch_inputs(cur, user, start, end)
         all_issues = [serialize(row) for row in raw]
         meta = load_settings(cur)
