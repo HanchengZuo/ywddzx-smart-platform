@@ -7,7 +7,7 @@
           :aria-controls="detailId(row.item)" @click="toggle(row.item.standard_id)">
           <span class="record-identity">
             <span class="record-id-label">外部规范ID</span>
-            <strong>{{ row.item.standard_id }}</strong>
+            <strong>{{ standardNumber(row.item.standard_id) }}</strong>
             <span v-if="!$slots.actions || row.status.key === 'historical'" :class="['record-state', row.status.key]">
               {{ row.status.label }}
             </span>
@@ -41,6 +41,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../utils/standardNumber.js'
 import { computed, ref, useId, watch } from 'vue'
 import { presentChecklistStandard } from '../utils/checklistStandardDisplay'
 

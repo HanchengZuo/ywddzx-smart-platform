@@ -48,7 +48,7 @@
             <div ref="scroll" class="rows">
               <button v-for="row in pageItems" :key="row.external_standard_id" type="button" class="record"
                 :aria-current="row === current" @click="select(row)">
-                <span class="line"><b>{{ row.external_standard_id }}</b>
+                <span class="line"><b>{{ standardNumber(row.external_standard_id) }}</b>
                   <span class="state" :class="{ inactive: !row.is_active }">{{ state(row) }}</span>
                 </span>
                 <strong>{{ row.inspection_table_name }}</strong>
@@ -62,7 +62,7 @@
             <button class="back" type="button" @click="showDetail = false">‹ 返回清单</button>
             <div class="detail-head">
               <div class="line">
-                <h3>外部规范 ID {{ current.external_standard_id }}</h3>
+                <h3>外部规范 ID {{ standardNumber(current.external_standard_id) }}</h3>
                 <span class="state" :class="{ inactive: !current.is_active }">{{ state(current) }}</span>
               </div>
               <strong>{{ current.inspection_table_name }}</strong>
@@ -94,6 +94,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../utils/standardNumber.js'
 import { computed, ref, watch } from 'vue'
 import StandardPager from '../views/management/StandardPager.vue'
 import { externalVersion as version, externalState as state } from '../utils/standardLibrary.js'
@@ -115,7 +116,7 @@ const activeCount = computed(() => props.items?.filter(item => item.is_active).l
 const rows = computed(() => (props.items || []).map(item => {
   const values = item.original_fields.map(f => f.value).filter(v => v != null && v !== '')
   const preview = values.join(' · ')
-  const search = [item.external_standard_id, item.inspection_table_name, version(item), preview,
+  const search = [standardNumber(item.external_standard_id), item.inspection_table_name, version(item), preview,
     ...item.original_fields.map(field => field.label)].join(' ').toLowerCase()
   return { ...item, preview, search }
 }))

@@ -172,7 +172,7 @@ class VersionDatabaseTests(unittest.TestCase):
         with self.assertRaises(psycopg2.IntegrityError):
             self.cur.execute(sql.SQL('INSERT INTO {}(standard_id,checklist_version_id) VALUES(%s,%s)').format(sql.Identifier(self.physical)),(standard2,self.v1))
         self.conn.rollback()
-        self.assertGreater(api.get_next_checklist_standard_id(self.cur,{'id':self.table_id},self.physical),standard2)
+        self.assertEqual(api.get_next_checklist_standard_id(self.cur,{'id':self.table_id},self.physical),standard2)
 
     def test_registration_lock_serializes_activation_and_releases_on_rollback(self):
         editions.require_active(self.cur,self.table_id)

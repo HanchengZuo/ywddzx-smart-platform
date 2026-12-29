@@ -1,3 +1,5 @@
+import { standardNumber } from './standardNumber.js'
+
 import { splitStandardIds } from './standardIdFilters.js'
 
 export function exclusionRules(rawIds, rawKeywords) {
@@ -15,7 +17,7 @@ export function previewExclusion(issues, selected, rawIds, rawKeywords) {
   if (active) {
     for (const item of issues) {
       const codes = [item.external_standard_id, ...(item.internal_standard_ids || [])]
-        .filter(code => code != null && ids.has(String(code).toUpperCase()))
+        .filter(code => code != null && ids.has(standardNumber(code).toUpperCase()))
       const description = (item.description || '').toLowerCase()
       const keyword = keywords.find(word => description.includes(word))
       if (!codes.length && !keyword) continue

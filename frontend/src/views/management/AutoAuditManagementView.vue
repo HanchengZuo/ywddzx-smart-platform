@@ -86,7 +86,7 @@
             </div>
             <div class="condition-line">
               <span>外部规范ID</span>
-              <strong>{{ rule.external_standard_id }}</strong>
+              <strong>{{ standardNumber(rule.external_standard_id) }}</strong>
             </div>
             <p v-if="rule.remark">{{ rule.remark }}</p>
             <div class="rule-meta">
@@ -183,11 +183,11 @@
                 <strong>{{ item.station_name || '-' }}</strong>
                 <small>{{ item.inspection_table_name || '-' }}</small>
               </td>
-              <td><span class="standard-chip">{{ item.external_standard_id || '-' }}</span></td>
+              <td><span class="standard-chip">{{ standardNumber(item.external_standard_id) || '-' }}</span></td>
               <td class="description-cell">{{ item.issue_description || '-' }}</td>
               <td>
                 <strong>{{ item.rule_name }}</strong>
-                <small>外部规范ID：{{ item.external_standard_id || '-' }}</small>
+                <small>外部规范ID：{{ standardNumber(item.external_standard_id) || '-' }}</small>
               </td>
               <td><span :class="['decision-chip', item.decision]">{{ decisionLabel(item.decision) }}</span></td>
             </tr>
@@ -237,7 +237,7 @@
 
           <label>
             <span>完整外部规范ID</span>
-            <input v-model.trim="dialog.form.external_standard_id" type="number" min="1" placeholder="例如：1000" />
+            <input v-model.trim="dialog.form.external_standard_id" type="text" placeholder="例如：1000、1A000" />
             <small>只有ID完全相等才会命中，每个ID只能配置一条规则。</small>
           </label>
 
@@ -283,6 +283,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import axios from 'axios'
 
@@ -467,7 +468,7 @@ const openEditDialog = (rule) => {
   dialog.ruleId = rule.id
   dialog.form = {
     rule_name: rule.rule_name || '',
-    external_standard_id: String(rule.external_standard_id || ''),
+    external_standard_id: standardNumber(rule.external_standard_id),
     decision: rule.decision || 'approved',
     is_enabled: Boolean(rule.is_enabled),
     remark: rule.remark || ''

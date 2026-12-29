@@ -590,7 +590,7 @@
         <div class="drawer-header">
           <div>
             <h3>{{ currentRole === 'station_manager' ? '提交整改' : reviewActionText(actionDrawer.item) }}</h3>
-            <p>{{ actionDrawer.item?.station }}｜外部规范ID {{ actionDrawer.item?.standard_id || '暂无' }}</p>
+            <p>{{ actionDrawer.item?.station }}｜外部规范ID {{ standardNumber(actionDrawer.item?.standard_id) || '暂无' }}</p>
           </div>
           <button class="drawer-close" type="button" @click="closeActionDrawer">×</button>
         </div>
@@ -750,6 +750,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import InspectionButton from '@/components/InspectionButton.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'

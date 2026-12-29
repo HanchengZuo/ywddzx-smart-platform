@@ -225,6 +225,7 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
             CREATE TEMP TABLE stations (id int PRIMARY KEY, region text, station_name text,
                 station_manager_name text, station_manager_phone text);
             CREATE TEMP TABLE inspection_tables (id int PRIMARY KEY, table_name text);
+            CREATE TEMP TABLE inspection_inspector_confirmations(inspection_id int, inspector_id int, confirmed_at timestamp);
             CREATE TEMP TABLE inspections (id int PRIMARY KEY, inspector_id int, inspector_completion_status text,
                 sign_status text, station_manager_signed_name text, station_manager_signed_at timestamp,
                 station_manager_signature_path text);
@@ -325,6 +326,23 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
                 excel_rows = api.fetch_issue_export_rows(self.cur, self.actor, export_ids)
                 self.assertEqual([(row['id'], row['status']) for row in excel_rows], [(id_, status) for id_ in ids])
                 self.assertTrue(all('inspection_completion_status' not in row for row in excel_rows))
+
+    def test_two_inspectors_are_auditable_independently_of_record_completion(self):
+        self.cur.execute("""
+            INSERT INTO users VALUES(2,'staff',NULL,'另一位检查人',NULL);
+            UPDATE issues SET inspection_id=1, inspector_id=2 WHERE id=13;
+            INSERT INTO inspection_inspector_confirmations VALUES (1,2,now()),(3,1,now());
+        """)
+        self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, {'status':'待审核'}), [13,12])
+        self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, {'status':'待确认'}), [11])
+        self.assertTrue(self.issue_page(issue_id=13)['items'][0]['can_audit_issue'])
+        self.assertFalse(self.issue_page(issue_id=11)['items'][0]['can_audit_issue'])
+        rows = api.fetch_issue_export_rows(self.cur, self.actor, [11,13])
+        self.assertEqual({r['id']:r['status'] for r in rows},{11:'待确认',13:'待审核'})
+        self.cur.execute('UPDATE issues SET inspector_id=1 WHERE id=13')
+        self.assertEqual(self.issue_page(issue_id=13)['items'][0]['status'], '待确认')
+        self.cur.execute('SELECT inspector_completion_status FROM inspections WHERE id=1')
+        self.assertEqual(self.cur.fetchone()['inspector_completion_status'], '待检查人确认')
 
     def test_batch_issue_ids_are_exact_and_shared_with_export(self):
         ids = '1,11\r\n17，11'

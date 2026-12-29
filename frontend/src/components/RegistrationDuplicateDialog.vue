@@ -8,7 +8,7 @@
     <div class="duplicate-content">
       <p class="duplicate-note">请先核对已有问题。若是不同现象或仍需再次记录，可以继续登记；取消不会清空本次填写的内容。</p>
       <article v-for="(issue, index) in warning.duplicates" :key="index" class="duplicate-issue">
-        <strong>规范 ID {{ issue.standard_id }}</strong>
+        <strong>规范 ID {{ standardNumber(issue.standard_id) }}</strong>
         <span v-if="issue.issue_id">问题 #{{ issue.issue_id }} · {{ issue.registered_at }}</span>
         <p>{{ issue.description ?? '该规范已有登记记录；受数据权限限制，当前账号不能查看其内容。' }}</p>
       </article>
@@ -21,6 +21,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../utils/standardNumber.js'
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 defineProps({ warning: { type: Object, required: true } })
 const emit = defineEmits(['resolve'])

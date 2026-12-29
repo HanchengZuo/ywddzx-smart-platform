@@ -147,6 +147,7 @@ class QueueScopeDatabaseTests(unittest.TestCase):
           CREATE TABLE stations(id int PRIMARY KEY,region text,station_name text,station_manager_name text,
             longitude numeric,latitude numeric);
           INSERT INTO stations VALUES(1,'片区甲','甲站','经理甲',121.5,31.2),(2,'片区乙','乙站','经理乙',121.4,31.3);
+          CREATE TABLE inspection_inspector_confirmations(inspection_id int, inspector_id int, confirmed_at timestamp);
           CREATE TABLE inspections(id int PRIMARY KEY,inspector_id int,sign_status text,
             inspector_completion_status text);
           INSERT INTO inspections VALUES(1,17,'已签名确认','已确认完成');

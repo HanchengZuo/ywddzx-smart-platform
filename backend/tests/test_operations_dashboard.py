@@ -122,6 +122,7 @@ class OperationsDatabaseTest(unittest.TestCase):
         self.cur.execute('''
           CREATE TABLE stations(id int,station_name text,region text);
           CREATE TABLE inspection_tables(id int,table_name text,checklist_mode text);
+          CREATE TABLE inspection_inspector_confirmations(inspection_id int, inspector_id int, confirmed_at timestamp);
           CREATE TABLE inspections(id int,station_id int,inspector_id int,inspection_table_id int,inspection_date date,
             sign_status text,station_manager_signed_at timestamp,station_manager_signature_path text,
             station_manager_signed_name text,quality_accept_source text,inspector_completion_status text);

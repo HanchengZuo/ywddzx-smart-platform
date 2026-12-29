@@ -247,6 +247,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ExternalStandardCard from '@/components/ExternalStandardCard.vue'
@@ -324,7 +325,7 @@ const filteredActiveExternalStandards = computed(() => {
   const keyword = String(desktopStandardFilters.keyword || '').trim().toLowerCase()
   return activeExternalStandards.value.filter((item) => {
     const keywordMatched = !keyword || [
-      item.external_standard_id,
+      standardNumber(item.external_standard_id),
       item.standard_detail_text,
       item.linked_internal_standard_id
     ].join(' ').toLowerCase().includes(keyword)

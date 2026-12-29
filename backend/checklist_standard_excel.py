@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import re
+import standard_numbers
 from unicodedata import east_asian_width
 from datetime import date, datetime, time
 from io import BytesIO
@@ -84,7 +85,8 @@ def make_export(editions, sanitize):
         fields = edition['fields']
         rows = edition['rows']
         labels = ['外部规范ID', *(text(f['field_label']) for f in fields)]
-        values = [[int(r['standard_id']), *(text(r[f['field_key']]) for f in fields)] for r in rows]
+        values = [[standard_numbers.display(r['standard_id']) if int(r['standard_id']) >= standard_numbers.PAGE
+                   else int(r['standard_id']), *(text(r[f['field_key']]) for f in fields)] for r in rows]
         subtitles = [
             (f'{name}    /    v{number}', '15344B', font('FFFFFF', 14, True)),
             (f"{status}    ·    {text(edition['version_name'])}    ·    {len(rows)} 条外部规范",
@@ -286,16 +288,16 @@ def check_existing(cur, physical, version, rows):
     for existing in cur:
         values = tuple(str(existing[key] or '').strip() for key in keys)
         if values in candidates:
-            raise InvalidTemplate(f"第 {candidates[values]} 行与本版本已有规范 {existing['standard_id']} 重复，请移除该行。")
+            raise InvalidTemplate(f"第 {candidates[values]} 行与本版本已有规范 {standard_numbers.display(existing['standard_id'])} 重复，请移除该行。")
 
 
-def append_rows(cur, physical, version, rows, first_id, actor_id):
+def append_rows(cur, physical, version, rows, numbers, actor_id):
     columns = ['standard_id', 'checklist_version_id', *[f['field_key'] for f in version['fields']]]
     query = sql.SQL('INSERT INTO {} ({}) VALUES %s').format(
         sql.Identifier(physical), sql.SQL(', ').join(map(sql.Identifier, columns)))
-    records = [(first_id + offset, version['id'], *values) for offset, (_, values) in enumerate(rows)]
+    records = [(number, version['id'], *values) for number, (_, values) in zip(numbers, rows, strict=True)]
     execute_values(cur, query, records)
     cur.execute('UPDATE inspection_tables SET updated_at=CURRENT_TIMESTAMP WHERE id=%s', (version['inspection_table_id'],))
     cur.execute('''INSERT INTO checklist_version_events(inspection_table_id,checklist_version_id,action,actor_id,detail)
         VALUES (%s,%s,%s,%s,%s)''', (version['inspection_table_id'], version['id'], 'Excel 导入规范', actor_id,
-        Json({'count': len(records), 'first_id': first_id, 'last_id': first_id + len(records) - 1})))
+        Json({'count': len(records), 'first_id': numbers[0], 'last_id': numbers[-1], 'standard_ids': numbers})))

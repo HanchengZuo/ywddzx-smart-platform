@@ -1,3 +1,5 @@
+import { standardNumber } from './standardNumber.js'
+
 export const libraryWire = 'library-v1'
 
 // The API shares the large reference texts and tag definitions across all rows.
@@ -86,7 +88,7 @@ export function externalState(row) {
 
 export function externalSearchIndex(rows) {
   return rows.map(row => [
-    row.external_standard_id, row.inspection_table_name, externalVersion(row), row.standard_detail_text,
+    standardNumber(row.external_standard_id), row.inspection_table_name, externalVersion(row), row.standard_detail_text,
     ...row.linked_internals.map(item => [
       item.internal_standard_id, item.content,
       ...(item.custom_tags || []).map(tag => tag.group_name + ' ' + tag.tag_name)
@@ -127,7 +129,7 @@ export function librarySearchIndex(items, includeDetail = false) {
     item.internal_standard_id, item.content,
     ...item.tags.map(tag => tag.group_name + ' ' + tag.tag_name),
     ...item.linked_externals.map(link => [
-      link.external_standard_id, link.inspection_table_name,
+      standardNumber(link.external_standard_id), link.inspection_table_name,
       includeDetail ? link.standard_detail_text : ''
     ].join(' ').trim())
   ].join(' ').toLowerCase())

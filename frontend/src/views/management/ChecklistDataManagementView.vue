@@ -485,16 +485,16 @@
             <ChecklistStandardList v-else :items="standardState.items" :fields="selectedFields">
               <template #actions="{ item }">
                 <button type="button" role="switch" :aria-checked="item.standard_enabled !== false"
-                  :aria-label="`外部规范 ${item.standard_id} 启用状态`"
+                  :aria-label="`外部规范 ${standardNumber(item.standard_id)} 启用状态`"
                   class="standard-switch" :class="{ enabled: item.standard_enabled !== false }"
                   :disabled="standardBusy" @click="toggleStandard(item)">
                   <span class="switch-track" aria-hidden="true"><span /></span>
                   {{ togglingStandards.has(item.standard_id) ? '保存中' : item.standard_enabled === false ? '已停用' : selectedChecklist.is_active ? '已启用' : '随表恢复' }}
                 </button>
                 <button class="btn btn-secondary btn-sm" type="button" :disabled="standardBusy"
-                  :aria-label="`编辑外部规范 ${item.standard_id}`" @click="startEditStandard(item)">编辑</button>
+                  :aria-label="`编辑外部规范 ${standardNumber(item.standard_id)}`" @click="startEditStandard(item)">编辑</button>
                 <button class="btn btn-danger btn-sm standard-delete" type="button" :disabled="standardBusy"
-                  :aria-label="`删除外部规范 ${item.standard_id}`"
+                  :aria-label="`删除外部规范 ${standardNumber(item.standard_id)}`"
                   @click="deleteStandard(standardState, selectedChecklist.id, selectedFields, item)">
                   {{ standardState.deletingId === item.standard_id ? '删除中' : '删除' }}
                 </button>
@@ -520,7 +520,7 @@
           <div class="standard-dialog-scroll">
             <div class="standard-editor-heading">
               <h4 ref="standardEditorTitleRef" tabindex="-1">{{ isEditingStandard ? '编辑外部规范' : '新增外部规范' }}</h4>
-              <p>{{ isEditingStandard ? `外部规范ID ${standardState.editingStandardId} 不可修改。` : '保存后系统会按检查表号段分配外部规范ID。' }}</p>
+              <p>{{ isEditingStandard ? `外部规范ID ${standardNumber(standardState.editingStandardId)} 不可修改。` : '各版本共用号段，自动顺延。已删除且未被使用的编号可回收，号段用完后按字母扩展。' }}</p>
             </div>
             <div class="standard-form-grid">
               <label v-for="field in standardEditorFields" :key="field.field_key" class="form-field" :class="{ wide: field.wide }">
@@ -547,6 +547,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import axios from 'axios'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import ChecklistStandardList from '../../components/ChecklistStandardList.vue'
@@ -647,7 +648,7 @@ const checklistModeLabel = (value) => {
 const standardIdRangeLabel = (checklist) => {
   const base = Number(checklist?.standard_id_base || checklist?.id * 1000 || 0)
   if (!base) return '-'
-  return `${base}-${base + 999}`
+  return `${base}-${base + 999}，之后 ${base / 1000}A000 起`
 }
 
 const selectedFields = computed(() => selectedVersion.value?.fields || selectedChecklist.value?.fields || [])
@@ -1078,7 +1079,7 @@ const returnToStandardList = async () => {
 
 const toggleStandard = async (item) => {
   if (standardBusy.value) return
-  if (item.standard_enabled !== false && !window.confirm(`单独停用外部规范 ${item.standard_id}？关联的内部规范将永久封存，重新启用也不会恢复。仅需暂停整张表时，请使用「停用检查表」。`)) return
+  if (item.standard_enabled !== false && !window.confirm(`单独停用外部规范 ${standardNumber(item.standard_id)}？关联的内部规范将永久封存，重新启用也不会恢复。仅需暂停整张表时，请使用「停用检查表」。`)) return
   resetStandardNotice()
   togglingStandards.value.add(item.standard_id)
   try {
@@ -1312,7 +1313,7 @@ const finishStandardImport = async ({ count, first_id, last_id }) => {
   } finally {
     standardDialog.importBusy = false
     await returnToStandardList()
-    const ids = count === 1 ? first_id : `${first_id} 至 ${last_id}`
+    const ids = count === 1 ? standardNumber(first_id) : `首号 ${standardNumber(first_id)}，末号 ${standardNumber(last_id)}`
     standardDialog.notice = `已向 v${version.version_number} 导入 ${count} 条规范，外部规范 ID：${ids}。版本启用状态未变。`
   }
 }
@@ -1359,7 +1360,7 @@ const saveStandardEditor = async () => {
 
 const deleteStandard = async (state, checklistId, fields = [], item) => {
   if (!checklistId || !item?.standard_id || standardBusy.value) return
-  const confirmed = window.confirm(`确定删除外部规范ID【${item.standard_id}】吗？`)
+  const confirmed = window.confirm(`确定删除外部规范ID【${standardNumber(item.standard_id)}】吗？`)
   if (!confirmed) return
 
   try {

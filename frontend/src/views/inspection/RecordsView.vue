@@ -331,8 +331,7 @@
                 <th>巡检记录状态</th>
               </tr>
             </thead>
-            <tbody>
-              <template v-for="(batch, batchIndex) in paginatedInspectionGroups" :key="batch.batchKey">
+            <tbody v-for="(batch, batchIndex) in paginatedInspectionGroups" :key="batch.batchKey" class="record-batch">
                 <tr v-if="shouldShowStationDivider(batch, batchIndex)" :key="`${batch.batchKey}-station-divider`"
                   class="station-divider-row">
                   <td colspan="7">
@@ -434,8 +433,9 @@
                   </td>
 
                 </tr>
-              </template>
-              <tr v-if="!loading && paginatedInspectionGroups.length === 0">
+            </tbody>
+            <tbody v-if="loading || !paginatedInspectionGroups.length">
+              <tr v-if="!loading">
                 <td colspan="7" class="empty-row">
                   <div class="empty-state-inline">
                     <div class="empty-state-orb"></div>
@@ -655,7 +655,7 @@
                 </div>
                 <div>
                   <span>规范ID</span>
-                  <strong>{{ issue.standard_id || '-' }}</strong>
+                  <strong>{{ standardNumber(issue.standard_id) || '-' }}</strong>
                 </div>
               </div>
 
@@ -719,6 +719,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import InspectionButton from '@/components/InspectionButton.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
@@ -1167,7 +1168,7 @@ const buildBatchDetailExportHtml = async () => {
         <div class="info-grid compact">
           ${exportInfoItem('登记时间', issue.created_at)}
           ${hideInspectorContactInfo.value ? '' : exportInfoItem('检查人', getInspectorLabel(issue))}
-          ${exportInfoItem('规范ID', issue.standard_id)}
+          ${exportInfoItem('规范ID', standardNumber(issue.standard_id))}
           ${exportInfoItem('整改结果', issue.rectification_result)}
           ${exportInfoItem('整改时间', issue.rectification_at)}
           ${exportInfoItem('问题复核结果', issue.review_result)}

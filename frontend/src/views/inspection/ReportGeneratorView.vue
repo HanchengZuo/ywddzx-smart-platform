@@ -1371,7 +1371,7 @@
             <div v-if="!filteredFlowClassifications.length" class="classification-list-empty">当前筛选条件下没有分类记录。</div>
             <article v-for="item in filteredFlowClassifications" :key="`classification-row-${item.issue_id}`">
               <div class="classification-issue-main">
-                <div class="classification-issue-meta"><b>ID {{ item.issue_id }}</b><span>{{ item.station_name }}</span><span>{{ item.table_name }}</span><span>外部规范ID {{ item.external_standard_id }}</span></div>
+                <div class="classification-issue-meta"><b>ID {{ item.issue_id }}</b><span>{{ item.station_name }}</span><span>{{ item.table_name }}</span><span>外部规范ID {{ standardNumber(item.external_standard_id) }}</span></div>
                 <p>{{ item.description || '暂无问题描述' }}</p>
                 <small v-if="item.reason">分类依据：{{ item.reason }}</small>
               </div>
@@ -1459,7 +1459,7 @@
                 </label>
                 <div class="classification-issue-main">
                   <div class="classification-issue-meta">
-                    <b>ID {{ item.issue_id }}</b><span>{{ item.category_display_name }}</span><span>{{ item.station_name }}</span><span>{{ item.unit_name }}</span><span>{{ item.report_date }}</span><button type="button" class="standard-detail-link" :disabled="!item.standard_detail_text" @click="openStandardDetail(item)">外部规范ID {{ item.external_standard_id || '-' }}</button>
+                    <b>ID {{ item.issue_id }}</b><span>{{ item.category_display_name }}</span><span>{{ item.station_name }}</span><span>{{ item.unit_name }}</span><span>{{ item.report_date }}</span><button type="button" class="standard-detail-link" :disabled="!item.standard_detail_text" @click="openStandardDetail(item)">外部规范ID {{ standardNumber(item.external_standard_id) || '-' }}</button>
                   </div>
                   <p><b v-if="automaticIds.has(Number(item.issue_id))" class="auto-tag">自动剔除</b>{{ item.description || '暂无问题描述' }}</p>
                   <small>{{ item.table_name }}<template v-if="isNonOilReport && item.internal_standard_ids?.length"> · 内部规范ID {{ item.internal_standard_ids.join('、') }}</template></small>
@@ -1503,7 +1503,7 @@
             <div v-if="!filteredNonOilClassifications.length" class="classification-list-empty">当前筛选条件下没有分类记录。</div>
             <article v-for="item in filteredNonOilClassifications" :key="`non-oil-class-row-${item.issue_id}`">
               <div class="classification-issue-main">
-                <div class="classification-issue-meta"><b>ID {{ item.issue_id }}</b><span>{{ item.station_name }}</span><span>{{ item.unit_name }}</span><span>外部规范ID {{ item.external_standard_id || '-' }}</span></div>
+                <div class="classification-issue-meta"><b>ID {{ item.issue_id }}</b><span>{{ item.station_name }}</span><span>{{ item.unit_name }}</span><span>外部规范ID {{ standardNumber(item.external_standard_id) || '-' }}</span></div>
                 <p>{{ item.description || '暂无问题描述' }}</p>
                 <small v-if="item.reason">分类依据：{{ item.reason }}</small>
               </div>
@@ -1540,7 +1540,7 @@
             <div v-if="!filteredNonOilKeyClassifications.length" class="classification-list-empty">当前筛选条件下没有重点问题分类记录。</div>
             <article v-for="item in filteredNonOilKeyClassifications" :key="`non-oil-key-row-${item.issue_id}`">
               <div class="classification-issue-main">
-                <div class="classification-issue-meta"><b>ID {{ item.issue_id }}</b><span>{{ item.station_name }}</span><span>{{ item.unit_name }}</span><span>{{ item.business_category }}</span><span>外部规范ID {{ item.external_standard_id || '-' }}</span></div>
+                <div class="classification-issue-meta"><b>ID {{ item.issue_id }}</b><span>{{ item.station_name }}</span><span>{{ item.unit_name }}</span><span>{{ item.business_category }}</span><span>外部规范ID {{ standardNumber(item.external_standard_id) || '-' }}</span></div>
                 <p>{{ item.description || '暂无问题描述' }}</p>
                 <small v-if="item.reason">判定依据：{{ item.reason }}</small>
               </div>
@@ -1755,6 +1755,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import AiContentBadge from '@/components/AiContentBadge.vue'
@@ -2174,7 +2175,7 @@ const filteredNonOilIssueLibrary = computed(() => {
     if (nonOilIssueLibrarySelectionFilter.value === 'included' && !selected) return false
     if (nonOilIssueLibrarySelectionFilter.value === 'excluded' && selected) return false
     if (!keyword) return true
-    return [item.issue_id, item.station_name, item.unit_name, item.table_name, item.external_standard_id, item.description]
+    return [item.issue_id, item.station_name, item.unit_name, item.table_name, standardNumber(item.external_standard_id), item.description]
       .some((value) => String(value || '').toLowerCase().includes(keyword))
   })
 })
@@ -2214,7 +2215,7 @@ const filteredNonOilClassifications = computed(() => {
   return nonOilClassifications.value.filter((item) => {
     if (nonOilClassificationFilter.value && item.effective_category !== nonOilClassificationFilter.value) return false
     if (!keyword) return true
-    return [item.issue_id, item.station_name, item.unit_name, item.external_standard_id, item.description]
+    return [item.issue_id, item.station_name, item.unit_name, standardNumber(item.external_standard_id), item.description]
       .some((value) => String(value || '').toLowerCase().includes(keyword))
   })
 })
@@ -2237,7 +2238,7 @@ const filteredNonOilKeyClassifications = computed(() => {
   return nonOilKeyClassifications.value.filter((item) => {
     if (nonOilKeyClassificationFilter.value && item.effective_category !== nonOilKeyClassificationFilter.value) return false
     if (!keyword) return true
-    return [item.issue_id, item.station_name, item.unit_name, item.business_category, item.external_standard_id, item.description]
+    return [item.issue_id, item.station_name, item.unit_name, item.business_category, standardNumber(item.external_standard_id), item.description]
       .some((value) => String(value || '').toLowerCase().includes(keyword))
   })
 })
@@ -2254,7 +2255,7 @@ const filteredFlowClassifications = computed(() => {
     if (category === 'pending' && effectiveCategory) return false
     if (category && category !== 'pending' && effectiveCategory !== category) return false
     if (!keyword) return true
-    return [item.issue_id, item.station_name, item.region, item.table_name, item.external_standard_id, item.description]
+    return [item.issue_id, item.station_name, item.region, item.table_name, standardNumber(item.external_standard_id), item.description]
       .some((value) => String(value || '').toLowerCase().includes(keyword))
   })
 })
@@ -2715,7 +2716,7 @@ const openStandardDetail = (item = {}) => {
   if (!item.standard_detail_text) return
   standardDetailPreview.value = {
     visible: true,
-    standardId: item.external_standard_id || '',
+    standardId: standardNumber(item.external_standard_id) || '',
     tableName: item.table_name || '',
     detail: item.standard_detail_text || ''
   }

@@ -108,8 +108,8 @@ def station_intake(core, cur, user, end):
         SELECT (SELECT COUNT(*) FROM monthly_groups) AS onsite_visits,
                (SELECT COALESCE(json_agg(to_char(record_month,'YYYY-MM') ORDER BY record_month DESC),'[]')
                 FROM monthly_groups) AS onsite_months,
-               COUNT(*) FILTER (WHERE ins.inspector_completion_status IS DISTINCT FROM %s) AS pending_confirmation,
-               COUNT(*) FILTER (WHERE ins.inspector_completion_status = %s) AS pending_audit
+               COUNT(*) FILTER (WHERE """ + core.ISSUE_COMPLETION_SQL + """ IS DISTINCT FROM %s) AS pending_confirmation,
+               COUNT(*) FILTER (WHERE """ + core.ISSUE_COMPLETION_SQL + """ = %s) AS pending_audit
         FROM issues i JOIN inspections ins ON ins.id=i.inspection_id AND ins.station_id=i.station_id
         WHERE i.station_id=%s AND i.created_at < %s::date
           AND COALESCE(i.audit_status,'pending')='pending' AND i.status IS DISTINCT FROM '已销毁'""",

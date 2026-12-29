@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.1', date: '2026-12-29', title: '按检查人确认问题，优化巡检记录高亮和外部规范编号',
+    summary: '多人巡检时，本人确认后对应问题即可审核，整表仍需全员确认。悬停巡检月度或站点可高亮整组记录。外部规范按表跨版本顺延，可回收未使用且无关联的已删除编号，号段用完后自动扩展字母编号。' },
   { version: 'v18.0', date: '2026-12-29', title: '巡检规范库支持按内外规范双向查阅',
     summary: '可按外部规范查看所属检查表、版本、规范原文和关联的全部内部规范及标签，也可切回内部规范。系统按账号记住上次视角，不改变巡检登记的规范配置。' },
   { version: 'v17.9', date: '2026-12-28', title: '非油检查报告新增商品抽盘对比，重做检查结果分析',

@@ -3,6 +3,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import re
+import standard_numbers
 
 from itsdangerous import BadData, URLSafeTimedSerializer
 from openpyxl import Workbook, load_workbook
@@ -27,7 +28,7 @@ def format_row(item, groups):
     tags = {}
     for tag in item['custom_tags']:
         tags.setdefault(tag['group_name'], []).append(tag['tag_name'])
-    return [item['internal_standard_id'], item['content'], '、'.join(map(str, links)),
+    return [item['internal_standard_id'], item['content'], '、'.join(map(standard_numbers.display, links)),
             '启用' if item['is_active'] else '停用',
             *['\n'.join(sorted(tags.get(g['group_name'], []))) for g in groups]]
 
@@ -85,7 +86,7 @@ def workbook(items, groups, *, editable):
         labels.append('关联检查表')
         widths.append(48)
         for row, item in zip(rows, items):
-            row.append('\n'.join(f"{link['external_standard_id']} · {link['inspection_table_name']}"
+            row.append('\n'.join(f"{standard_numbers.display(link['external_standard_id'])} · {link['inspection_table_name']}"
                                  for link in item['linked_externals']))
     _write_sheet(sheet, labels, widths, rows)
     sheet.auto_filter.ref = sheet.dimensions
@@ -134,9 +135,9 @@ def _parse(cells, groups, existing, seen_codes, seen_new):
         status = '启用'
     if status not in ('启用', '停用'):
         raise ValueError('状态应为「启用」或「停用」。')
-    ids = _split(links)
+    ids = [standard_numbers.decode(n) for n in _split(links)]
     if not ids or any(not re.fullmatch('[0-9]{1,18}', n) for n in ids):
-        raise ValueError('至少绑定一条外部规范，多个数字 ID 用顿号分隔。')
+        raise ValueError('至少绑定一条外部规范，多个 ID 用顿号分隔。')
     ids = sorted(map(int, ids))
     if len(ids) != len(set(ids)):
         raise ValueError('同一行不能重复绑定相同外部规范。')

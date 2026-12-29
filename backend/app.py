@@ -130,6 +130,7 @@ from passkey_service import (
 )
 from report_ppt_artifacts import build_artifact, attach_export, export_preview_manifest, preview_slide_path, cleanup_artifacts
 import non_oil_results
+import standard_numbers
 from non_oil_report_presentation import (
     build_non_oil_template_presentation,
 )
@@ -1286,6 +1287,15 @@ STATION_ONLINE_3_STATUS_OPTIONS = {"上线", "上线参股模式", "未上线"}
 STATION_MONITORING_STATUS_OPTIONS = {"运行中", "未运行"}
 STATION_STATUS_OPTIONS = {"营业中", "停业"}
 INSPECTION_COMPLETION_PENDING = "待检查人确认"
+
+# Issue queries use i (issue) and ins (inspection). A completed record also covers
+# legacy and automatic completions that have no individual confirmation rows.
+ISSUE_COMPLETION_SQL = """(CASE WHEN EXISTS (
+    SELECT 1 FROM inspection_inspector_confirmations personal
+    WHERE personal.inspection_id = i.inspection_id
+      AND personal.inspector_id = COALESCE(i.inspector_id, ins.inspector_id)
+      AND personal.confirmed_at IS NOT NULL
+) THEN '已确认完成' ELSE ins.inspector_completion_status END)"""
 INSPECTION_COMPLETION_DONE = "已确认完成"
 INSPECTION_COMPLETION_SOURCES = {"manual", "manual_all", "auto", "admin", "signature", "admin_reopen"}
 DEFAULT_INSPECTION_AUTO_COMPLETE_DAYS = 7
@@ -3071,7 +3081,7 @@ def is_standard_id_in_checklist_range(standard_id, standard_id_base):
         value = int(standard_id)
     except (TypeError, ValueError):
         return False
-    return start <= value <= end
+    return standard_numbers.ordinal(value, start) is not None
 
 
 def migrate_checklist_standard_ids_to_base(cur, checklist_row):
@@ -3093,18 +3103,12 @@ def migrate_checklist_standard_ids_to_base(cur, checklist_row):
     rows = cur.fetchall()
     if not rows:
         return
-    if len(rows) > CHECKLIST_STANDARD_ID_BLOCK_SIZE:
-        raise ValueError(
-            f"检查表【{checklist_row['table_name']}】规范数量超过 {CHECKLIST_STANDARD_ID_BLOCK_SIZE} 条，"
-            "无法按当前规范ID号段规则迁移。"
-        )
-
-    if all(range_start <= int(row["standard_id"]) <= range_end for row in rows):
+    if all(is_standard_id_in_checklist_range(row['standard_id'], range_start) for row in rows):
         return
 
     mappings = []
     for index, row in enumerate(rows):
-        new_standard_id = range_start + index
+        new_standard_id = standard_numbers.number_at(range_start, index)
         mappings.append(
             {
                 "row_id": row["id"],
@@ -3631,13 +3635,13 @@ def fetch_management_checklist(cur, inspection_table_id):
 
 
 def normalize_import_standard_id(value):
-    text = str(value or "").strip()
+    text = standard_numbers.decode(value or "")
     if not text:
         raise ValueError("请填写外部规范ID。")
     if re.match(r"^\d+\.0$", text):
         text = text[:-2]
     if not re.match(r"^-?\d+$", text):
-        raise ValueError(f"外部规范ID【{text}】不是有效整数。")
+        raise ValueError(f"外部规范ID【{text}】格式不正确。")
     return int(text)
 
 
@@ -3654,8 +3658,6 @@ def normalize_checklist_import_rows(raw_rows, fields, standard_id_base=None, all
     range_start = range_end = None
     if standard_id_base is not None:
         range_start, range_end = get_checklist_standard_id_bounds(standard_id_base)
-    if len(raw_rows) > CHECKLIST_STANDARD_ID_BLOCK_SIZE:
-        raise ValueError(f"单张检查表最多导入 {CHECKLIST_STANDARD_ID_BLOCK_SIZE} 条规范。")
 
     normalized = []
     seen_ids = set()
@@ -3667,15 +3669,15 @@ def normalize_checklist_import_rows(raw_rows, fields, standard_id_base=None, all
             or row.get("id")
         )
         if raw_standard_id in (None, "") and standard_id_base is not None:
-            standard_id = range_start + index
+            standard_id = standard_numbers.number_at(range_start, index)
         else:
             standard_id = normalize_import_standard_id(raw_standard_id)
-        if standard_id_base is not None and not (range_start <= standard_id <= range_end):
+        if standard_id_base is not None and not is_standard_id_in_checklist_range(standard_id, range_start):
             if not allow_reassign:
                 raise ValueError(
                     f"外部规范ID【{standard_id}】不在当前检查表号段 {range_start}-{range_end} 内。"
                 )
-            standard_id = range_start + index
+            standard_id = standard_numbers.number_at(range_start, index)
         if standard_id in seen_ids:
             raise ValueError(f"导入文件内外部规范ID【{standard_id}】重复。")
         seen_ids.add(standard_id)
@@ -3695,15 +3697,8 @@ def rebase_checklist_standard_rows(rows, source_base, target_base):
     rebased_rows = []
     for index, row in enumerate(sorted(rows, key=lambda item: int(item.get("standard_id") or 0))):
         old_standard_id = int(row.get("standard_id") or 0)
-        if source_start <= old_standard_id <= source_end:
-            offset = old_standard_id - source_start
-        else:
-            offset = index
-        new_standard_id = target_start + offset
-        if new_standard_id > target_end:
-            raise ValueError(
-                f"检查表规范数量超过号段 {target_start}-{target_end} 可容纳范围，无法导入。"
-            )
+        offset = standard_numbers.ordinal(old_standard_id, source_start)
+        new_standard_id = standard_numbers.number_at(target_start, index if offset is None else offset)
         item = dict(row)
         item["standard_id"] = new_standard_id
         rebased_rows.append(item)
@@ -3811,7 +3806,7 @@ def normalize_checklist_standard_payload(data, fields):
     return row
 
 
-def get_next_checklist_standard_id(cur, checklist, physical_table_name):
+def allocate_checklist_standard_ids(cur, checklist, physical_table_name, count, *, claim=False):
     cur.execute(
         """
         SELECT id, standard_id_base
@@ -3829,37 +3824,23 @@ def get_next_checklist_standard_id(cur, checklist, physical_table_name):
         locked_checklist.get("standard_id_base"),
         locked_checklist["id"],
     )
-    range_start, range_end = get_checklist_standard_id_bounds(standard_id_base)
-
     if not checklist_physical_table_exists(cur, physical_table_name):
-        return range_start
+        raise LookupError("检查表数据表不存在。")
 
     cur.execute(
         sql.SQL("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE;").format(
             sql.Identifier(physical_table_name)
         )
     )
-    cur.execute(
-        sql.SQL(
-            """
-            SELECT COALESCE(MAX(standard_id), %s - 1) AS max_standard_id
-            FROM {}
-            WHERE standard_id BETWEEN %s AND %s;
-            """
-        ).format(sql.Identifier(physical_table_name)),
-        (range_start, range_start, range_end),
-    )
-    row = cur.fetchone()
-    next_standard_id = int(row["max_standard_id"] or (range_start - 1)) + 1
+    cur.execute(sql.SQL("SELECT standard_id FROM {}").format(sql.Identifier(physical_table_name)))
+    live = {row['standard_id'] for row in cur.fetchall()}
     if checklist_editions.available(cur):
-        cur.execute('SELECT COALESCE(MAX(standard_id),%s-1) AS n FROM checklist_standard_registry WHERE standard_id BETWEEN %s AND %s', (range_start, range_start, range_end))
-        next_standard_id = max(next_standard_id, int(cur.fetchone()['n']) + 1)
-    if next_standard_id > range_end:
-        raise ValueError(
-            f"该检查表外部规范ID号段 {range_start}-{range_end} 已用完，"
-            f"单张检查表最多维护 {CHECKLIST_STANDARD_ID_BLOCK_SIZE} 条规范。"
-        )
-    return next_standard_id
+        return standard_numbers.allocation(cur, checklist['id'], standard_id_base, live, count, claim=claim)
+    return standard_numbers.plan(standard_id_base, live, set(), count)
+
+
+def get_next_checklist_standard_id(cur, checklist, physical_table_name):
+    return allocate_checklist_standard_ids(cur, checklist, physical_table_name, 1)[0]
 
 
 def get_checklist_standard_reference_counts(cur, inspection_table_id, standard_id):
@@ -3942,6 +3923,9 @@ def build_standard_search_sql(fields, keyword):
     keyword = normalize_text(keyword, 120)
     if not keyword:
         return sql.SQL(""), []
+    decoded = standard_numbers.decode(keyword)
+    if decoded.isdigit() and decoded != keyword:
+        return sql.SQL(" WHERE standard_id = %s"), [int(decoded)]
 
     search_columns = [
         sql.SQL("standard_id::text"),
@@ -4530,23 +4514,10 @@ AUTO_AUDIT_DECISIONS = {"approved", "rejected"}
 
 
 def auto_audit_match_summary(rule):
-    return f"外部规范ID = {rule.get('external_standard_id') or '-'}"
+    return f"外部规范ID = {standard_numbers.display(rule.get('external_standard_id')) or '-'}"
 
 
-def apply_auto_audit_rules_for_inspection(cur, inspection_id):
-    cur.execute(
-        """
-        SELECT inspector_completion_status
-        FROM inspections
-        WHERE id = %s
-        LIMIT 1;
-        """,
-        (inspection_id,),
-    )
-    inspection = cur.fetchone()
-    if not inspection or inspection.get("inspector_completion_status") != INSPECTION_COMPLETION_DONE:
-        return 0
-
+def apply_auto_audit_rules_for_inspection(cur, inspection_id, *, inspector_id=None):
     cur.execute(
         """
         SELECT id, rule_name, external_standard_id, decision
@@ -4574,14 +4545,17 @@ def apply_auto_audit_rules_for_inspection(cur, inspection_id):
             s.station_name,
             t.table_name AS inspection_table_name
         FROM issues i
+        JOIN inspections ins ON ins.id = i.inspection_id
         JOIN stations s ON s.id = i.station_id
         JOIN inspection_tables t ON t.id = i.inspection_table_id
         WHERE i.inspection_id = %s
           AND COALESCE(i.audit_status, 'pending') = 'pending'
+          AND """ + ISSUE_COMPLETION_SQL + """ = %s
+          AND (%s::integer IS NULL OR COALESCE(i.inspector_id, ins.inspector_id) = %s)
         ORDER BY i.id ASC
         FOR UPDATE OF i;
         """,
-        (inspection_id,),
+        (inspection_id, INSPECTION_COMPLETION_DONE, inspector_id, inspector_id),
     )
     issues = cur.fetchall()
     audited_count = 0
@@ -6920,7 +6894,7 @@ def fetch_issue_row_for_response(
             ins.station_manager_signed_name,
             ins.station_manager_signature_path,
             TO_CHAR(ins.station_manager_signed_at, 'YYYY-MM-DD HH24:MI') AS station_manager_signed_at,
-            ins.inspector_completion_status AS inspection_completion_status
+            """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
         FROM issues i
         JOIN inspections ins ON i.inspection_id = ins.id
         JOIN stations s ON i.station_id = s.id
@@ -7326,7 +7300,7 @@ def fetch_issue_export_rows(cur, user, issue_ids, enforce_user_scope=True):
                 i.review_photo_path AS review_photo,
                 i.status,
                 i.audit_status,
-                ins.inspector_completion_status AS inspection_completion_status,
+                """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status,
                 ins.sign_status AS inspection_sign_status,
                 ins.station_manager_signed_at,
                 ins.station_manager_signature_path,
@@ -7346,6 +7320,8 @@ def fetch_issue_export_rows(cur, user, issue_ids, enforce_user_scope=True):
     attach_internal_standard_tags_to_issue_rows(cur, rows, user)
     for row in rows:
         row["status"] = display_issue_status(row)
+        if int(row.get('standard_id') or 0) >= standard_numbers.PAGE:
+            row['standard_id'] = standard_numbers.display(row['standard_id'])
         for key in ("audit_status", "inspection_completion_status", "inspection_sign_status",
                     "station_manager_signed_at", "station_manager_signature_path", "station_manager_signed_name"):
             row.pop(key, None)
@@ -16785,7 +16761,7 @@ def build_internal_system_tags_from_links(linked_externals):
     table_tags = []
     seen_tables = set()
     for link in linked_externals or []:
-        external_id = str(link.get("external_standard_id") or "").strip()
+        external_id = standard_numbers.display(link.get("external_standard_id")).strip()
         if external_id:
             external_tags.append(
                 {
@@ -24438,19 +24414,15 @@ def management_standard_excel(table_id, version_id):
             raise ValueError('版本配置已更新，请刷新清单并重新下载模板。')
         checklist = fetch_management_checklist(cur, table_id)
         physical = get_physical_table_name_by_code(current['table_code'])
-        first_id = get_next_checklist_standard_id(cur, checklist, physical)
-        _, last_allowed = get_checklist_standard_id_bounds(
-            normalize_checklist_standard_id_base(checklist['standard_id_base'], table_id))
-        if first_id + len(rows) - 1 > last_allowed:
-            raise ValueError(f'本检查表号段仅余 {last_allowed - first_id + 1} 个 ID，不能导入 {len(rows)} 条规范。')
         standard_excel.check_existing(cur, physical, current, rows)
+        numbers = allocate_checklist_standard_ids(cur, checklist, physical, len(rows), claim=mode == 'confirm')
         if mode == 'preview':
             return jsonify(success=True, count=len(rows), preview_token=signer.dumps(proof),
                            fields=[f['field_label'] for f in current['fields']],
                            sample=[{'line': line, 'values': values} for line, values in rows[:3]])
-        standard_excel.append_rows(cur, physical, current, rows, first_id, user['id'])
+        standard_excel.append_rows(cur, physical, current, rows, numbers, user['id'])
         conn.commit()
-        return jsonify(success=True, count=len(rows), first_id=first_id, last_id=first_id + len(rows) - 1)
+        return jsonify(success=True, count=len(rows), first_id=numbers[0], last_id=numbers[-1])
     except RequestEntityTooLarge:
         raise
     except PermissionError as exc:
@@ -24482,7 +24454,7 @@ def create_management_checklist_standard(inspection_table_id):
             cur, inspection_table_id, version_id=data.get('version_id')
         )
         row = normalize_checklist_standard_payload(data, fields)
-        row["standard_id"] = get_next_checklist_standard_id(cur, checklist, physical_table_name)
+        row["standard_id"] = allocate_checklist_standard_ids(cur, checklist, physical_table_name, 1, claim=True)[0]
 
         columns = ["standard_id", *[field["field_key"] for field in fields]]
         if checklist.get('version_id'):
@@ -24512,7 +24484,7 @@ def create_management_checklist_standard(inspection_table_id):
         return jsonify(
             {
                 "success": True,
-                "message": f"外部规范数据已新增，系统生成外部规范ID {row['standard_id']}。",
+                "message": f"外部规范数据已新增，系统生成外部规范ID {standard_numbers.display(row['standard_id'])}。",
                 "standard_id": row["standard_id"],
             }
         )
@@ -26767,7 +26739,7 @@ def get_my_issues():
                     ins.station_manager_signed_name,
                     ins.station_manager_signature_path,
                     TO_CHAR(ins.station_manager_signed_at, 'YYYY-MM-DD HH24:MI') AS station_manager_signed_at,
-                    ins.inspector_completion_status AS inspection_completion_status
+                    """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
                 FROM issues i
                 JOIN inspections ins ON i.inspection_id = ins.id
                 LEFT JOIN users issue_inspector ON issue_inspector.id = COALESCE(i.inspector_id, ins.inspector_id)
@@ -26870,7 +26842,7 @@ def get_my_issues():
                     i.audited_by,
                     TO_CHAR(i.audited_at, 'YYYY-MM-DD HH24:MI') AS audited_at,
                     ins.sign_status AS inspection_sign_status,
-                    ins.inspector_completion_status AS inspection_completion_status,
+                    {ISSUE_COMPLETION_SQL} AS inspection_completion_status,
                     i.inspection_table_id,
                     i.quality_review_handoff_id,
                     i.non_oil_review_stage, i.non_oil_review_event_id,
@@ -27229,7 +27201,7 @@ def normalize_issue_list_filters(source):
             "inspection_table_name",
             "inspectionTableName",
         ),
-        "standard_id": id_values("standard_id", "standardId"),
+        "standard_id": list(dict.fromkeys(map(standard_numbers.decode, id_values("standard_id", "standardId")))),
         "internal_standard_id": id_values("internal_standard_id", "internalStandardId"),
         "standard_detail": first_value("standard_detail", "standardDetail"),
         "standard_tags": _issue_list_source_values(source, "standard_tags", "standardTags"),
@@ -27410,7 +27382,7 @@ def append_issue_list_status_filter(where_clauses, params, statuses, audit_statu
         condition = f"{audit_status_sql} = 'pending'"
         if len(before_audit) == 1:
             comparison = "=" if "待审核" in before_audit else "IS DISTINCT FROM"
-            condition += f" AND ins.inspector_completion_status {comparison} %s"
+            condition += f" AND {ISSUE_COMPLETION_SQL} {comparison} %s"
             params.append(INSPECTION_COMPLETION_DONE)
         branches.append(condition)
     if "已销毁" in selected:
@@ -27601,7 +27573,7 @@ def get_issues():
                     ins.station_manager_signed_name,
                     ins.station_manager_signature_path,
                     TO_CHAR(ins.station_manager_signed_at, 'YYYY-MM-DD HH24:MI') AS station_manager_signed_at,
-                    ins.inspector_completion_status AS inspection_completion_status
+                    """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
                 FROM issues i
                 JOIN inspections ins ON i.inspection_id = ins.id
                 JOIN stations s ON i.station_id = s.id
@@ -30004,7 +29976,7 @@ def match_non_oil_rules(cur, rows, rules, codes=None):
     matched = set()
     for row in rows:
         description = (row.get("description") or "").lower()
-        if (str(row.get("standard_id") or "") in ids
+        if (standard_numbers.display(row.get("standard_id")) in ids
                 or not ids.isdisjoint(codes.get(row["id"], ()))
                 or any(word in description for word in words)):
             matched.add(row["id"])
@@ -30962,7 +30934,7 @@ def audit_issue(issue_id):
                 ins.station_manager_signed_name,
                 ins.station_manager_signature_path,
                 ins.station_manager_signed_at,
-                ins.inspector_completion_status AS inspection_completion_status
+                """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
             FROM issues i
             JOIN inspections ins ON ins.id = i.inspection_id
             JOIN stations s ON s.id = i.station_id
@@ -30977,7 +30949,7 @@ def audit_issue(issue_id):
         if is_issue_inspection_signed(issue):
             return jsonify({"success": False, "error": "该问题所属检查表已完成站经理签字确认，不能继续审核。"}), 403
         if not is_issue_inspection_completion_done(issue):
-            return jsonify({"success": False, "error": "该问题所属巡检记录仍在等待检查人确认，暂不能审核。"}), 400
+            return jsonify({"success": False, "error": "该问题仍在等待检查人确认，暂不能审核。"}), 400
 
         can_view_all = can_view_all_inspection_issues(cur, user) or can_view_region_inspection_issues(cur, user)
         can_view_own = can_view_own_inspection_issues(cur, user)
@@ -31512,7 +31484,7 @@ def update_issue(issue_id):
                 ins.station_manager_signed_name,
                 ins.station_manager_signature_path,
                 ins.station_manager_signed_at,
-                ins.inspector_completion_status AS inspection_completion_status
+                """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
             FROM issues i
             JOIN inspections ins ON i.inspection_id = ins.id
             JOIN stations s ON s.id = i.station_id
@@ -31825,7 +31797,7 @@ def delete_issue(issue_id):
                 ins.station_manager_signed_name,
                 ins.station_manager_signature_path,
                 ins.station_manager_signed_at,
-                ins.inspector_completion_status AS inspection_completion_status
+                """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
             FROM issues i
             JOIN inspections ins ON i.inspection_id = ins.id
             JOIN stations s ON s.id = i.station_id
@@ -31938,7 +31910,7 @@ def complete_inspection_by_inspector(inspection_id):
             JOIN stations s ON ins.station_id = s.id
             JOIN inspection_tables t ON ins.inspection_table_id = t.id
             WHERE ins.id = %s
-            LIMIT 1;
+            FOR UPDATE OF ins;
             """,
             (inspection_id,),
         )
@@ -31961,6 +31933,7 @@ def complete_inspection_by_inspector(inspection_id):
             progress = fetch_inspection_completion_progress(cur, [inspection_id]).get(int(inspection_id), progress)
             message = "所有检查人均已确认，本检查表已确认完成。"
         else:
+            apply_auto_audit_rules_for_inspection(cur, inspection_id, inspector_id=current_user_id)
             cur.execute(
                 """
                 UPDATE inspections
@@ -32248,9 +32221,9 @@ def normalize_auto_audit_rule_payload(data):
 
     external_standard_id = data.get("external_standard_id", data.get("match_value"))
     try:
-        external_standard_id = int(str(external_standard_id).strip())
+        external_standard_id = int(standard_numbers.decode(external_standard_id))
     except (TypeError, ValueError):
-        raise ValueError("外部规范ID必须是完整数字。")
+        raise ValueError("请输入完整的外部规范ID。")
     if external_standard_id <= 0:
         raise ValueError("外部规范ID必须大于 0。")
 
@@ -34217,7 +34190,7 @@ def get_inspection_issues(inspection_id):
                 ins.station_manager_signed_name,
                 ins.station_manager_signature_path,
                 TO_CHAR(ins.station_manager_signed_at, 'YYYY-MM-DD HH24:MI') AS station_manager_signed_at,
-                ins.inspector_completion_status AS inspection_completion_status
+                """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
             FROM issues i
             JOIN inspections ins ON i.inspection_id = ins.id
             JOIN inspection_tables t ON i.inspection_table_id = t.id

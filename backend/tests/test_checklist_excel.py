@@ -146,11 +146,22 @@ class ImportIntegrationTest(unittest.TestCase):
         self.addCleanup(conn.close)
         with conn, conn.cursor() as cur:
             cur.execute('''CREATE TABLE users(id integer PRIMARY KEY, real_name text, username text);
+                CREATE TABLE issues(standard_id bigint);
+                CREATE TABLE inspection_internal_standard_links(external_standard_id bigint);
+                CREATE TABLE inspection_auto_audit_rules(external_standard_id bigint);
+                CREATE TABLE inspection_auto_audit_logs(external_standard_id bigint);
+                CREATE TABLE station_score_adjustments(standard_id bigint);
+                CREATE TABLE inspection_report_safety_requirements(external_standard_id text);
+                CREATE TABLE external_standard_status(standard_id bigint);
                 INSERT INTO users VALUES (17, '管理员', 'test');
                 CREATE TABLE inspection_tables(id integer PRIMARY KEY, table_code text, table_name text,
                     checklist_mode text, standard_id_base integer, description text, is_active boolean,
                     created_at timestamp, updated_at timestamp);
                 CREATE TABLE inspection_table_qa_test(standard_id bigint UNIQUE, topic text, notes text);''')
+            from importlib import import_module
+            migration = import_module('migrations.versions.20261229_002_standard_usage')
+            with patch.object(migration.op, 'execute', side_effect=cur.execute):
+                migration.upgrade()
             cur.execute((Path(__file__).parents[1] / 'checklist_version_schema.sql').read_text())
             cur.execute('''INSERT INTO inspection_tables(id,table_code,table_name,standard_id_base,is_active,active_version_id)
                 VALUES(13,'qa_test','质量检查',13000,true,1);
@@ -193,17 +204,27 @@ class ImportIntegrationTest(unittest.TestCase):
                 self.assertEqual(cur.fetchone()['n'], 1)
             result = upload(data, token)
             self.assertEqual(result.status_code, 200, result.json)
-            self.assertEqual((result.json['first_id'], result.json['last_id']), (13002, 13003))
+            self.assertEqual((result.json['first_id'], result.json['last_id']), (13001, 13002))
             self.assertEqual(upload(data, token).status_code, 400)
             self.assertIn('重复', upload(data).json['error'])
             with conn, conn.cursor() as cur:
                 cur.execute('SELECT standard_id,checklist_version_id FROM checklist_standard_registry WHERE NOT is_deleted ORDER BY 1')
-                self.assertEqual([tuple(r.values()) for r in cur.fetchall()], [(13000, 1), (13002, 2), (13003, 2)])
+                self.assertEqual([tuple(r.values()) for r in cur.fetchall()], [(13000, 1), (13001, 2), (13002, 2)])
                 cur.execute('SELECT active_version_id FROM inspection_tables')
                 self.assertEqual(cur.fetchone()['active_version_id'], 1)
-                cur.execute('SELECT actor_id, detail FROM checklist_version_events')
-                self.assertEqual(cur.fetchall(), [{'actor_id': 17, 'detail': {'count': 2, 'first_id': 13002, 'last_id': 13003}}])
+                cur.execute("SELECT actor_id, detail FROM checklist_version_events WHERE action='Excel 导入规范'")
+                self.assertEqual(cur.fetchone()['detail']['standard_ids'], [13001, 13002])
+                cur.execute("SELECT detail FROM checklist_version_events WHERE action='回收未使用规范编号'")
+                self.assertEqual(cur.fetchone()['detail']['archived_data']['topic'], '预留')
+                cur.execute('''INSERT INTO issues VALUES(13002);
+                    UPDATE issues SET standard_id=13001;
+                    DELETE FROM issues;
+                    DELETE FROM inspection_table_qa_test WHERE standard_id IN (13001,13002);''')
+                self.assertEqual(api.get_next_checklist_standard_id(cur, {'id': 13}, 'inspection_table_qa_test'), 13003)
                 cur.execute("INSERT INTO inspection_table_qa_test VALUES (13998,'号段测试','',1)")
-            too_many = upload(fill(template, {'A2': '行一', 'A3': '行二'}))
-            self.assertEqual(too_many.status_code, 400)
-            self.assertIn('仅余 1 个 ID', too_many.json['error'])
+            overflow = fill(template, {'A2': '行一', 'A3': '行二'})
+            preview = upload(overflow)
+            result = upload(overflow, preview.json['preview_token'])
+            self.assertEqual(result.status_code, 200, result.json)
+            self.assertEqual(result.json['first_id'], 13999)
+            self.assertEqual(api.standard_numbers.display(result.json['last_id']), '13A000')

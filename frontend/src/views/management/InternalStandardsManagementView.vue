@@ -107,7 +107,7 @@
             :key="link.external_standard_id" type="button"
             :title="'查看关联此 ID 的全部内部规范：' + owners.get(link.external_standard_id).join('、')"
             @click="trace(link.external_standard_id)">
-            <b>{{ link.external_standard_id }}</b>{{ link.inspection_table_name || '未知检查表' }}
+            <b>{{ standardNumber(link.external_standard_id) }}</b>{{ link.inspection_table_name || '未知检查表' }}
             <span v-if="owners.get(link.external_standard_id).length > 1">共用 {{ owners.get(link.external_standard_id).length }}</span>
           </button>
           <button v-if="item.linked_externals.length > 4" type="button" :aria-expanded="expanded.has(item.id)"
@@ -262,6 +262,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import axios from 'axios'
 import UnboundExternalStandards from '../../components/UnboundExternalStandards.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'

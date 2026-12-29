@@ -197,7 +197,7 @@
             </div>
           </article>
           <article v-for="link in activeStandard.linked_externals" :key="link.external_standard_id" class="reference">
-            <h5><span>外部 ID {{ link.external_standard_id }}</span>{{ link.inspection_table_name || '未知检查表' }}<template v-if="link.version_number"> · V{{ link.version_number }}</template></h5>
+            <h5><span>外部 ID {{ standardNumber(link.external_standard_id) }}</span>{{ link.inspection_table_name || '未知检查表' }}<template v-if="link.version_number"> · V{{ link.version_number }}</template></h5>
             <dl v-if="link.standard_detail_text">
               <div v-for="(field, index) in detailFields(link.standard_detail_text)" :key="index">
                 <dt v-if="field.label">{{ field.label }}</dt><dd>{{ field.value }}</dd>
@@ -214,6 +214,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import axios from 'axios'
 import UnboundExternalStandards from '../../components/UnboundExternalStandards.vue'
 import { downloadStandardFile } from '../../utils/standardDownload.js'
@@ -272,7 +273,7 @@ const filtersOpen = ref(!isMobile.value)
 const tagFilters = reactive({})
 
 const linksFor = item => (isExternal.value ? item.linked_internals : item.linked_externals) || []
-const displayId = item => isExternal.value ? item.external_standard_id : item.internal_standard_id
+const displayId = item => isExternal.value ? standardNumber(item.external_standard_id) : item.internal_standard_id
 const linkedCount = computed(() => standards.value.filter(item => linksFor(item).length).length)
 const filterableTagGroups = computed(() => isExternal.value ? [] : tagGroups.value.filter(group => group.is_filterable))
 const activeFilterCount = computed(() => Number(Boolean(status.value)) + (isExternal.value
@@ -414,7 +415,7 @@ const buildExportExternalLinks = (item) => {
   }
   return links.map((link) => `
     <span class="external-tag">
-      ${escapeHtml(link.external_standard_id || '-')} · ${escapeHtml(link.inspection_table_name || '未知检查表')}
+      ${escapeHtml(standardNumber(link.external_standard_id) || '-')} · ${escapeHtml(link.inspection_table_name || '未知检查表')}
     </span>
   `).join('')
 }

@@ -1,7 +1,7 @@
 <template>
-  <button v-if="external && (item.standard_id || item.standard_detail_text)" type="button"
-    class="code external" aria-haspopup="dialog" :title="'查看外部规范 ' + (item.standard_id || '详情')"
-    @click="$emit('open', item)">{{ item.standard_id || '查看详情' }}</button>
+  <button v-if="external && (standardNumber(item.standard_id) || item.standard_detail_text)" type="button"
+    class="code external" aria-haspopup="dialog" :title="'查看外部规范 ' + (standardNumber(item.standard_id) || '详情')"
+    @click="$emit('open', item)">{{ standardNumber(item.standard_id) || '查看详情' }}</button>
   <div v-else-if="!external && cards.length" class="codes">
     <button v-for="card in expanded ? cards : cards.slice(0, limit)" :key="card.code"
       type="button" class="code" aria-haspopup="dialog" :class="{ archived: card.is_active === false }"
@@ -14,6 +14,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../utils/standardNumber.js'
 import { computed, ref } from 'vue'
 
 const props = defineProps({ item: { type: Object, required: true }, external: Boolean })

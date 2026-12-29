@@ -1,7 +1,7 @@
 <template>
   <article class="external-standard-card">
     <div class="external-standard-top">
-      <span class="external-standard-id">外部规范ID {{ standard.external_standard_id }}</span>
+      <span class="external-standard-id">外部规范ID {{ standardNumber(standard.external_standard_id) }}</span>
       <div class="external-standard-badges">
         <em :class="{ linked: standard.is_active }">{{ standard.table_active === false ? '整表已停用' : standard.is_active ? '启用' : standard.standard_enabled === false ? '规范已停用' : '所属版本未启用' }}</em>
         <em class="external-standard-link" :class="{ linked: standard.linked_internal_standard_id }">
@@ -15,6 +15,7 @@
   </article>
 </template>
 <script setup>
+import { standardNumber } from '../utils/standardNumber.js'
 defineProps({ standard: { type: Object, required: true }, compact: Boolean })
 </script>
 <style scoped>

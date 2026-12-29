@@ -289,6 +289,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import RegisterStandardSummary from '@/components/RegisterStandardSummary.vue'
 import InspectionPhotoUpload from '@/components/InspectionPhotoUpload.vue'
@@ -489,7 +490,7 @@ const getStandardSearchValues = (item = {}) => {
     const fieldValues = Object.values(item.field_values || {})
     const tagValues = (item.tags || []).flatMap((tag) => [tag.group_name, tag.tag_name])
     const linkedValues = (item.linked_externals || []).flatMap((link) => [
-      link.external_standard_id,
+      standardNumber(link.external_standard_id),
       link.inspection_table_name,
       link.standard_detail_text
     ])
@@ -505,7 +506,7 @@ const getStandardSearchValues = (item = {}) => {
     ].filter((value) => value !== null && value !== undefined)
   }
 
-  return Object.entries(item)
+  return Object.entries({ ...item, standard_id: standardNumber(item.standard_id) })
     .filter(([key, value]) => !STANDARD_SEARCH_EXCLUDED_KEYS.has(key) && value !== null && value !== undefined)
     .map(([, value]) => value)
 }

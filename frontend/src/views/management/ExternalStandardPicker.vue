@@ -29,7 +29,7 @@
               @change="selected.has(key(item)) ? remove(item) : add([item])" />
             <span>
               <span class="line">
-                <b>{{ key(item) }}</b>{{ item.inspection_table_name }}
+                <b>{{ standardNumber(key(item)) }}</b>{{ item.inspection_table_name }}
                 <small v-if="item.version_number">V{{ item.version_number }}</small>
                 <em v-if="item.is_active === false || item.standard_enabled === false">未启用</em>
               </span>
@@ -64,13 +64,13 @@
       <div class="scroll">
         <div v-if="removed.length" class="removed">
           <div v-for="item in removed" :key="key(item)" class="line">
-            <s>{{ key(item) }} · {{ item.inspection_table_name }}</s>
+            <s>{{ standardNumber(key(item)) }} · {{ item.inspection_table_name }}</s>
             <button type="button" @click="add([item])">撤销解除</button>
           </div>
         </div>
         <div v-for="item in chosenItems" :key="key(item)" class="linked">
           <div class="line">
-            <b>{{ key(item) }}</b><small v-if="!original.has(key(item))">新增</small>
+            <b>{{ standardNumber(key(item)) }}</b><small v-if="!original.has(key(item))">新增</small>
             <small v-if="peers(item).length">与 {{ peers(item).length }} 条共用</small>
             <button type="button" :aria-label="'移除 ' + key(item)" @click="remove(item)">移除</button>
           </div>
@@ -87,6 +87,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import { computed, ref, watch } from 'vue'
 import StandardPager from './StandardPager.vue'
 
@@ -118,7 +119,7 @@ const matches = computed(() => {
     if (scope.value === 'free' && item.linked_internals?.length) return false
     if (scope.value === 'shared' && !peers(item).length) return false
     if (scope.value === 'selected' && !selected.value.has(key(item))) return false
-    return !query || [key(item), item.inspection_table_name, item.standard_detail_text, item.linked_internal_standard_id]
+    return !query || [standardNumber(key(item)), item.inspection_table_name, item.standard_detail_text, item.linked_internal_standard_id]
       .join(' ').toLowerCase().includes(query)
   })
 })

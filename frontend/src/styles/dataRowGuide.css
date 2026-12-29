@@ -18,4 +18,12 @@ tr.data-row-guide:has(:focus-visible) > :is(td, th) {
   tr.data-row-guide:hover > :is(td, th) {
     --row-guide-active-shadow: var(--row-guide-shadow);
   }
+
+  /* A rowspan belongs to the whole station/month, not just its first row. */
+  .record-batch:has(> tr > .batch-merged-cell:hover) > tr.data-row-guide > td {
+    --row-guide-active-shadow: var(--row-guide-shadow);
+  }
+  .record-batch:has(> tr > .batch-merged-cell:hover) > tr.data-row-guide > td:not(.batch-merged-cell) {
+    --row-guide-marker: inset 0 0 transparent;
+  }
 }

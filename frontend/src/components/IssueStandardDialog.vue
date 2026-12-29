@@ -3,13 +3,13 @@
     @click.self="standardDialog.close()" @close="detail = null">
     <div v-if="detail">
       <div class="image-modal-header">
-        <span id="standard-title">{{ detail.card ? '内部规范' : '外部规范' }} · {{ detail.card?.code || detail.item.standard_id }}</span>
+        <span id="standard-title">{{ detail.card ? '内部规范' : '外部规范' }} · {{ detail.card?.code || standardNumber(detail.item.standard_id) }}</span>
         <button class="close-btn" type="button" aria-label="关闭规范详情" @click="standardDialog.close()">×</button>
       </div>
       <div class="standard-detail-modal-body">
         <div v-if="detail.card" class="standard-detail-section">
           <div class="standard-detail-section-head">
-            <span>{{ detail.item.internal_standard_id ? '问题登记时记录的内部规范' : '当前关联外部规范 ' + detail.item.standard_id + '，非登记时选定' }}</span>
+            <span>{{ detail.item.internal_standard_id ? '问题登记时记录的内部规范' : '当前关联外部规范 ' + standardNumber(detail.item.standard_id) + '，非登记时选定' }}</span>
             <span v-if="detail.card.is_active === false">已停用</span>
           </div>
           <div class="standard-detail-card internal">
@@ -42,6 +42,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../utils/standardNumber.js'
 import { computed, ref, shallowRef } from 'vue'
 import { parseStandardDetailText } from '@/utils/standardDetail'
 

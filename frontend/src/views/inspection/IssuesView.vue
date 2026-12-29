@@ -813,7 +813,7 @@
                       <div v-for="standard in filteredEditStandards" :key="getEditStandardIdentity(standard)"
                         class="search-select-option" @click="selectEditStandard(standard)">
                         <div class="option-main">
-                          {{ standard.standard_id }}｜{{ getEditStandardTitle(standard) }}
+                          {{ standardNumber(standard.standard_id) }}｜{{ getEditStandardTitle(standard) }}
                         </div>
                         <div class="option-sub option-table-name">{{ standard.inspection_table_display_name || standard.inspection_table_name || '未关联外部检查表' }}
                         </div>
@@ -1081,6 +1081,7 @@
 </template>
 
 <script setup>
+import { standardNumber } from '../../utils/standardNumber.js'
 import InspectionButton from '@/components/InspectionButton.vue'
 import IssueStandardIds from '@/components/IssueStandardIds.vue'
 import StandardIdFilter from '@/components/StandardIdFilter.vue'
@@ -1705,7 +1706,7 @@ const getStandardIdParts = (item = {}) => {
   parts.push({
     type: 'external',
     label: '外部',
-    value: item?.standard_id || '暂无'
+    value: standardNumber(item?.standard_id) || '暂无'
   })
   return parts
 }
@@ -1784,7 +1785,7 @@ const filteredEditStandards = computed(() => {
     if (!keyword) return true
     const values = [
       item.standard_id,
-      item.external_standard_id,
+      standardNumber(item.external_standard_id),
       item.internal_standard_id,
       item.inspection_table_name,
       item.standard_detail_text,
@@ -1793,7 +1794,7 @@ const filteredEditStandards = computed(() => {
       ...(item.tags || []).flatMap((tag) => [tag.group_name, tag.tag_name]),
       ...Object.values(item.field_values || {}),
       ...(item.linked_externals || []).flatMap((link) => [
-        link.external_standard_id,
+        standardNumber(link.external_standard_id),
         link.inspection_table_name,
         link.standard_detail_text
       ])
