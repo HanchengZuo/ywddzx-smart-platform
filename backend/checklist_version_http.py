@@ -25,7 +25,7 @@ def register_checklist_versions(app, *, db, current_user, has_permission, normal
             cur.execute('''SELECT EXISTS(SELECT 1 FROM issues WHERE checklist_version_id=%s UNION ALL
                 SELECT 1 FROM inspections WHERE checklist_version_id=%s UNION ALL
                 SELECT 1 FROM inspection_highlights WHERE checklist_version_id=%s UNION ALL
-                SELECT 1 FROM checklist_standard_registry WHERE checklist_version_id=%s) AS used''', (selected['id'],)*4)
+                SELECT 1 FROM checklist_standard_registry WHERE checklist_version_id=%s AND NOT is_deleted) AS used''', (selected['id'],)*4)
             if cur.fetchone()['used']:
                 raise ValueError('此版本已有规范或业务记录，不能改变历史字段结构。请新增版本；显示、筛选和评分开关仍可调整。')
         cur.execute('''SELECT 1 FROM inspection_checklist_versions v,jsonb_array_elements(v.fields) f

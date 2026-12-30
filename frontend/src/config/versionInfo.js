@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.0', date: '2026-12-30', title: '修复清空规范后仍无法修改检查表字段的问题',
+    summary: '已删除规范的留档不再锁定字段结构。当前版本没有剩余规范、巡检问题、巡检记录或亮点时，可直接新增或调整字段。' },
   { version: 'v18.9', date: '2026-12-30', title: '统一图片预览，支持同一问题多图对照',
     summary: '各业务页面统一使用 v-viewer 查看图片，支持缩放、移动、旋转和还原。同一问题的可见照片及同一反馈的多张截图可直接切换查看。' },
   { version: 'v18.8', date: '2026-12-30', title: '四类报告按月生成，数据未变复用成稿',

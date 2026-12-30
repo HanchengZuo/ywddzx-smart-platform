@@ -53,7 +53,8 @@ class ChecklistPauseTests(unittest.TestCase):
         self.allowed = True
         register_checklist_versions(app, db=lambda: db, current_user=lambda: {'id': 1},
             has_permission=lambda c,u,p: self.allowed and p == 'manage_checklists',
-            normalize_fields=None, ensure_columns=None, physical_name=None,
+            normalize_fields=api.normalize_checklist_field_rows, ensure_columns=api.ensure_checklist_field_columns,
+            physical_name=api.get_physical_table_name_by_code,
             upsert_fields=lambda *args: None, save_pdf=None, storage_path=None, file_user=None)
         self.client = app.test_client()
         self.url = '/api/management/checklists/1'
@@ -64,6 +65,44 @@ class ChecklistPauseTests(unittest.TestCase):
 
     def activate(self):
         return self.client.post(self.url + '/versions/2/activate', json={'expected_active_version_id': 1}).status_code
+
+    def test_field_edit_after_clearing_draft_standards(self):
+        cur = self.cur
+        cur.execute("""
+            CREATE TABLE issues(checklist_version_id integer);
+            CREATE TABLE inspections(checklist_version_id integer);
+            CREATE TABLE inspection_highlights(checklist_version_id integer);
+            UPDATE inspection_tables SET table_code='draft' WHERE id=1;
+            UPDATE inspection_checklist_versions SET fields='[{"field_key":"topic","field_label":"项目"}]' WHERE id=2;
+            UPDATE checklist_standard_registry SET is_deleted=true WHERE standard_id=103;
+        """)
+        version = editions.version(cur, 1, 2)
+        api.ensure_checklist_field_columns(cur, 'inspection_table_draft', version['fields'])
+        cur.execute("""INSERT INTO inspection_table_draft(standard_id,checklist_version_id,topic)
+                       VALUES(104,2,'原项目');
+                       INSERT INTO external_standard_status VALUES(104,false)""")
+
+        def add_field():
+            return self.client.put(self.url + '/versions/2', json={
+                'revision': version['revision'], 'fields': version['fields'] + [{'field_label': '评分说明'}]})
+
+        # Disabled standards still own their fields until actually deleted.
+        self.assertEqual(add_field().status_code, 400)
+        cur.execute('DELETE FROM inspection_table_draft WHERE standard_id=104')
+        self.assertEqual(editions.versions(cur, 1)[0]['standard_count'], 0)
+        for table in ('issues', 'inspections', 'inspection_highlights'):
+            with self.subTest(table=table):
+                cur.execute(f'INSERT INTO {table} VALUES(2)')
+                self.assertEqual(add_field().status_code, 400)
+                cur.execute(f'DELETE FROM {table}')
+
+        response = add_field()
+        self.assertEqual(response.status_code, 200, response.json)
+        saved = editions.version(cur, 1, 2)
+        self.assertEqual([f['field_label'] for f in saved['fields']], ['项目', '评分说明'])
+        self.assertEqual(saved['active_version_id'], 1)
+        cur.execute('SELECT archived_data FROM checklist_standard_registry WHERE standard_id=104 AND is_deleted')
+        self.assertEqual(cur.fetchone()['archived_data']['topic'], '原项目')
 
     def test_pause_resume_and_permanent_retirement(self):
         self.assertEqual(self.status(False), 200)
