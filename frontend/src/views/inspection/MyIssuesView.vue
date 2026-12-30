@@ -277,19 +277,19 @@
 
           <InspectionButton kind="history" compact v-if="!isReturnedForRectification(item)" class="status-flow-link" type="button" @click="openFlowDialog(item)">查看流转</InspectionButton>
           <div class="mobile-card-images">
-            <button class="mobile-image-btn" type="button" @click="preview(resolveImage(item.issue_photo), '问题照片')">
+            <button class="mobile-image-btn" type="button" @click="preview(resolveImage(item.issue_photo), '问题照片', item)">
               <img :src="resolveImage(item.issue_photo)" class="mobile-thumb" alt="问题照片" />
               <span>问题照片</span>
             </button>
 
             <button v-if="isReviewQueue && item.rectification_photo" class="mobile-image-btn"
-              type="button" @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片')">
+              type="button" @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片', item)">
               <img :src="resolveImage(item.rectification_photo)" class="mobile-thumb" alt="整改照片" />
               <span>整改照片</span>
             </button>
 
             <button v-if="isReviewQueue && item.review_photo" class="mobile-image-btn" type="button"
-              @click="preview(resolveImage(item.review_photo), '问题复核照片')">
+              @click="preview(resolveImage(item.review_photo), '问题复核照片', item)">
               <img :src="resolveImage(item.review_photo)" class="mobile-thumb" alt="问题复核照片" />
               <span>问题复核照片</span>
             </button>
@@ -443,7 +443,7 @@
                 </td>
                 <td v-if="isMyIssueColumnVisible('description')" class="long-text">{{ item.description }}</td>
                 <td v-if="isMyIssueColumnVisible('issue_photo')">
-                  <button class="image-btn" type="button" @click="preview(resolveImage(item.issue_photo), '问题照片')">
+                  <button class="image-btn" type="button" @click="preview(resolveImage(item.issue_photo), '问题照片', item)">
                     <img :src="resolveImage(item.issue_photo)" class="thumb" alt="问题照片" />
                   </button>
                 </td>
@@ -452,7 +452,7 @@
                 <td v-if="isMyIssueColumnVisible('rectification_at')" class="nowrap-col">{{ item.rectification_at || '暂无' }}</td>
                 <td v-if="isMyIssueColumnVisible('rectification_photo')">
                   <button v-if="item.rectification_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片')">
+                    @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片', item)">
                     <img :src="resolveImage(item.rectification_photo)" class="thumb" alt="站点反馈整改照片" />
                   </button>
                   <span v-else>暂无</span>
@@ -463,7 +463,7 @@
                 <td v-if="isMyIssueColumnVisible('review_at')" class="nowrap-col">{{ item.review_at || '暂无' }}</td>
                 <td v-if="isMyIssueColumnVisible('review_photo')">
                   <button v-if="item.review_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.review_photo), '问题复核照片')">
+                    @click="preview(resolveImage(item.review_photo), '问题复核照片', item)">
                     <img :src="resolveImage(item.review_photo)" class="thumb" alt="问题复核照片" />
                   </button>
                   <span v-else>暂无</span>
@@ -734,7 +734,7 @@
       </div>
     </div>
 
-    <InspectionPhotoPreview v-if="previewState.visible" :url="previewState.url"
+    <InspectionPhotoPreview v-if="previewState.visible" :url="previewState.url" :images="previewState.images"
       :title="previewState.title || '图片预览'" @close="closePreview" />
     <IssueStandardDialog ref="standardDialog" />
   <Transition name="toast-fade">
@@ -764,6 +764,7 @@ import StationLocationReminder from '@/components/StationLocationReminder.vue'
 import { createMobileStationLocator } from '@/utils/mobileStationLocation'
 import InspectionPhotoUpload from '../../components/InspectionPhotoUpload.vue'
 import InspectionPhotoPreview from '../../components/InspectionPhotoPreview.vue'
+import { issuePhotoGallery } from '@/utils/photoPreview'
 import WorkflowDeadline from '../../components/WorkflowDeadline.vue'
 import { isUnableRectification, rectificationResultLabel, isReviewReturned, reviewOptionsFor, reviewOptionLabel, reviewAllowsPhoto, rectificationDraftFor, rectificationReturnKind, rectificationReturnNotices } from '../../utils/issueWorkflow'
 import FilterMultiSelect from '../../components/FilterMultiSelect.vue'
@@ -1248,11 +1249,13 @@ const previewState = ref({
   title: ''
 })
 
-const preview = (url, title) => {
+const preview = (url, title, item = null) => {
+  const visible = isMobileView.value ? (key) => key === 'issue_photo' || isReviewQueue.value : isMyIssueColumnVisible
   previewState.value = {
     visible: true,
     url,
-    title
+    title,
+    images: issuePhotoGallery(item, resolveImage, visible)
   }
 }
 

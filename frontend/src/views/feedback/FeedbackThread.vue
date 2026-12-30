@@ -61,7 +61,8 @@
       </form>
     </template>
     <div ref="previewHost"></div>
-    <InspectionPhotoPreview v-if="previewUrl" :target="previewHost" :url="previewUrl" title="反馈截图" @close="previewUrl = ''" />
+    <InspectionPhotoPreview v-if="previewUrl && item" :target="previewHost" :url="previewUrl" title="反馈截图"
+      :images="previewImages" @close="previewUrl = ''" />
   </div>
 </template>
 
@@ -70,6 +71,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import axios from 'axios'
 import AiContentBadge from '@/components/AiContentBadge.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
+import { screenshotGallery } from '@/utils/photoPreview'
 import { AREA_ROLE_LABELS, SUPERVISOR_ROLE_LABELS } from '@/utils/roles'
 import { createLatestRequest } from '@/utils/latestRequest'
 
@@ -80,6 +82,7 @@ const body = ref(null)
 const previewHost = ref(null)
 const previewUrl = ref('')
 const item = ref(null)
+const previewImages = computed(() => screenshotGallery(item.value?.screenshots || [], shot => resolveStorageUrl(shot.file_path)))
 const loadError = ref('')
 const error = ref('')
 const action = ref('')

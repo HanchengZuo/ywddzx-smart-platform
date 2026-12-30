@@ -2,117 +2,48 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
-import {
-  clearPhotoPointers,
-  clampPhotoPosition,
-  fitPhoto,
-  lockPhotoPreviewScroll,
-  resetPhotoPreview,
-  zoomPhoto,
-} from '../src/utils/photoPreview.js'
+import { issuePhotoGallery, lockPhotoPreviewScroll, screenshotGallery } from '../src/utils/photoPreview.js'
 
-test('initial fit shows the whole landscape or portrait photo without distortion', () => {
-  assert.deepEqual(fitPhoto({ width: 2400, height: 1200 }, { width: 800, height: 600 }), {
-    width: 800,
-    height: 400,
-  })
-  assert.deepEqual(fitPhoto({ width: 1200, height: 2400 }, { width: 800, height: 600 }), {
-    width: 300,
-    height: 600,
-  })
-  assert.deepEqual(fitPhoto({ width: 120, height: 60 }, { width: 800, height: 600 }), {
-    width: 120,
-    height: 60,
-  })
-  assert.deepEqual(fitPhoto({ width: 0, height: 0 }, { width: 800, height: 600 }), {
-    width: 0,
-    height: 0,
-  })
-})
-
-test('zoom keeps the cursor anchor stationary and the image inside reachable bounds', () => {
-  const image = { width: 800, height: 600 },
-    viewport = { width: 800, height: 600 }
-  const result = zoomPhoto({ scale: 1, x: 0, y: 0 }, 2, { x: 100, y: -50 }, image, viewport)
-  assert.deepEqual(result, { scale: 2, x: -100, y: 50 })
-  assert.deepEqual(zoomPhoto(result, 1, { x: 100, y: -50 }, image, viewport), {
-    scale: 1,
-    x: 0,
-    y: 0,
-  })
-})
-
-test('zoom is limited to 50-500 percent, including repeated wheel or pinch input', () => {
-  const image = { width: 800, height: 600 },
-    viewport = { width: 800, height: 600 }
-  assert.equal(zoomPhoto({ scale: 1, x: 0, y: 0 }, 100, { x: 0, y: 0 }, image, viewport).scale, 5)
-  assert.deepEqual(zoomPhoto({ scale: 3, x: 400, y: -200 }, 0, { x: 0, y: 0 }, image, viewport), {
-    scale: 0.5,
-    x: 0,
-    y: 0,
-  })
-})
-
-test('drag reaches all enlarged edges and shrinking recenters a small photo', () => {
-  const image = { width: 400, height: 600 },
-    viewport = { width: 800, height: 600 }
-  assert.deepEqual(clampPhotoPosition({ x: 9999, y: -9999 }, 3, image, viewport), {
-    x: 200,
-    y: -600,
-  })
-  assert.deepEqual(clampPhotoPosition({ x: 200, y: -600 }, 1, image, viewport), { x: 0, y: 0 })
-  assert.deepEqual(clampPhotoPosition({ x: 120, y: -100 }, 3, image, viewport), { x: 120, y: -100 })
-})
-
-test('reset clears every captured gesture before rezooming and starting a fresh drag', () => {
-  const state = { scale: 3, x: -140, y: 100 }
-  const pointers = new Map([
-    [1, { x: 200, y: 300 }],
-    [2, { x: 500, y: 300 }],
-  ])
-  const released = []
-  const target = {
-    hasPointerCapture: (id) => id === 1,
-    releasePointerCapture(id) {
-      assert.equal(pointers.size, 0)
-      released.push(id)
-    },
+test('only visible photo columns for a single issue enter the viewer', () => {
+  const resolve = path => '/storage/' + path
+  const row = {
+    issue_photo: 'original.jpg',
+    rectification_photo: 'station.jpg',
+    review_photo: 'review.jpg',
+    area_review_photo: 'area.jpg',
+    area_review_note: 'not a photo',
   }
-  resetPhotoPreview(state, pointers, target)
-  assert.deepEqual(state, { scale: 1, x: 0, y: 0 })
-  assert.equal(pointers.size, 0)
-  assert.deepEqual(released, [1])
-  const image = { width: 800, height: 600 },
-    viewport = { width: 800, height: 600 }
-  Object.assign(state, zoomPhoto(state, 3, { x: 0, y: 0 }, image, viewport))
-  pointers.set(1, { x: 100, y: 100 })
-  Object.assign(
-    state,
-    clampPhotoPosition({ x: state.x + 70, y: state.y - 40 }, state.scale, image, viewport),
-  )
-  assert.deepEqual(state, { scale: 3, x: 70, y: -40 })
-  resetPhotoPreview(state, pointers, target)
-  assert.equal(pointers.size, 0)
+  const extras = [
+    { key: 'area_review_photo', label: '片区复核照片', photo: true },
+    { key: 'area_review_note', label: '片区复核说明' },
+  ]
+  assert.deepEqual(issuePhotoGallery(row, resolve, key => key !== 'review_photo', extras), [
+    { src: '/storage/original.jpg', alt: '问题照片' },
+    { src: '/storage/station.jpg', alt: '站点反馈整改照片' },
+    { src: '/storage/area.jpg', alt: '片区复核照片' },
+  ])
+  assert.deepEqual(issuePhotoGallery(row, resolve).map(image => image.src),
+    ['/storage/original.jpg', '/storage/station.jpg', '/storage/review.jpg'])
+  assert.deepEqual(issuePhotoGallery({ review_photo: null }, resolve), [])
+  assert.deepEqual(issuePhotoGallery(null, resolve), [])
 })
 
-test('gesture cleanup is safe without a mounted viewport and is idempotent', () => {
-  const pointers = new Map([[1, { x: 200, y: 300 }]])
-  clearPhotoPointers(pointers, null)
-  clearPhotoPointers(pointers, null)
-  assert.equal(pointers.size, 0)
+test('feedback screenshot order and localized labels survive upload and preview', () => {
+  const shots = [{ url: 'blob:1' }, { url: 'blob:2' }]
+  assert.deepEqual(screenshotGallery(shots, shot => shot.url), [
+    { src: 'blob:1', alt: '反馈截图 1' },
+    { src: 'blob:2', alt: '反馈截图 2' },
+  ])
 })
 
-test('viewer blocks native double-click selection and drag and cleans interrupted gestures', () => {
-  const source = readFileSync(
-    new URL('../src/components/InspectionPhotoPreview.vue', import.meta.url),
-    'utf8',
-  )
-  assert.match(source, /@pointerdown\.prevent="startPointer"/)
-  assert.match(source, /@selectstart\.prevent/)
-  assert.match(source, /@dragstart\.prevent/)
-  assert.match(source, /resetPhotoPreview\(transform, pointers, viewport.value\)/)
-  assert.match(source, /window\.addEventListener\('blur', clearGestures\)/)
-  assert.match(source, /window\.removeEventListener\('blur', clearGestures\)/)
+test('shared viewer delegates gestures to v-viewer and supports parent dialogs and fullscreen', () => {
+  const source = readFileSync(new URL('../src/components/InspectionPhotoPreview.vue', import.meta.url), 'utf8')
+  assert.match(source, /import \{ useViewer \} from 'v-viewer'/)
+  assert.match(source, /useViewer\(\{/)
+  assert.match(source, /props.target \|\| parentDialog \|\| fullscreen.value \|\| 'body'/)
+  assert.match(source, /@keydown.esc.stop.prevent="hide"/)
+  assert.match(source, /hidden: \(\) => emit\('close'\)/)
+  assert.doesNotMatch(source, /@wheel|@pointerdown|zoomPhoto|resetPhotoPreview/)
 })
 
 test('nested previews lock background scrolling until the last close and preserve old style', () => {
@@ -140,6 +71,8 @@ test('all photo-lightbox pages use the shared viewer instead of their old implem
     'inspection/StationMapView',
     'inspection/ReportGeneratorView',
     'assessment/StationScoreView',
+    'certificates/CertificatesView',
+    'feedback/FeedbackComposer',
     'feedback/FeedbackThread',
   ]
   for (const page of pages) {
@@ -165,6 +98,7 @@ test('shared photo viewer and all consumers compile, including multiple template
   const files = [
     'components/InspectionPhotoPreview',
     'components/InspectionPhotoUpload',
+    'components/HelpInlineImage',
     ...[
       'inspection/MyIssuesView',
       'inspection/IssuesView',
@@ -175,6 +109,7 @@ test('shared photo viewer and all consumers compile, including multiple template
       'inspection/StationMapView',
       'inspection/ReportGeneratorView',
       'assessment/StationScoreView',
+      'certificates/CertificatesView',
       'Feedback',
       'feedback/FeedbackThread',
       'feedback/FeedbackComposer',

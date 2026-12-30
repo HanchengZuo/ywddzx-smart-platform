@@ -83,7 +83,7 @@
               <p>{{ item[group.key + '_review_note'] || '未填写说明' }}</p>
               <small>{{ item[group.key + '_review_reviewer'] }} · {{ item[group.key + '_review_at'] }}</small>
               <button v-if="item[group.key + '_review_photo']" class="image-btn" type="button"
-                @click="preview(resolveImage(item[group.key + '_review_photo']), group.label + '问题复核照片')">
+                @click="preview(resolveImage(item[group.key + '_review_photo']), group.label + '问题复核照片', item)">
                 <img class="thumb" :src="resolveImage(item[group.key + '_review_photo'])" :alt="group.label + '问题复核照片'" loading="lazy" />
               </button>
             </section>
@@ -91,7 +91,7 @@
 
           <div class="mobile-card-images">
             <button v-if="item.issue_photo" class="mobile-image-btn" type="button"
-              @click="preview(resolveImage(item.issue_photo), '问题照片')">
+              @click="preview(resolveImage(item.issue_photo), '问题照片', item)">
               <img v-if="listImagesReady" :src="resolveImage(item.issue_photo)" class="mobile-thumb" alt="问题照片"
                 loading="lazy" decoding="async" fetchpriority="low" />
               <span v-else class="mobile-thumb-placeholder">问题照片</span>
@@ -99,14 +99,14 @@
             </button>
 
             <button v-if="item.rectification_photo" class="mobile-image-btn" type="button"
-              @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片')">
+              @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片', item)">
               <img v-if="listImagesReady" :src="resolveImage(item.rectification_photo)" class="mobile-thumb"
                 alt="站点反馈整改照片" loading="lazy" decoding="async" fetchpriority="low" />
               <span v-else class="mobile-thumb-placeholder">整改照片</span>
               <span>整改照片</span>
             </button>
             <button v-if="item.review_photo" class="mobile-image-btn" type="button"
-              @click="preview(resolveImage(item.review_photo), '问题复核照片')">
+              @click="preview(resolveImage(item.review_photo), '问题复核照片', item)">
               <img v-if="listImagesReady" :src="resolveImage(item.review_photo)" class="mobile-thumb" alt="问题复核照片"
                 loading="lazy" decoding="async" fetchpriority="low" />
               <span v-else class="mobile-thumb-placeholder">问题复核照片</span>
@@ -577,7 +577,7 @@
                 <td v-if="isIssueColumnVisible('description')" class="long-text">{{ item.description }}</td>
                 <td v-if="isIssueColumnVisible('issue_photo')" class="nowrap">
                   <button v-if="item.issue_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.issue_photo), '问题照片')">
+                    @click="preview(resolveImage(item.issue_photo), '问题照片', item)">
                     <img v-if="listImagesReady" :src="resolveImage(item.issue_photo)" class="thumb" alt="问题照片"
                       loading="lazy" decoding="async" fetchpriority="low" />
                     <span v-else class="thumb-placeholder">问题照片</span>
@@ -589,7 +589,7 @@
                 <td v-if="isIssueColumnVisible('rectification_at')" class="nowrap">{{ item.rectification_at || '暂无' }}</td>
                 <td v-if="isIssueColumnVisible('rectification_photo')" class="nowrap">
                   <button v-if="item.rectification_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片')">
+                    @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片', item)">
                     <img v-if="listImagesReady" :src="resolveImage(item.rectification_photo)" class="thumb"
                       alt="站点反馈整改照片" loading="lazy" decoding="async" fetchpriority="low" />
                     <span v-else class="thumb-placeholder">整改照片</span>
@@ -602,7 +602,7 @@
                 <td v-if="isIssueColumnVisible('review_at')" class="nowrap">{{ item.review_at || '暂无' }}</td>
                 <td v-if="isIssueColumnVisible('review_photo')" class="nowrap">
                   <button v-if="item.review_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.review_photo), '问题复核照片')">
+                    @click="preview(resolveImage(item.review_photo), '问题复核照片', item)">
                     <img v-if="listImagesReady" :src="resolveImage(item.review_photo)" class="thumb" alt="问题复核照片"
                       loading="lazy" decoding="async" fetchpriority="low" />
                     <span v-else class="thumb-placeholder">问题复核照片</span>
@@ -612,7 +612,7 @@
                 <template v-for="column in nonOilReviewColumns" :key="column.key">
                   <td v-if="isIssueColumnVisible(column.key)" :class="column.photo ? 'nowrap' : 'role-review-cell'">
                     <template v-if="column.photo">
-                      <button v-if="item[column.key]" class="image-btn" type="button" @click="preview(resolveImage(item[column.key]), column.label)">
+                      <button v-if="item[column.key]" class="image-btn" type="button" @click="preview(resolveImage(item[column.key]), column.label, item)">
                         <img v-if="listImagesReady" :src="resolveImage(item[column.key])" class="thumb" :alt="column.label" loading="lazy" />
                         <span v-else class="thumb-placeholder">复核照片</span>
                       </button>
@@ -977,7 +977,7 @@
       </div>
     </div>
 
-    <InspectionPhotoPreview v-if="previewState.visible" :url="previewState.url" :title="previewState.title || '图片预览'" @close="closePreview" />
+    <InspectionPhotoPreview v-if="previewState.visible" :url="previewState.url" :images="previewState.images" :title="previewState.title || '图片预览'" @close="closePreview" />
 
     <div v-if="editIssuePhotoEditor.visible" class="photo-editor-overlay">
       <div class="photo-editor-dialog">
@@ -1094,6 +1094,7 @@ import { isSupervisorRole } from '@/utils/roles'
 import { reviewOptionsFor, rectificationResultLabel } from '../../utils/issueWorkflow'
 import FilterSummary from '@/components/FilterSummary.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
+import { issuePhotoGallery } from '@/utils/photoPreview'
 import TableHorizontalNavigator from '@/components/TableHorizontalNavigator.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
 import { computed, nextTick, ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue'
@@ -2905,7 +2906,7 @@ const previewState = ref({
   visible: false,
   url: '',
   title: '',
-  scale: 1
+  images: []
 })
 
 const standardDialog = ref(null)
@@ -2918,12 +2919,13 @@ const resolveImage = (path) => {
   return `/storage/${normalizedPath}`
 }
 
-const preview = (url, title) => {
+const preview = (url, title, item = null) => {
+  const visible = isMobileView.value ? undefined : isIssueColumnVisible
   previewState.value = {
     visible: true,
     url,
     title,
-    scale: 1
+    images: issuePhotoGallery(item, resolveImage, visible, nonOilReviewColumns)
   }
 }
 
@@ -2932,7 +2934,7 @@ const closePreview = () => {
     visible: false,
     url: '',
     title: '',
-    scale: 1
+    images: []
   }
 }
 

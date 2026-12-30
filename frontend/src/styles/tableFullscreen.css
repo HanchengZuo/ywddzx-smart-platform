@@ -17,7 +17,6 @@
 .fullscreen-overlay-host { display:none; }
 .fullscreen-table-card .fullscreen-overlay-host { position:absolute; inset:0; z-index:9000; display:block; pointer-events:none; }
 .fullscreen-overlay-host .image-modal,
-.fullscreen-overlay-host .issue-photo-preview-overlay,
 .fullscreen-overlay-host .photo-editor-overlay,
 .fullscreen-overlay-host .drawer-mask { z-index:9500; pointer-events:auto; }
 .fullscreen-overlay-host .audit-center-notice,

@@ -48,8 +48,10 @@
 
         <div v-if="screenshotPreviews.length" class="screenshot-preview-grid">
           <div v-for="(item, index) in screenshotPreviews" :key="item.url" class="screenshot-preview">
-            <img :src="item.url" alt="反馈截图预览" />
-            <button type="button" @click="removeScreenshot(index)" :disabled="busy">移除</button>
+            <button class="enlarge-shot" type="button" @click="previewUrl = item.url">
+              <img :src="item.url" :alt="`查看反馈截图 ${index + 1}`" />
+            </button>
+            <button class="remove-shot" type="button" @click="removeScreenshot(index)" :disabled="busy">移除</button>
           </div>
         </div>
       </div>
@@ -61,12 +63,17 @@
         {{ submitting ? '正在上传并生成标题…' : screenshotProcessing ? '正在处理截图…' : '发布反馈' }}
       </button>
     </div>
+    <div ref="previewHost"></div>
+    <InspectionPhotoPreview v-if="previewUrl" :target="previewHost" :url="previewUrl" title="反馈截图"
+      :images="previewImages" @close="previewUrl = ''" />
   </form>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
+import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
+import { screenshotGallery } from '@/utils/photoPreview'
 import {
   clearFileInputsById,
   getImageFilesFromClipboardEvent,
@@ -86,6 +93,8 @@ import {
 
 const props = defineProps({ feedbackTypes: Array, moduleOptions: Array })
 const emit = defineEmits(['published'])
+const previewHost = ref(null)
+const previewUrl = ref('')
 const currentUser = computed(() => ({
   name: localStorage.getItem('real_name') || localStorage.getItem('username') || '未命名用户',
   phone: localStorage.getItem('phone') || '',
@@ -95,6 +104,7 @@ const submitting = ref(false)
 const screenshotProcessing = ref(false)
 const screenshotFiles = ref([])
 const screenshotPreviews = ref([])
+const previewImages = computed(() => screenshotGallery(screenshotPreviews.value, shot => shot.url))
 const screenshotDraftAssets = ref([])
 const feedbackScreenshotUploadSectionRef = ref(null)
 const isScreenshotDragActive = ref(false)
@@ -288,7 +298,7 @@ const handleScreenshotPaste = async (event) => {
 }
 
 const handleWindowScreenshotPaste = async (event) => {
-  if (event.defaultPrevented || busy.value) return
+  if (event.defaultPrevented || busy.value || previewUrl.value) return
   const files = getImageFilesFromClipboardEvent(event)
   if (!files.length) return
   event.preventDefault()
@@ -464,7 +474,8 @@ fieldset > small { margin-top: -12px; }
 .screenshot-preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px,1fr)); gap: 10px; }
 .screenshot-preview { position: relative; aspect-ratio: 1; }
 .screenshot-preview img { width: 100%; height: 100%; object-fit: cover; border: 1px solid var(--line); border-radius: 10px; }
-.screenshot-preview button { position: absolute; bottom: 5px; right: 5px; color: #fff; font-size: 12px; background: #112c40cf; padding: 5px 9px; border: 0; border-radius: 6px; }
+.enlarge-shot { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.remove-shot { position: absolute; bottom: 5px; right: 5px; color: #fff; font-size: 12px; background: #112c40cf; padding: 5px 9px; border: 0; border-radius: 6px; }
 @media (pointer: coarse), (max-width: 700px) {
   .upload-trigger-group { display: flex; }
   .upload-zone strong { display: none; }

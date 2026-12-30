@@ -680,7 +680,7 @@
                 <div class="batch-issue-image-card">
                   <span>问题照片</span>
                   <button v-if="issue.issue_photo" type="button" class="record-photo-trigger" aria-label="放大问题照片"
-                    @click="previewPhoto(issue.issue_photo, '问题照片')">
+                    @click="previewPhoto(issue.issue_photo, '问题照片', issue)">
                     <img :src="resolveImage(issue.issue_photo)" class="batch-issue-image" alt="问题照片" loading="lazy" decoding="async" />
                   </button>
                   <div v-else class="batch-issue-image-empty">暂无问题照片</div>
@@ -688,7 +688,7 @@
                 <div class="batch-issue-image-card">
                   <span>整改照片</span>
                   <button v-if="issue.rectification_photo" type="button" class="record-photo-trigger" aria-label="放大整改照片"
-                    @click="previewPhoto(issue.rectification_photo, '整改照片')">
+                    @click="previewPhoto(issue.rectification_photo, '整改照片', issue)">
                     <img :src="resolveImage(issue.rectification_photo)" class="batch-issue-image" alt="整改照片" loading="lazy" decoding="async" />
                   </button>
                   <div v-else class="batch-issue-image-empty">暂无整改照片</div>
@@ -696,7 +696,7 @@
                 <div class="batch-issue-image-card">
                   <span>问题复核照片</span>
                   <button v-if="issue.review_photo" type="button" class="record-photo-trigger" aria-label="放大问题复核照片"
-                    @click="previewPhoto(issue.review_photo, '问题复核照片')">
+                    @click="previewPhoto(issue.review_photo, '问题复核照片', issue)">
                     <img :src="resolveImage(issue.review_photo)" class="batch-issue-image" alt="问题复核照片" loading="lazy" decoding="async" />
                   </button>
                   <div v-else class="batch-issue-image-empty">暂无问题复核照片</div>
@@ -709,7 +709,7 @@
       </div>
     </div>
   </div>
-  <InspectionPhotoPreview v-if="photoPreview" :url="photoPreview.url" :title="photoPreview.title" @close="photoPreview = null" />
+  <InspectionPhotoPreview v-if="photoPreview" :url="photoPreview.url" :images="photoPreview.images" :title="photoPreview.title" @close="photoPreview = null" />
 </template>
 
 <script setup>
@@ -721,6 +721,7 @@ import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
 import WorkflowDeadline from '@/components/WorkflowDeadline.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
+import { issuePhotoGallery } from '@/utils/photoPreview'
 import { buildFilterSummary } from '@/utils/filterSummary'
 import { groupInspectionRecords } from '@/utils/inspectionRecordGroups'
 import { computed, ref, shallowRef, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
@@ -1019,9 +1020,9 @@ const resolveImage = (path) => {
 }
 
 const photoPreview = ref(null)
-const previewPhoto = (path, title) => {
+const previewPhoto = (path, title, issue = null) => {
   const url = resolveImage(path)
-  if (url) photoPreview.value = { url, title }
+  if (url) photoPreview.value = { url, title, images: issuePhotoGallery(issue, resolveImage) }
 }
 
 const getInspectionDate = (inspection) => inspection?.inspection_date || inspection?.date || '-'

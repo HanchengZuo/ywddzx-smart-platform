@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.9', date: '2026-12-30', title: '统一图片预览，支持同一问题多图对照',
+    summary: '各业务页面统一使用 v-viewer 查看图片，支持缩放、移动、旋转和还原。同一问题的可见照片及同一反馈的多张截图可直接切换查看。' },
   { version: 'v18.8', date: '2026-12-30', title: '四类报告按月生成，数据未变复用成稿',
     summary: '安全质量、非油、财务、设备设施报告按自然月选择，问题和配置未变时复用成稿，查看模式按月展示最新成稿。检查表原件库切换检查表、版本或预览时自动定位。' },
   { version: 'v18.7.1', date: '2026-12-30', title: '统一巡检清单分页选项',
