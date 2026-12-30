@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.7.1', date: '2026-12-30', title: '统一巡检清单分页选项',
+    summary: '亮点列表、便利店全景列表和巡检记录在电脑和手机上均可选择每页 20、50、100，默认 20。巡检记录仍按站点月度分组。' },
   { version: 'v18.7', date: '2026-12-30', title: '便利店全景独立登记、查询与导出',
     summary: '巡检登记新增便利店全景模式，无需检查表和审核。新增全景列表及独立权限，支持按站点、日期等筛选和带照片导出，站点、片区按归属查看。' },
   { version: 'v18.6', date: '2026-12-29', title: '未适配的报告版本也可核对问题来源',

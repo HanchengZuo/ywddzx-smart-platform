@@ -67,7 +67,12 @@
       <nav class="pagination-bar" :aria-label="noun + '清单分页'">
         <div class="pagination-summary">共 {{ total }} 条</div>
         <div class="pagination-controls">
-          <div class="pagination-size-control"><label for="highlight-page-size">每页显示</label><select id="highlight-page-size" v-model.number="size" :disabled="loading" @change="load(1)"><option v-for="count in [5,10,20,50]" :key="count" :value="count">{{ count }}</option></select></div>
+          <div class="pagination-size-control">
+            <label for="highlight-page-size">每页显示</label>
+            <select id="highlight-page-size" v-model.number="size" :disabled="loading" @change="load(1)">
+              <option v-for="count in inspectionPageSizes" :key="count" :value="count">{{ count }}</option>
+            </select>
+          </div>
           <div class="pagination-nav-row"><InspectionButton :disabled="loading || page <= 1" @click="load(1)">首页</InspectionButton><InspectionButton :disabled="loading || page <= 1" @click="load(page-1)">上一页</InspectionButton></div>
           <div class="pagination-page-list"><template v-for="(value,index) in visiblePages" :key="index"><span v-if="value === '…'" class="pagination-ellipsis">…</span><InspectionButton kind="page" v-else class="pagination-page-btn" :class="{ active: value === page }" :aria-current="value === page ? 'page' : undefined" :disabled="loading" @click="load(value)">{{ value }}</InspectionButton></template></div>
           <div class="pagination-nav-row"><InspectionButton :disabled="loading || page >= pages" @click="load(page+1)">下一页</InspectionButton><InspectionButton :disabled="loading || page >= pages" @click="load(pages)">末页</InspectionButton></div>
@@ -87,6 +92,7 @@
 
 <script setup>
 import InspectionButton from '@/components/InspectionButton.vue'
+import { inspectionPageSizes } from '@/config/inspectionPagination'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
@@ -176,7 +182,7 @@ const labels = { pending: '待审核', approved: '已确认亮点', rejected: '�
 const emptyFilters = () => ({ id: '', month: '', description: '', manager: '', inspectors: [], region: [], station: [], checklistMode: '', table: [], status: '', date_from: '', date_to: '' })
 const draft = ref(emptyFilters()), applied = ref(emptyFilters()), rows = ref([]), options = ref({}), optionsError = ref('')
 const optionsLoading = ref(false)
-const page = ref(1), size = ref(window.innerWidth <= 768 ? 5 : 20), total = ref(0), loading = ref(false), message = ref(''), preview = ref(''), busy = ref(new Set())
+const page = ref(1), size = ref(inspectionPageSizes[0]), total = ref(0), loading = ref(false), message = ref(''), preview = ref(''), busy = ref(new Set())
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(applied.value))
 const pages = computed(() => Math.max(1, Math.ceil(total.value / size.value)))
 const pageJump = ref('')

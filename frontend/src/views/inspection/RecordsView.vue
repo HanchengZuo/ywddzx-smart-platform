@@ -283,10 +283,7 @@
           <div class="pagination-size-control">
             <label>每页组数</label>
             <select v-model.number="pageSize">
-              <option :value="5">5</option>
-              <option :value="10">10</option>
-              <option :value="20">20</option>
-              <option :value="50">50</option>
+              <option v-for="count in inspectionPageSizes" :key="count" :value="count">{{ count }}</option>
             </select>
           </div>
           <div class="pagination-nav-row">
@@ -468,10 +465,7 @@
           <div class="pagination-size-control">
             <label>每页组数</label>
             <select v-model.number="pageSize">
-              <option :value="5">5</option>
-              <option :value="10">10</option>
-              <option :value="20">20</option>
-              <option :value="50">50</option>
+              <option v-for="count in inspectionPageSizes" :key="count" :value="count">{{ count }}</option>
             </select>
           </div>
           <div class="pagination-nav-row">
@@ -721,6 +715,7 @@
 <script setup>
 import { standardNumber } from '../../utils/standardNumber.js'
 import InspectionButton from '@/components/InspectionButton.vue'
+import { inspectionPageSizes } from '@/config/inspectionPagination'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
@@ -878,7 +873,7 @@ const signatureDialog = ref({
 
 const loading = ref(false)
 const page = ref(1)
-const pageSize = ref(5)
+const pageSize = ref(inspectionPageSizes[0])
 const pageJumpInput = ref('')
 const recordImagesReady = ref(false)
 let recordImagesReadyTimer = null
