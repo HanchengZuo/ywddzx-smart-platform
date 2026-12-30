@@ -18,21 +18,22 @@ from report_workspace import get_report_workspace, save_report_workspace, list_r
 
 
 class ReportWorkspaceTest(unittest.TestCase):
-    def test_status_ignores_historical_snapshot_and_date_parameters(self):
+    def test_monthly_status_ignores_snapshot_id_and_respects_month(self):
         with reports.app.test_request_context(
             '/api/inspection-reports/status?report_type=non_oil&snapshot_id=1&month=2024-01'
         ), patch('app.get_db_connection', return_value=MagicMock()), patch(
             'app.get_authorized_inspection_report_user', return_value={'id': 3}
-        ), patch('app.get_latest_inspection_report_snapshot', return_value={'month': '2026-09'}) as latest, patch(
+        ), patch('app.get_latest_inspection_report_snapshot', return_value={'month': '2024-01'}) as latest, patch(
             'app.get_inspection_report_snapshot_by_id', side_effect=AssertionError('must not read historical snapshot')
         ), patch('app.get_active_inspection_report_job', return_value=None), patch(
-            'app.get_current_report_workspace', return_value={}
+            'app.get_current_report_workspace', return_value={'generation_options': {'date_from': '2026-09-01', 'date_to': '2026-09-30'}}
         ), patch('app.list_report_generation_requests', return_value=[]), patch(
             'app.get_inspection_report_capabilities', return_value={}
         ):
             result = reports.get_inspection_report_status().get_json()
-        self.assertEqual(result['report']['month'], '2026-09')
-        self.assertEqual(latest.call_args.args[1:], ('non_oil',))
+        self.assertEqual(result['report']['month'], '2024-01')
+        self.assertEqual(latest.call_args.args[1:], ('non_oil', '2024-01'))
+        self.assertEqual(result['workspace']['generation_options']['date_to'], '2024-01-31')
 
     def test_date_save_requires_generation_permission_and_uses_server_identity(self):
         for allowed in (True, False):

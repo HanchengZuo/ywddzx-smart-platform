@@ -70,7 +70,9 @@ test('date saving and force action require a matching configuration before gener
   }
   const button=byClass('period-generate-btn')
   assert.equal(expression(button,'if'),'canGenerateReports')
-  assert.equal(expression(button,'on','click'),'startGeneration({ force: true })')
+  const month=elements.find(node=>node.tag==='input'&&expression(node,'bind','value')==='selectedMonth')
+  assert.equal(expression(month,'on','change'),'changeReportMonth($event.target.value)')
+  assert.equal(expression(button,'on','click'),'startGeneration({ force: !isMonthlyReport })')
   assert.equal(normalized(expression(button,'bind','disabled')),
     'loading || workspaceSaving || templateUnavailable || !profileReady || !configurationReady || (isNonOilReport && !!nonOilRectificationError)')
   assert.ok(elements.some(node=>node.tag==='ReportVersionPanel'))
@@ -124,7 +126,7 @@ test('generation history remains noninteractive and a configuration mismatch war
   assert.equal(item.tag,'article')
   assert.equal(expression(item,'on','click'),undefined)
   assert.equal(item.props.some(p=>p.name==='tabindex'||(p.name==='role'&&p.value?.content==='button')),false)
-  assert.ok(elements.some(node=>expression(node,'if')==='hasSavedReportChanges' && node.props.some(prop=>prop.name==='class' && prop.value?.content.includes('workspace-pending-note'))))
+  assert.ok(elements.some(node=>expression(node,'else-if')==='hasSavedReportChanges' && node.props.some(prop=>prop.name==='class' && prop.value?.content.includes('workspace-pending-note'))))
   assert.ok(!elements.some(node=>expression(node,'if')==='currentReportType.version_warning'))
   assert.match(source,/当前设置与成稿不同，保存后需重新生成才能应用。/)
 })

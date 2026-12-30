@@ -434,6 +434,13 @@
   align-items: end;
   gap: 10px;
 }
+.report-studio .period-editor-fields.monthly-fields {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.report-studio .monthly-fields .period-generate-btn {
+  grid-column: auto;
+  margin-top: 0;
+}
 .report-studio .period-editor-fields label {
   min-width: 0;
 }
@@ -1129,7 +1136,8 @@
   .report-studio .studio-selected-sources > small {
     display: none;
   }
-  .report-studio .period-editor-fields {
+  .report-studio .period-editor-fields,
+  .report-studio .period-editor-fields.monthly-fields {
     grid-template-columns: minmax(0, 1fr);
   }
   .report-studio .period-editor-fields > i {

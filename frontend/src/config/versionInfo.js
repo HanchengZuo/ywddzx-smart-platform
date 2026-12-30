@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v18.8', date: '2026-12-30', title: '四类报告按月生成，数据未变复用成稿',
+    summary: '安全质量、非油、财务、设备设施报告按自然月选择，问题和配置未变时复用成稿，查看模式按月展示最新成稿。检查表原件库切换检查表、版本或预览时自动定位。' },
   { version: 'v18.7.1', date: '2026-12-30', title: '统一巡检清单分页选项',
     summary: '亮点列表、便利店全景列表和巡检记录在电脑和手机上均可选择每页 20、50、100，默认 20。巡检记录仍按站点月度分组。' },
   { version: 'v18.7', date: '2026-12-30', title: '便利店全景独立登记、查询与导出',

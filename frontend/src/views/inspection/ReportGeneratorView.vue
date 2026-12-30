@@ -39,7 +39,7 @@
 
     <nav v-if="!isDepartmentView" class="studio-workflow" aria-label="报告工作流程快捷导航">
       <button type="button" @click="focusReportSection('report-studio-types')"><b>01</b><span><strong>选择报告</strong><small>{{ currentReportType.name }}</small></span><i aria-hidden="true">↗</i></button>
-      <button type="button" @click="focusReportSection('report-studio-period')"><b>02</b><span><strong>准备数据</strong><small>{{ reportDateFrom || '选择日期' }} 至 {{ reportDateTo || '选择日期' }}</small></span><i aria-hidden="true">↗</i></button>
+      <button type="button" @click="focusReportSection('report-studio-period')"><b>02</b><span><strong>准备数据</strong><small><template v-if="isMonthlyReport">{{ selectedMonth || '选择月份' }}</template><template v-else>{{ reportDateFrom || '选择日期' }} 至 {{ reportDateTo || '选择日期' }}</template></small></span><i aria-hidden="true">↗</i></button>
       <button type="button" @click="focusReportSection('report-studio-output')"><b>03</b><span><strong>预览与导出</strong><small>{{ loading ? activeJob ? '后台生成任务进行中' : '正在读取成稿' : hasReport ? '查看最后生成成功的报告' : '生成后在此查看成稿' }}</small></span><i aria-hidden="true">↗</i></button>
     </nav>
 
@@ -82,34 +82,44 @@
       <div class="report-period-editor">
         <div class="period-editor-title">
           <span>REPORT DATE RANGE / 数据范围</span>
-          <h3 id="report-studio-period-title">本次报告数据日期范围</h3>
-          <p>日期调整自动保存，不会调用 AI；点击重新生成后，按最新保存设置更新下方成稿。</p>
+          <h3 id="report-studio-period-title">{{ isMonthlyReport ? '本次报告数据月份' : '本次报告数据日期范围' }}</h3>
+          <p v-if="isMonthlyReport">按自然月统计。切换月份查看该月最新成稿；生成时若数据和配置未变，直接复用成稿，不重复调用 AI。</p>
+          <p v-else>日期调整自动保存，不会调用 AI；点击重新生成后，按最新保存设置更新下方成稿。</p>
         </div>
-        <div class="period-editor-fields">
-          <label>
-            <span>开始日期</span>
-            <input v-model="reportDateFrom" type="date" :disabled="!canGenerateReports || loading" @change="handleReportDateRangeChange" />
+        <div class="period-editor-fields" :class="{ 'monthly-fields': isMonthlyReport }">
+          <label v-if="isMonthlyReport">
+            <span>报告月份</span>
+            <input type="month" :value="selectedMonth" :disabled="!canGenerateReports || loading || workspaceSaving"
+              required @change="changeReportMonth($event.target.value)" />
           </label>
-          <i aria-hidden="true">至</i>
-          <label>
-            <span>结束日期</span>
-            <input v-model="reportDateTo" type="date" :disabled="!canGenerateReports || loading" @change="handleReportDateRangeChange" />
-          </label>
+          <template v-else>
+            <label>
+              <span>开始日期</span>
+              <input v-model="reportDateFrom" type="date" :disabled="!canGenerateReports || loading" @change="handleReportDateRangeChange" />
+            </label>
+            <i aria-hidden="true">至</i>
+            <label>
+              <span>结束日期</span>
+              <input v-model="reportDateTo" type="date" :disabled="!canGenerateReports || loading" @change="handleReportDateRangeChange" />
+            </label>
+          </template>
           <button
             v-if="canGenerateReports"
             type="button"
             class="period-generate-btn"
             :disabled="loading || workspaceSaving || templateUnavailable || !profileReady || !configurationReady || (isNonOilReport && !!nonOilRectificationError)"
-            @click="startGeneration({ force: true })"
+            @click="startGeneration({ force: !isMonthlyReport })"
           >
-            {{ hasReport ? '重新生成报告' : '生成此时间段报告' }}
+            {{ isMonthlyReport ? (hasReport ? '检查更新并生成' : '生成当月报告') : (hasReport ? '重新生成报告' : '生成此时间段报告') }}
           </button>
         </div>
         <small v-if="!canGenerateReports" class="period-readonly-note">当前日期范围为只读，始终展示最后生成成功的报告。</small>
         <p v-if="workspaceSaving" class="workspace-save-note" role="status">正在保存日期设置...</p>
         <p v-else-if="workspaceSaveError" class="workspace-error" role="alert">{{ workspaceSaveError }}</p>
         <p v-else class="workspace-save-note">{{ configSavedLabel('date_range') }}</p>
-        <p v-if="hasSavedReportChanges" class="workspace-pending-note" role="status">当前设置与成稿不同，保存后需重新生成才能应用。</p>
+        <p v-if="reusedMonth && !hasSavedReportChanges" class="workspace-save-note" role="status">{{ reusedMonth }} 数据和配置未变，已复用成稿，本次未调用 AI 或重新计算。</p>
+        <p v-if="isMonthlyReport && report.snapshot?.date_from && (report.snapshot.date_from !== reportDateFrom || report.snapshot.date_to !== reportDateTo)" class="workspace-pending-note">历史成稿范围：{{ report.snapshot.date_from }} 至 {{ report.snapshot.date_to }}。生成时将按完整自然月统计。</p>
+        <p v-else-if="hasSavedReportChanges" class="workspace-pending-note" role="status">当前设置与成稿不同，保存后需重新生成才能应用。</p>
       </div>
       <div class="report-history-panel">
         <div class="report-history-title">
@@ -148,7 +158,7 @@
       </header>
       <ReportVersionPanel v-model="profileChoice" :state="profileState" :busy="loading || workspaceSaving || profileLoading"
         :error="!validReportDateRange ? '请选择有效的报告日期范围。' : profileError || workspaceSaveError"
-        @refresh="loadReportState" />
+        @refresh="loadReportState(isMonthlyReport ? selectedMonth : '')" />
       <div v-if="!isFinanceReport && (profileReady || (isOnSiteServiceReport && selectedProfileKey))" class="report-config-sections">
     <ServiceReportConfig v-if="isOnSiteServiceReport" :key="selectedProfileKey" :profile-key="selectedProfileKey"
       :preview="!profileReady" :month="selectedMonth" :date-from="reportDateFrom" :date-to="reportDateTo"
@@ -1240,7 +1250,7 @@
     <section v-else class="state-card card-surface">
       <div class="state-orb"></div>
       <h3>暂未生成报告</h3>
-      <p v-if="canGenerateReports">请在上方选择日期范围并生成报告。</p>
+      <p v-if="canGenerateReports">请在上方选择{{ isMonthlyReport ? '月份' : '日期范围' }}并生成报告。</p>
       <p v-else>当前报告类型暂无已生成的报告。</p>
     </section>
 
@@ -1941,7 +1951,7 @@ const getDefaultReportMonth = () => {
   return `${year}-${month}`
 }
 
-const getDefaultNonOilDateRange = (monthValue) => {
+const getReportMonthRange = (monthValue) => {
   const [year, month] = String(monthValue || '').split('-').map(Number)
   if (!year || !month) return { date_from: '', date_to: '' }
   const start = new Date(year, month - 1, 1)
@@ -1951,7 +1961,8 @@ const getDefaultNonOilDateRange = (monthValue) => {
 }
 
 const selectedMonth = ref(getDefaultReportMonth())
-const initialReportDateRange = getDefaultNonOilDateRange(selectedMonth.value)
+const reusedMonth = ref('')
+const initialReportDateRange = getReportMonthRange(selectedMonth.value)
 const reportDateFrom = ref(initialReportDateRange.date_from)
 const reportDateTo = ref(initialReportDateRange.date_to)
 const reportHistory = ref([])
@@ -2147,6 +2158,7 @@ const serviceSettings = ref(null)
 const isFinanceReport = computed(() => selectedReportType.value === 'finance')
 const isOnSiteServiceReport = computed(() => selectedReportType.value === 'on_site_service')
 const isEquipmentFacilitiesReport = computed(() => selectedReportType.value === 'equipment_facilities')
+const isMonthlyReport = computed(() => isSafetyQualityReport.value || isNonOilReport.value || isFinanceReport.value || isEquipmentFacilitiesReport.value)
 const isNonOilReport = computed(() => selectedReportType.value === 'non_oil')
 const hasIssueLibrary = computed(() => isNonOilReport.value || isEquipmentFacilitiesReport.value)
 const issueLibraryEndpoint = computed(() => isEquipmentFacilitiesReport.value
@@ -3580,6 +3592,7 @@ const saveReportDateSettings = async () => {
   const reportType = selectedReportType.value
   const sequence = ++workspaceSaveSequence
   const options = currentDateOptions()
+  reusedMonth.value = ''
   workspaceSaving.value = true
   workspaceSaveError.value = ''
   const save = workspaceSaveQueue.catch(() => {}).then(() => axios.put('/api/inspection-reports/workspace', {
@@ -3768,7 +3781,7 @@ const pollActiveJob = async () => {
     activeJob.value = job
     if (job.status === 'completed') {
       clearPolling()
-      await loadReportState()
+      await loadReportState(isMonthlyReport.value ? selectedMonth.value : '')
       return
     }
     if (job.status === 'failed') {
@@ -3816,13 +3829,14 @@ const startGeneration = async (options = {}) => {
   if (isNonOilReport.value && nonOilRectificationError.value) return
   if (workspaceSaveError.value) return
   syncSelectedMonthFromDateRange()
+  reusedMonth.value = ''
   const requestId = ++contextRequestId
   clearPolling()
   loading.value = true
   error.value = ''
   activeJob.value = {
     progress: 3,
-    stage_message: '正在向后台提交 AI 报告生成任务'
+    stage_message: isMonthlyReport.value ? '正在核对当月数据和配置，检查是否可复用成稿' : '正在向后台提交 AI 报告生成任务'
   }
   try {
     const payload = {
@@ -3839,7 +3853,8 @@ const startGeneration = async (options = {}) => {
       throw new Error(response.data?.error || 'AI报告生成任务提交失败。')
     }
     if (response.data?.report && !response.data?.job) {
-      await loadReportState()
+      const month = isMonthlyReport.value ? selectedMonth.value : ''
+      await loadReportState(month, { reused: response.data.reused })
       return
     }
     if (!response.data?.job?.task_id) {
@@ -3856,7 +3871,8 @@ const startGeneration = async (options = {}) => {
   }
 }
 
-const loadReportState = async () => {
+const loadReportState = async (month = '', { saveMonth = false, reused = false } = {}) => {
+  reusedMonth.value = ''
   configurationReady.value = false
   resetProfiles()
   const requestId = ++contextRequestId
@@ -3881,6 +3897,7 @@ const loadReportState = async () => {
     if (requestId !== contextRequestId) return
     const response = await axios.get('/api/inspection-reports/status', {
       params: { report_type: selectedReportType.value,
+        ...(isMonthlyReport.value && !isDepartmentView.value && month ? { month } : {}),
         ...(isDepartmentView.value && canSwitchReportMode.value ? { view_mode: 'reader' } : {}),
         ...(isDepartmentView.value && departmentMonth.value ? { month: departmentMonth.value } : {}) }
     })
@@ -3903,6 +3920,10 @@ const loadReportState = async () => {
       return
     }
     applyWorkspaceSettings(response.data?.workspace || {}, report.value)
+    if (saveMonth) {
+      await saveReportDateSettings()
+      if (requestId !== contextRequestId) return
+    }
     await loadProfiles(requestId)
     if (requestId !== contextRequestId) return
     if (profileReady.value && isQualityMeasurementReport.value) {
@@ -3942,12 +3963,32 @@ const loadReportState = async () => {
       scheduleJobPoll()
       return
     }
+    if (reused && hasReport.value && selectedMonth.value === month) reusedMonth.value = month
     loading.value = false
   } catch (err) {
     if (requestId !== contextRequestId) return
     loading.value = false
     error.value = err?.response?.data?.error || err?.message || '读取报告状态失败，请稍后重试。'
   }
+}
+
+const changeReportMonth = async (month) => {
+  if (!isMonthlyReport.value || !canGenerateReports.value || loading.value || workspaceSaving.value) return
+  if (selectedMonth.value === month && !workspaceSaveError.value && !error.value) return
+  closeExportDialog()
+  exportTask.value = null
+  exportError.value = ''
+  selectedSnapshotId.value = 0
+  report.value = createEmptyReport()
+  selectedMonth.value = month
+  const range = getReportMonthRange(month)
+  reportDateFrom.value = range.date_from
+  reportDateTo.value = range.date_to
+  nonOilRectificationOverride.value = null
+  reusedMonth.value = ''
+  configurationReady.value = false
+  resetProfiles()
+  if (validReportDateRange.value) await loadReportState(month, { saveMonth: true })
 }
 
 const handleReportDateRangeChange = async () => {

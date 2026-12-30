@@ -91,6 +91,7 @@ from ai_routing import (canonical_model, model_aliases, model_info, SCENARIOS, c
 from report_workspace import get_report_workspace, save_report_workspace, list_report_generation_requests
 from report_access import allowed_report_types, report_perspective
 from report_months import list_report_months, valid_report_month
+import report_monthly
 from report_job_liveness import report_job_lease, claim_report_job, expire_unowned_report_jobs
 from report_ai_memory import (
     begin_report_ai_memory,
@@ -8925,6 +8926,10 @@ def build_inspection_report_generation_context(report):
     }
 
 
+def monthly_input_signature(report_type, start, options, inputs):
+    return report_monthly.signature(report_type, start, (options or {}).get('config_profile'), inputs)
+
+
 def save_inspection_report_snapshot(
     cur,
     report_type,
@@ -8933,6 +8938,8 @@ def save_inspection_report_snapshot(
     report,
     user,
     generation_options=None,
+    *,
+    input_signature=None,
 ):
     if not report_snapshot_table_available(cur):
         return report
@@ -8978,6 +8985,8 @@ def save_inspection_report_snapshot(
     summary.update(period_meta)
     snapshot_report["summary"] = summary
     generation_context = build_inspection_report_generation_context(snapshot_report)
+    if input_signature:
+        generation_context["monthly_signature"] = input_signature
     cur.execute(
         """
         INSERT INTO inspection_report_snapshots (
@@ -10941,11 +10950,20 @@ def serialize_equipment_report_issue(row):
 
 
 def fetch_equipment_report_issue_library(cur, user, start, end):
+    return fetch_monthly_issue_rows(cur, user, start, end, REPORT_SNAPSHOT_TYPE_EQUIPMENT_FACILITIES, None)
+
+
+def fetch_monthly_issue_rows(cur, user, start, end, kind, options):
+    equipment = kind == REPORT_SNAPSHOT_TYPE_EQUIPMENT_FACILITIES
     where = ["COALESCE(ins.inspection_date::date,i.created_at::date)>=%s",
              "COALESCE(ins.inspection_date::date,i.created_at::date)<%s",
-             "REPLACE(t.table_name,%s,'')=%s",
-             "ins.inspector_completion_status='已确认完成'", "i.audit_status='approved'"]
-    params = [start, end, DISPLAY_REMOVED_STATION_PHRASE, EQUIPMENT_FACILITIES_REPORT_TABLE]
+             "REPLACE(t.table_name,%s,'')=%s", "i.audit_status='approved'"]
+    if equipment:
+        where.append("ins.inspector_completion_status='已确认完成'")
+    params = [start, end, DISPLAY_REMOVED_STATION_PHRASE,
+              EQUIPMENT_FACILITIES_REPORT_TABLE if equipment else FINANCE_REPORT_TABLE]
+    append_inspection_report_station_filter(where, params, 'i.station_id', options)
+    order = 'i.id' if options is None else 'report_date, s.region NULLS LAST, s.station_name, i.id'
     if not append_inspection_table_scope_filter(cur, user, where, params, 'i.inspection_table_id',
             'limit_plan_inspection_table_scope', permissions=REPORT_SHARED_SCOPE_PERMISSIONS):
         return []
@@ -10957,7 +10975,7 @@ def fetch_equipment_report_issue_library(cur, user, start, end):
         COALESCE(ins.inspection_date::date,i.created_at::date) AS report_date
         FROM issues i JOIN inspections ins ON ins.id=i.inspection_id
         JOIN stations s ON s.id=i.station_id JOIN inspection_tables t ON t.id=i.inspection_table_id
-        WHERE {' AND '.join(where)} ORDER BY i.id''', params)
+        WHERE {' AND '.join(where)} ORDER BY {order}''', params)
     return report_issue_rows(cur)
 
 
@@ -28077,7 +28095,7 @@ def fetch_safety_report_inputs(cur, user, start, end, cumulative=False):
 
 
 def generate_safety_quality_report_job(task_id,user_id,report_month,snapshot_scope_key,generation_options=None):
-    from safety_report_analysis import load_settings,normalize_settings,build_report
+    from safety_report_analysis import build_report
     from safety_report_data import backlog
     from safety_requirements import ensure_requirements, requirements_signature
     start,end=resolve_inspection_report_period(REPORT_SNAPSHOT_TYPE_SAFETY_QUALITY,report_month,generation_options)
@@ -28087,12 +28105,11 @@ def generate_safety_quality_report_job(task_id,user_id,report_month,snapshot_sco
         user=get_user_by_id(cur,user_id)
         if not user or not has_permission(cur,user,"view_inspection_reports"):
             raise PermissionError("当前账号无权生成巡检报告。")
-        saved = (generation_options or {}).get('safety_settings')
-        settings=normalize_settings(saved if saved is not None else load_settings(cur)['settings'])
-        rows,visits,_=fetch_safety_report_inputs(cur,user,start,end)
-        historical,_,history=fetch_safety_report_inputs(cur,user,start,end,cumulative=True)
-        pending=backlog(historical,history,end,settings['station_ids'])
-        catalog=fetch_safety_standard_catalog(cur,user)
+        inputs = report_monthly.read_inputs(sys.modules[__name__], cur, user, REPORT_SNAPSHOT_TYPE_SAFETY_QUALITY,
+                                            start, end, generation_options or {})
+        settings, catalog = inputs['settings'], inputs['catalog']
+        rows, visits = inputs['rows'], inputs['visits']
+        pending = backlog(inputs['historical'], inputs['history'], end, settings['station_ids'])
         conn.commit()
     finally: close_db_resources(cur,conn)
     usage_results=[]
@@ -28109,6 +28126,7 @@ def generate_safety_quality_report_job(task_id,user_id,report_month,snapshot_sco
     from safety_report_phrases import ensure_phrases, phrases_signature
     phrases = ensure_phrases(get_db_connection, catalog, settings, log_usage=usage)
     settings['phrases_signature'] = phrases_signature(phrases)
+    input_signature = monthly_input_signature(REPORT_SNAPSHOT_TYPE_SAFETY_QUALITY, start, generation_options, inputs)
     update_inspection_report_job(task_id,"running",38,f"已读取 {len(rows)} 项审核通过问题，正在分析现场与视频")
     report=build_report(start,end,rows,visits,pending,settings,usage,requirements=requirements,phrases=phrases)
     report['summary']['generated_at']=datetime.now(BEIJING_TZ).strftime("%Y-%m-%d %H:%M")
@@ -28119,7 +28137,7 @@ def generate_safety_quality_report_job(task_id,user_id,report_month,snapshot_sco
         for result in usage_results:
             record_ai_usage_log(cur,user,result,"AI报告生成","安全报告分类与建议",report['month_label'])
         save_inspection_report_snapshot(cur,REPORT_SNAPSHOT_TYPE_SAFETY_QUALITY,report_month,
-            snapshot_scope_key,report,user,generation_options)
+            snapshot_scope_key,report,user,generation_options,input_signature=input_signature)
         conn.commit()
     except Exception:
         conn.rollback();raise
@@ -28223,83 +28241,10 @@ def generate_finance_report_job(
             raise ValueError("生成任务所属用户不存在。")
         if not has_permission(cur, user, "view_inspection_reports"):
             raise PermissionError("当前账号无权生成巡检报告。")
-        _, source_selection = resolve_inspection_report_source_selection(
-            cur,
-            user,
-            REPORT_SNAPSHOT_TYPE_FINANCE,
-            month_start,
-            month_end,
-            generation_options,
-        )
-
-        where_clauses = [
-            "COALESCE(ins.inspection_date::date, i.created_at::date) >= %s",
-            "COALESCE(ins.inspection_date::date, i.created_at::date) < %s",
-            "REPLACE(t.table_name, %s, '') = %s",
-            "COALESCE(i.audit_status, 'pending') = 'approved'",
-        ]
-        params = [
-            month_start,
-            month_end,
-            DISPLAY_REMOVED_STATION_PHRASE,
-            FINANCE_REPORT_TABLE,
-        ]
-        table_scope_allowed = append_inspection_table_scope_filter(
-            cur,
-            user,
-            where_clauses,
-            params,
-            "i.inspection_table_id",
-            "limit_plan_inspection_table_scope",
-            permissions=REPORT_SHARED_SCOPE_PERMISSIONS,
-        )
-        region_scope_allowed = append_station_region_scope_filter(
-            cur,
-            user,
-            where_clauses,
-            params,
-            "s.region",
-            "limit_plan_station_region_scope",
-            permissions=REPORT_SHARED_SCOPE_PERMISSIONS,
-        )
-        append_inspection_report_station_filter(
-            where_clauses,
-            params,
-            "i.station_id",
-            generation_options,
-        )
-        if table_scope_allowed and region_scope_allowed:
-            where_clause = f"WHERE {' AND '.join(where_clauses)}"
-            cur.execute(
-                sql.SQL(
-                    """
-                    SELECT
-                        i.id,
-                        i.station_id,
-                        s.station_name,
-                        s.region,
-                        s.address,
-                        t.table_name,
-                        i.standard_id,
-                        i.standard_detail_text,
-                        i.description,
-                        i.photo_path AS issue_photo,
-                        COALESCE(ins.inspection_date::date, i.created_at::date) AS report_date
-                    FROM issues i
-                    JOIN inspections ins ON i.inspection_id = ins.id
-                    JOIN stations s ON i.station_id = s.id
-                    JOIN inspection_tables t ON i.inspection_table_id = t.id
-                    {where_clause}
-                    ORDER BY
-                        COALESCE(ins.inspection_date::date, i.created_at::date) ASC,
-                        s.region ASC NULLS LAST,
-                        s.station_name ASC,
-                        i.id ASC;
-                    """
-                ).format(where_clause=sql.SQL(where_clause)),
-                params,
-            )
-            rows = report_issue_rows(cur)
+        inputs = report_monthly.read_inputs(sys.modules[__name__], cur, user, REPORT_SNAPSHOT_TYPE_FINANCE,
+                                            month_start, month_end, generation_options or {})
+        source_selection, rows = inputs['source'], inputs['rows']
+        input_signature = monthly_input_signature(REPORT_SNAPSHOT_TYPE_FINANCE, month_start, generation_options, inputs)
         conn.commit()
     finally:
         close_db_resources(cur, conn)
@@ -28374,6 +28319,7 @@ def generate_finance_report_job(
             report,
             user,
             generation_options,
+            input_signature=input_signature,
         )
         conn.commit()
     finally:
@@ -28411,147 +28357,10 @@ def generate_equipment_facilities_report_job(
             raise ValueError("生成任务所属用户不存在。")
         if not has_permission(cur, user, "view_inspection_reports"):
             raise PermissionError("当前账号无权生成巡检报告。")
-        _, source_selection = resolve_inspection_report_source_selection(
-            cur,
-            user,
-            REPORT_SNAPSHOT_TYPE_EQUIPMENT_FACILITIES,
-            month_start,
-            month_end,
-            generation_options,
-        )
-
-        issue_where_clauses = [
-            "COALESCE(ins.inspection_date::date, i.created_at::date) >= %s",
-            "COALESCE(ins.inspection_date::date, i.created_at::date) < %s",
-            "REPLACE(t.table_name, %s, '') = %s",
-            "COALESCE(ins.inspector_completion_status, '待检查人确认') = '已确认完成'",
-            "COALESCE(i.audit_status, 'pending') = 'approved'",
-        ]
-        issue_params = [
-            month_start,
-            month_end,
-            DISPLAY_REMOVED_STATION_PHRASE,
-            EQUIPMENT_FACILITIES_REPORT_TABLE,
-        ]
-        issue_table_scope_allowed = append_inspection_table_scope_filter(
-            cur,
-            user,
-            issue_where_clauses,
-            issue_params,
-            "i.inspection_table_id",
-            "limit_plan_inspection_table_scope",
-            permissions=REPORT_SHARED_SCOPE_PERMISSIONS,
-        )
-        issue_region_scope_allowed = append_station_region_scope_filter(
-            cur,
-            user,
-            issue_where_clauses,
-            issue_params,
-            "s.region",
-            "limit_plan_station_region_scope",
-            permissions=REPORT_SHARED_SCOPE_PERMISSIONS,
-        )
-        append_inspection_report_station_filter(
-            issue_where_clauses,
-            issue_params,
-            "i.station_id",
-            generation_options,
-        )
-        if issue_table_scope_allowed and issue_region_scope_allowed:
-            issue_where_clause = f"WHERE {' AND '.join(issue_where_clauses)}"
-            cur.execute(
-                sql.SQL(
-                    """
-                    SELECT
-                        i.id,
-                        i.station_id,
-                        s.station_name,
-                        s.region,
-                        s.address,
-                        t.table_name,
-                        i.standard_id,
-                        i.standard_detail_text,
-                        i.description,
-                        i.photo_path AS issue_photo,
-                        COALESCE(ins.inspection_date::date, i.created_at::date) AS report_date
-                    FROM issues i
-                    JOIN inspections ins ON i.inspection_id = ins.id
-                    JOIN stations s ON i.station_id = s.id
-                    JOIN inspection_tables t ON i.inspection_table_id = t.id
-                    {where_clause}
-                    ORDER BY
-                        COALESCE(ins.inspection_date::date, i.created_at::date) ASC,
-                        s.region ASC NULLS LAST,
-                        s.station_name ASC,
-                        i.id ASC;
-                    """
-                ).format(where_clause=sql.SQL(issue_where_clause)),
-                issue_params,
-            )
-            issue_rows = report_issue_rows(cur)
-
-        inspection_where_clauses = [
-            "COALESCE(ins.inspection_date::date, ins.created_at::date) >= %s",
-            "COALESCE(ins.inspection_date::date, ins.created_at::date) < %s",
-            "REPLACE(t.table_name, %s, '') = %s",
-            "COALESCE(ins.inspector_completion_status, '待检查人确认') = '已确认完成'",
-        ]
-        inspection_params = [
-            month_start,
-            month_end,
-            DISPLAY_REMOVED_STATION_PHRASE,
-            EQUIPMENT_FACILITIES_REPORT_TABLE,
-        ]
-        inspection_table_scope_allowed = append_inspection_table_scope_filter(
-            cur,
-            user,
-            inspection_where_clauses,
-            inspection_params,
-            "ins.inspection_table_id",
-            "limit_plan_inspection_table_scope",
-            permissions=REPORT_SHARED_SCOPE_PERMISSIONS,
-        )
-        inspection_region_scope_allowed = append_station_region_scope_filter(
-            cur,
-            user,
-            inspection_where_clauses,
-            inspection_params,
-            "s.region",
-            "limit_plan_station_region_scope",
-            permissions=REPORT_SHARED_SCOPE_PERMISSIONS,
-        )
-        append_inspection_report_station_filter(
-            inspection_where_clauses,
-            inspection_params,
-            "ins.station_id",
-            generation_options,
-        )
-        if inspection_table_scope_allowed and inspection_region_scope_allowed:
-            inspection_where_clause = f"WHERE {' AND '.join(inspection_where_clauses)}"
-            cur.execute(
-                sql.SQL(
-                    """
-                    SELECT
-                        ins.id AS inspection_id,
-                        ins.station_id,
-                        s.station_name,
-                        s.region,
-                        s.address,
-                        COALESCE(ins.inspection_date::date, ins.created_at::date) AS report_date
-                    FROM inspections ins
-                    JOIN stations s ON ins.station_id = s.id
-                    JOIN inspection_tables t ON ins.inspection_table_id = t.id
-                    {where_clause}
-                    ORDER BY
-                        COALESCE(ins.inspection_date::date, ins.created_at::date) ASC,
-                        s.region ASC NULLS LAST,
-                        s.station_name ASC,
-                        ins.id ASC;
-                    """
-                ).format(where_clause=sql.SQL(inspection_where_clause)),
-                inspection_params,
-            )
-            inspection_rows = [dict(row) for row in cur.fetchall()]
+        inputs = report_monthly.read_inputs(sys.modules[__name__], cur, user, REPORT_SNAPSHOT_TYPE_EQUIPMENT_FACILITIES,
+                                            month_start, month_end, generation_options or {})
+        source_selection, issue_rows, inspection_rows = inputs['source'], inputs['rows'], inputs['visits']
+        input_signature = monthly_input_signature(REPORT_SNAPSHOT_TYPE_EQUIPMENT_FACILITIES, month_start, generation_options, inputs)
         conn.commit()
     finally:
         close_db_resources(cur, conn)
@@ -28565,17 +28374,7 @@ def generate_equipment_facilities_report_job(
             f"{len(issue_rows)} 条审核通过问题，正在统计片区、站点和问题分类"
         ),
     )
-    conn = cur = None
-    try:
-        conn = get_db_connection()
-        cur = conn.cursor()
-        excluded = equipment_issue_exclusions(cur, [row['id'] for row in issue_rows])
-        topic_overrides = equipment_analysis.load_overrides(cur, [row['id'] for row in issue_rows])
-        from equipment_report_settings import load as equipment_settings, reference as equipment_reference
-        equipment_meta = equipment_settings(cur)
-        equipment_catalog = equipment_reference(cur, fetch_equipment_report_catalog(cur, user))
-    finally:
-        close_db_resources(cur, conn)
+    excluded, topic_overrides, equipment_catalog = inputs['excluded'], inputs['topics'], inputs['catalog']
     issue_library_snapshot = [dict(serialize_equipment_report_issue(row), included=row['id'] not in excluded)
                               for row in issue_rows]
     issue_rows = [row for row in issue_rows if row['id'] not in excluded]
@@ -28593,8 +28392,8 @@ def generate_equipment_facilities_report_job(
     report['equipment_analysis'] = equipment_analysis.analyze(equipment_issues, topic_overrides, equipment_catalog)
     update_inspection_report_job(task_id, 'running', 66, '正在按站点复用或生成问题分类及代表照片，本站问题未变不重复调用AI')
     from equipment_report_stations import build as build_station_groups
-    report['equipment_analysis']['station_groups'] = build_station_groups(report['equipment_analysis']['issues'], equipment_meta['settings'], generate=True)
-    report['equipment_analysis']['settings_snapshot'] = equipment_meta['settings']
+    report['equipment_analysis']['station_groups'] = build_station_groups(report['equipment_analysis']['issues'], inputs['settings'], generate=True)
+    report['equipment_analysis']['settings_snapshot'] = inputs['settings']
     report['region_rows'].sort(key=lambda row: equipment_analysis.unit_order(row['unit_name']))
     update_inspection_report_job(
         task_id,
@@ -28619,6 +28418,7 @@ def generate_equipment_facilities_report_job(
             report,
             user,
             generation_options,
+            input_signature=input_signature,
         )
         conn.commit()
     finally:
@@ -28662,116 +28462,14 @@ def generate_non_oil_report_job(
             raise ValueError("生成任务所属用户不存在。")
         if not has_permission(cur, user, "view_inspection_reports"):
             raise PermissionError("当前账号无权生成巡检报告。")
-        _, source_selection = resolve_inspection_report_source_selection(
-            cur,
-            user,
-            REPORT_SNAPSHOT_TYPE_NON_OIL,
-            period_start,
-            period_end,
-            generation_options,
-        )
-
-        all_issue_rows = fetch_non_oil_report_issue_rows(
-            cur,
-            user,
-            period_start,
-            period_end,
-            generation_options,
-        )
-        excluded_issue_ids = get_non_oil_report_excluded_issue_ids(
-            cur,
-            [row.get("id") for row in all_issue_rows],
-        )
-        exclusion_rules = read_non_oil_rules(cur)
-        excluded_issue_ids |= match_non_oil_rules(cur, all_issue_rows, exclusion_rules)
-        issue_rows = filter_non_oil_report_issue_rows(
-            all_issue_rows,
-            excluded_issue_ids,
-        )
-        classification_map = get_non_oil_report_classification_map(
-            cur,
-            [row.get("id") for row in issue_rows],
-        )
-        key_issue_classification_map = get_non_oil_key_issue_classification_map(
-            cur,
-            [row.get("id") for row in issue_rows],
-        )
-        policy = non_oil_key_settings(cur)
-        key_issue_classification_map = key_rules.effective_map(issue_rows, key_issue_classification_map, policy)
+        inputs = report_monthly.read_inputs(sys.modules[__name__], cur, user, REPORT_SNAPSHOT_TYPE_NON_OIL,
+                                            period_start, period_end, generation_options or {})
+        source_selection, all_issue_rows = inputs['source'], inputs['rows']
+        excluded_issue_ids, exclusion_rules = inputs['excluded'], inputs['rules']
+        issue_rows, inspection_rows, previous_issue_rows = inputs['selected'], inputs['visits'], inputs['previous']
+        classification_map, key_issue_classification_map = inputs['categories'], inputs['key_categories']
+        policy = inputs['policy']
         signature = key_rules.product_signature(policy['products'])
-        previous_issue_rows = fetch_non_oil_report_issue_rows(
-            cur,
-            user,
-            previous_period_start,
-            previous_period_end,
-            {},
-            apply_station_filter=False,
-        )
-
-        inspection_where_clauses = [
-            "ins.created_at::date >= %s",
-            "ins.created_at::date < %s",
-            "REPLACE(t.table_name, %s, '') IN (%s, %s)",
-            "COALESCE(ins.inspector_completion_status, '待检查人确认') = '已确认完成'",
-        ]
-        inspection_params = [
-            period_start,
-            period_end,
-            DISPLAY_REMOVED_STATION_PHRASE,
-            NON_OIL_REPORT_GROUP_PURCHASE_TABLE,
-            NON_OIL_REPORT_ONSITE_TABLE,
-        ]
-        inspection_table_scope_allowed = append_inspection_table_scope_filter(
-            cur,
-            user,
-            inspection_where_clauses,
-            inspection_params,
-            "ins.inspection_table_id",
-            "limit_plan_inspection_table_scope",
-            permissions=REPORT_SHARED_SCOPE_PERMISSIONS,
-        )
-        inspection_region_scope_allowed = append_station_region_scope_filter(
-            cur,
-            user,
-            inspection_where_clauses,
-            inspection_params,
-            "s.region",
-            "limit_plan_station_region_scope",
-            permissions=REPORT_SHARED_SCOPE_PERMISSIONS,
-        )
-        append_inspection_report_station_filter(
-            inspection_where_clauses,
-            inspection_params,
-            "ins.station_id",
-            generation_options,
-        )
-        if inspection_table_scope_allowed and inspection_region_scope_allowed:
-            inspection_where_clause = f"WHERE {' AND '.join(inspection_where_clauses)}"
-            cur.execute(
-                sql.SQL(
-                    """
-                    SELECT
-                        ins.id AS inspection_id,
-                        ins.station_id,
-                        s.station_name,
-                        s.region,
-                        s.address,
-                        t.table_name,
-                        ins.created_at::date AS report_date
-                    FROM inspections ins
-                    JOIN stations s ON ins.station_id = s.id
-                    JOIN inspection_tables t ON ins.inspection_table_id = t.id
-                    {where_clause}
-                    ORDER BY
-                        ins.created_at::date ASC,
-                        s.region ASC NULLS LAST,
-                        s.station_name ASC,
-                        ins.id ASC;
-                    """
-                ).format(where_clause=sql.SQL(inspection_where_clause)),
-                inspection_params,
-            )
-            inspection_rows = [dict(row) for row in cur.fetchall()]
         conn.commit()
     finally:
         close_db_resources(cur, conn)
@@ -28918,6 +28616,9 @@ def generate_non_oil_report_job(
         finally:
             close_db_resources(cur, conn)
 
+    # Sign the decisions used in this report, including classifications just persisted by the worker.
+    inputs.update(categories=classification_map, key_categories=key_issue_classification_map)
+    input_signature = monthly_input_signature(REPORT_SNAPSHOT_TYPE_NON_OIL, period_start, generation_options, inputs)
     report, non_oil_issues = build_non_oil_report_payload(
         report_month_start,
         period_start,
@@ -29079,6 +28780,7 @@ def generate_non_oil_report_job(
             report,
             user,
             generation_options,
+            input_signature=input_signature,
         )
         conn.commit()
     finally:
@@ -29227,7 +28929,7 @@ def queue_or_get_inspection_report_job(
         normalized_generation_options,
     )
     snapshot_scope_key = build_report_snapshot_scope_key(user)
-    if not force_regenerate:
+    if report_type not in report_monthly.TYPES and not force_regenerate:
         cached_report = get_inspection_report_snapshot(
             cur,
             report_type,
@@ -29257,8 +28959,6 @@ def queue_or_get_inspection_report_job(
     if active_job:
         return None, active_job, False
 
-    task_id = uuid.uuid4().hex
-    normalized_generation_options["workspace_revision"] = get_report_workspace(cur, report_type)["revision"]
     if report_type == REPORT_SNAPSHOT_TYPE_ON_SITE_SERVICE:
         from service_report_analysis import load_settings, normalize_settings
         normalized_generation_options['service_settings'] = normalize_settings(load_settings(cur,profile['key'])['settings'])
@@ -29269,6 +28969,19 @@ def queue_or_get_inspection_report_job(
         normalized_generation_options['safety_settings']['requirements_signature']=requirements_signature(fetch_safety_requirements(cur,user))
         from safety_report_phrases import phrases_signature
         normalized_generation_options['safety_settings']['phrases_signature']=phrases_signature(fetch_safety_phrases(cur,user,normalized_generation_options['safety_settings']))
+    if report_type in report_monthly.TYPES:
+        # Check inside the period lock, before creating any job or starting AI/rule processing.
+        cached = get_inspection_report_snapshot(cur, report_type, report_month, snapshot_scope_key,
+                                                period_start, period_end_exclusive)
+        expected = ((cached or {}).get('generation_context') or {}).get('monthly_signature')
+        if expected:
+            inputs = report_monthly.read_inputs(sys.modules[__name__], cur, user, report_type,
+                                                period_start, period_end_exclusive, normalized_generation_options)
+            if expected == monthly_input_signature(report_type, period_start, normalized_generation_options, inputs):
+                return cached, None, False
+
+    task_id = uuid.uuid4().hex
+    normalized_generation_options["workspace_revision"] = get_report_workspace(cur, report_type)["revision"]
     cur.execute(
         """
         INSERT INTO inspection_report_jobs (
@@ -29462,6 +29175,7 @@ def get_inspection_report_status():
         job = None
         available_months = []
         selected_month = ""
+        workspace = {}
         if config.get("template_ready"):
             if department:
                 requested_month = str(request.args.get("month") or "").strip()
@@ -29477,16 +29191,36 @@ def get_inspection_report_status():
                     report = get_inspection_report_snapshot_by_id(cur, selected["snapshot_id"], report_type, selected_month)
                     if not report:
                         raise LookupError("该月份成稿已更新或不可用，请重新选择月份。")
+            elif report_type in report_monthly.TYPES:
+                requested = str(request.args.get("month") or "").strip()
+                if requested and not valid_report_month(requested):
+                    return jsonify({"success": False, "error": "请选择有效的报告月份。"}), 400
+                workspace = get_current_report_workspace(cur, report_type)
+                dates = workspace["generation_options"]
+                selected_month = requested or dates.get("date_to", "")[:7]
+                report = get_latest_inspection_report_snapshot(cur, report_type, selected_month or None)
+                if not selected_month and report:
+                    selected_month = report["month"]
+                if selected_month:
+                    if selected_month != dates.get("date_to", "")[:7]:
+                        dates = {}
+                        if report_type == REPORT_SNAPSHOT_TYPE_NON_OIL and report:
+                            previous = report.get("previous_month_rectification") or {}
+                            dates = {f"non_oil_rectification_{k}": previous[k] for k in ("date_from", "date_to") if previous.get(k)}
+                    workspace["generation_options"] = report_monthly.calendar_options(dates, selected_month)
+                    job = get_active_inspection_report_job(cur, report_type, *parse_report_month(selected_month))
             else:
                 report = get_latest_inspection_report_snapshot(cur, report_type)
                 job = get_active_inspection_report_job(cur, report_type)
+        if not department and report_type not in report_monthly.TYPES:
+            workspace = get_current_report_workspace(cur, report_type, report)
         response = jsonify({
             "success": True,
             "report_type": config,
             "report": report,
             "job": serialize_inspection_report_job(job),
             "history": [] if department else list_report_generation_requests(cur, report_type),
-            "workspace": {} if department else get_current_report_workspace(cur, report_type, report),
+            "workspace": workspace,
             **({"available_months": available_months, "selected_month": selected_month} if department else {}),
             **capabilities,
         })
@@ -29548,6 +29282,8 @@ def get_current_report_workspace(cur, report_type, report=None):
                 if previous.get(key):
                     options[f"non_oil_rectification_{key}"] = previous[key]
         workspace["generation_options"] = options
+    if report_type in report_monthly.TYPES and workspace["generation_options"].get("date_to"):
+        workspace["generation_options"] = report_monthly.calendar_options(workspace["generation_options"])
     # Revisions record saves, not effective differences (saving the same input is harmless).
     # The UI compares the actual saved configuration against the report's generation_context.
     return workspace
@@ -29564,17 +29300,21 @@ def manage_inspection_report_workspace():
         conn = get_db_connection()
         cur = conn.cursor()
         user = get_authorized_inspection_report_user(cur)
-        report = get_latest_inspection_report_snapshot(cur, report_type)
+        report = None
         if request.method == "PUT":
             if not has_permission(cur, user, "generate_inspection_reports"):
                 raise PermissionError("当前账号无权修改报告数据日期范围。")
             options = normalize_inspection_report_generation_options(data.get("generation_options"))
+            if report_type in report_monthly.TYPES:
+                options = report_monthly.calendar_options(options, data.get("month"))
             if not options.get("date_from"):
                 raise ValueError("请完整填写报告数据日期范围。")
             if report_type != REPORT_SNAPSHOT_TYPE_NON_OIL:
                 options = {key: options[key] for key in ("date_from", "date_to")}
             save_report_workspace(cur, report_type, user, options)
             conn.commit()
+        else:
+            report = get_latest_inspection_report_snapshot(cur, report_type)
         return jsonify({"success": True, "workspace": get_current_report_workspace(cur, report_type, report)})
     except PermissionError as exc:
         if conn:
@@ -30674,11 +30414,13 @@ def create_inspection_report_generation_job():
     if not config.get("template_ready"):
         return jsonify({"success": False, "error": "该报告模板尚未配置，暂时不能生成。"}), 409
     raw_generation_options = data.get("generation_options") or {}
-    force_regenerate = True
+    force_regenerate = report_type not in report_monthly.TYPES
     conn = None
     cur = None
     try:
         generation_options = normalize_inspection_report_generation_options(raw_generation_options)
+        if report_type in report_monthly.TYPES:
+            generation_options = report_monthly.calendar_options(generation_options, data.get("month"))
         month_start, month_end = resolve_inspection_report_period(
             report_type, data.get("month", ""), generation_options,
         )
@@ -30691,7 +30433,9 @@ def create_inspection_report_generation_job():
         if data.get("use_saved_configuration") is True:
             saved_dates = get_report_workspace(cur, report_type)["generation_options"]
             if saved_dates.get("date_from") and saved_dates.get("date_to"):
-                if data.get("profile_key") and (month_start, month_end) != resolve_inspection_report_period(report_type, "", saved_dates):
+                if report_type in report_monthly.TYPES:
+                    saved_dates = report_monthly.calendar_options(saved_dates)
+                if (data.get("profile_key") or (report_type in report_monthly.TYPES and data.get("month"))) and (month_start, month_end) != resolve_inspection_report_period(report_type, "", saved_dates):
                     raise ValueError("报告日期已被修改，请刷新后重新匹配专属配置。")
                 raw_generation_options = saved_dates
                 generation_options = normalize_inspection_report_generation_options(saved_dates)
@@ -30734,6 +30478,7 @@ def create_inspection_report_generation_job():
             "report": report,
             "job": serialize_inspection_report_job(job),
             "background": bool(job),
+            "reused": bool(report and not job),
         }), (202 if job else 200)
     except LookupError as exc:
         if conn:

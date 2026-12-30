@@ -81,7 +81,7 @@
             </div>
 
             <div v-if="isMobileView && activeItem?.inspection_table_id === item.inspection_table_id"
-              class="mobile-external-section">
+              class="mobile-external-section" @click.stop>
               <div class="external-section-head">
                 <strong>外部规范列表</strong>
                 <span>{{ getExternalStandardsByTable(item.inspection_table_id).length }} 条</span>
@@ -430,23 +430,33 @@ const formatFileSize = (size) => {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
-const selectItem = (item) => {
+const selectItem = async (item) => {
   directorySelection[item.logical_table_id] = String(item.version_id)
   activeTableId.value = String(item.inspection_table_id)
-  fetchFieldsForTable(item.inspection_table_id)
+  await nextTick()
+  const target = isMobileView.value
+    ? directoryListRef.value?.querySelector('.checklist-card.active')
+    : previewCardRef.value
+  if (!target) return
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  target.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'instant' : 'smooth' })
+  if (!reducedMotion) {
+    target.querySelector('h3, h4')?.animate(
+      [{ color: '#07899a', transform: 'translateX(4px)' }, { transform: 'translateX(0)' }],
+      { duration: 620, easing: 'ease-out' }
+    )
+  }
 }
 
 const handlePreviewClick = (item) => {
+  selectItem(item)
   if (isMobileView.value) {
     if (!item?.has_pdf || !item?.file_url) {
       setActionMessage('当前检查表暂未上传 PDF 原件。', 'error')
       return
     }
     window.open(item.file_url, '_blank', 'noopener')
-    return
   }
-
-  selectItem(item)
 }
 
 const fetchOriginals = async () => {
@@ -756,6 +766,18 @@ onBeforeUnmount(() => {
 .list-card,
 .preview-card {
   padding: 20px;
+}
+
+.preview-card,
+.checklist-card {
+  scroll-margin-top: 16px;
+}
+
+@media (max-width: 900px) {
+  .preview-card,
+  .checklist-card {
+    scroll-margin-top: 74px;
+  }
 }
 
 .content-grid {
