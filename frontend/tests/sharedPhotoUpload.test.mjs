@@ -25,7 +25,6 @@ function setup(overrides = {}) {
     createAutoIssuePhotoComposition,
     prepareImageFile: async file => file,
     loadImageFromFile: async () => ({ width: 800, height: 600 }),
-    prepareImagePreview: async file => ({ file, previewUrl: `blob:final-${++urls}` }),
     exportIssuePhotoCompositionFile: async (_photos, _layout, name) => new File(['composite'], name, { type: 'image/jpeg' }),
     revokeObjectUrl: url => { if (url) released.push(url) },
     URL: { createObjectURL: () => `blob:source-${++urls}` },

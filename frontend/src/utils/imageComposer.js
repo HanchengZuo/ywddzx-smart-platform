@@ -1,4 +1,4 @@
-import { canvasToBlob } from './imageUpload.js'
+import { compressImageCanvas } from './imageUpload.js'
 
 export const DEFAULT_ANNOTATION_LINE_WIDTH = 6
 
@@ -16,131 +16,108 @@ export const createPhotoAnnotation = (shape, start, end, width, height, lineWidt
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 
-const getOrientation = (photo) => {
-  const width = Number(photo?.img?.width || 1)
-  const height = Number(photo?.img?.height || 1)
-  if (width / height > 1.08) return 'landscape'
-  if (height / width > 1.08) return 'portrait'
-  return 'square'
-}
-
-const createItem = (photo, cell) => ({
-  photoId: photo.id,
-  x: Math.round(cell.x),
-  y: Math.round(cell.y),
-  w: Math.round(cell.w),
-  h: Math.round(cell.h),
-  fit: 'contain',
-  scale: 1,
-  offsetX: 0,
-  offsetY: 0
+// Side-by-side children share a height. Stacked children share a width.
+// Compute the whole aspect ratio before choosing a canvas, rather than fitting
+// photos into a fixed template that would leave gutters or crop evidence.
+const join = (across, children) => ({
+  across,
+  children,
+  ratio: across
+    ? children.reduce((sum, child) => sum + child.ratio, 0)
+    : 1 / children.reduce((sum, child) => sum + 1 / child.ratio, 0),
 })
 
-const normalizePhotoOrder = (photos = [], preferLandscape = false) => {
-  if (!preferLandscape) return [...photos]
-  return [...photos].sort((a, b) => {
-    const score = (photo) => (getOrientation(photo) === 'landscape' ? 0 : 1)
-    return score(a) - score(b)
+function chooseLayout(photos) {
+  const tiles = photos.map(photo => ({ photo, ratio: photo.img.width / photo.img.height }))
+  if (tiles.length === 1) return tiles[0]
+  const candidates = [join(true, tiles), join(false, tiles)]
+  if (tiles.length === 3) {
+    const [a, b, c] = tiles
+    for (const across of [true, false]) {
+      candidates.push(join(across, [a, join(!across, [b, c])]))
+      candidates.push(join(across, [join(!across, [a, b]), c]))
+    }
+  }
+  // Prefer a compact result in either orientation, keeping the chosen photo order.
+  return candidates.sort((a, b) => Math.abs(Math.log(a.ratio)) - Math.abs(Math.log(b.ratio)))[0]
+}
+
+function placeTiles(node, x, y, w, h, items) {
+  if (node.photo) {
+    items.push({ photoId: node.photo.id, x, y, w, h, fit: 'tile', scale: 1, offsetX: 0, offsetY: 0 })
+    return
+  }
+  const { across, children, ratio } = node
+  const length = across ? w : h
+  let offset = 0
+  let fraction = 0
+  children.forEach((child, index) => {
+    fraction += across ? child.ratio / ratio : ratio / child.ratio
+    // Round shared boundaries once so there is no uncovered row or column.
+    const remaining = children.length - index - 1
+    const end = remaining ? clamp(Math.round(length * fraction), offset + 1, length - remaining) : length
+    if (across) placeTiles(child, x + offset, y, end - offset, h, items)
+    else placeTiles(child, x, y + offset, w, end - offset, items)
+    offset = end
   })
 }
 
 export const createAutoIssuePhotoComposition = (photos = []) => {
   const list = photos.slice(0, 3)
-  const width = 1200
-  const margin = 32
-  const gap = 22
-  const contentWidth = width - margin * 2
-
-  if (list.length === 0) {
-    return { width, height: 800, items: [], circles: [] }
-  }
-
-  if (list.length === 1) {
-    const photo = list[0]
-    const ratio = Number(photo?.img?.height || 1) / Number(photo?.img?.width || 1)
-    const cellHeight = clamp(Math.round(contentWidth * ratio), 620, 1380)
-    return {
-      width,
-      height: cellHeight + margin * 2,
-      items: [createItem(photo, { x: margin, y: margin, w: contentWidth, h: cellHeight })],
-      circles: []
-    }
-  }
-
-  if (list.length === 2) {
-    const orientations = list.map(getOrientation)
-    const bothLandscape = orientations.every((item) => item === 'landscape')
-    const bothPortrait = orientations.every((item) => item === 'portrait')
-
-    if (bothLandscape) {
-      const cellHeight = Math.round(contentWidth * 0.58)
-      return {
-        width,
-        height: margin * 2 + cellHeight * 2 + gap,
-        items: [
-          createItem(list[0], { x: margin, y: margin, w: contentWidth, h: cellHeight }),
-          createItem(list[1], { x: margin, y: margin + cellHeight + gap, w: contentWidth, h: cellHeight })
-        ],
-        circles: []
-      }
-    }
-
-    const cellWidth = Math.round((contentWidth - gap) / 2)
-    const cellHeight = bothPortrait ? 860 : 760
-    return {
-      width,
-      height: margin * 2 + cellHeight,
-      items: [
-        createItem(list[0], { x: margin, y: margin, w: cellWidth, h: cellHeight }),
-        createItem(list[1], { x: margin + cellWidth + gap, y: margin, w: contentWidth - cellWidth - gap, h: cellHeight })
-      ],
-      circles: []
-    }
-  }
-
-  const landscapeCount = list.filter((photo) => getOrientation(photo) === 'landscape').length
-  if (landscapeCount >= 2) {
-    const ordered = normalizePhotoOrder(list, true)
-    const topHeight = Math.round(contentWidth * 0.56)
-    const bottomWidth = Math.round((contentWidth - gap) / 2)
-    const bottomHeight = Math.round(bottomWidth * 0.72)
-    return {
-      width,
-      height: margin * 2 + topHeight + gap + bottomHeight,
-      items: [
-        createItem(ordered[0], { x: margin, y: margin, w: contentWidth, h: topHeight }),
-        createItem(ordered[1], { x: margin, y: margin + topHeight + gap, w: bottomWidth, h: bottomHeight }),
-        createItem(ordered[2], { x: margin + bottomWidth + gap, y: margin + topHeight + gap, w: contentWidth - bottomWidth - gap, h: bottomHeight })
-      ],
-      circles: []
-    }
-  }
-
-  const leftWidth = Math.round(contentWidth * 0.56)
-  const rightWidth = contentWidth - leftWidth - gap
-  const canvasHeight = 980
-  const rightCellHeight = Math.round((canvasHeight - margin * 2 - gap) / 2)
-  return {
-    width,
-    height: canvasHeight,
-    items: [
-      createItem(list[0], { x: margin, y: margin, w: leftWidth, h: canvasHeight - margin * 2 }),
-      createItem(list[1], { x: margin + leftWidth + gap, y: margin, w: rightWidth, h: rightCellHeight }),
-      createItem(list[2], { x: margin + leftWidth + gap, y: margin + rightCellHeight + gap, w: rightWidth, h: canvasHeight - margin * 2 - rightCellHeight - gap })
-    ],
-    circles: []
-  }
+  if (!list.length) return { width: 1200, height: 800, items: [], circles: [] }
+  const layout = chooseLayout(list)
+  const widthLimit = list.length === 1 ? Math.min(1600, list[0].img.width) : 1600
+  const exactWidth = Math.min(widthLimit, 3200 * layout.ratio)
+  const width = Math.max(list.length, Math.round(exactWidth))
+  const height = Math.max(list.length, Math.round(exactWidth / layout.ratio))
+  const items = []
+  placeTiles(layout, 0, 0, width, height, items)
+  return { width, height, items, circles: [] }
 }
 
-// New layouts preserve the entire image; legacy editor layouts retain their original crop.
-const itemBaseScale = (item, photo) => (item.fit === 'contain' ? Math.min : Math.max)(item.w / photo.img.width, item.h / photo.img.height)
+export function swapCompositionPhotos(composition, photos, sourceId, targetId) {
+  const ordered = composition.items.map(item => item.photoId)
+  const a = ordered.indexOf(sourceId), b = ordered.indexOf(targetId)
+  if (a < 0 || b < 0 || a === b) return
+  ;[ordered[a], ordered[b]] = [ordered[b], ordered[a]]
+  const layout = createAutoIssuePhotoComposition(ordered.map(id => photos.find(p => p.id === id)))
+  // Coordinates are local to the old canvas. Keep crop and marks with their photo.
+  for (const item of layout.items) {
+    const old = composition.items.find(i => i.photoId === item.photoId)
+    item.scale = old.scale
+    item.offsetX = old.offsetX * item.w / old.w
+    item.offsetY = old.offsetY * item.h / old.h
+  }
+  for (const mark of [...(composition.circles || []), ...(composition.annotations || [])]) {
+    const cx = mark.x + (mark.w || 0) / 2, cy = mark.y + (mark.h || 0) / 2
+    const old = composition.items.find(i => cx >= i.x && cy >= i.y && cx <= i.x + i.w && cy <= i.y + i.h)
+    if (!old) continue
+    const item = layout.items.find(i => i.photoId === old.photoId)
+    const sx = item.w / old.w, sy = item.h / old.h
+    mark.x = item.x + (mark.x - old.x) * sx
+    mark.y = item.y + (mark.y - old.y) * sy
+    if (mark.type === 'rectangle') {
+      mark.w *= sx
+      mark.h *= sy
+    } else {
+      mark.r *= Math.min(sx, sy)
+    }
+  }
+  Object.assign(composition, { width: layout.width, height: layout.height, items: layout.items })
+}
+
+// Only legacy compositions have fixed contain/cover frames.
+function renderedSize(item, photo) {
+  const zoom = clamp(Number(item.scale || 1), 1, 3)
+  if (item.fit === 'tile') return { width: item.w * zoom, height: item.h * zoom }
+  const fit = item.fit === 'contain' ? Math.min : Math.max
+  const scale = fit(item.w / photo.img.width, item.h / photo.img.height) * zoom
+  return { width: photo.img.width * scale, height: photo.img.height * scale }
+}
 
 export const clampCompositionItemOffset = (item, photo) => {
   if (!item || !photo?.img) return item
-  const baseScale = itemBaseScale(item, photo)
-  const scale = baseScale * clamp(Number(item.scale || 1), 1, 3)
-  const renderedWidth = photo.img.width * scale
-  const renderedHeight = photo.img.height * scale
+  const { width: renderedWidth, height: renderedHeight } = renderedSize(item, photo)
   const maxOffsetX = Math.max(0, (renderedWidth - item.w) / 2)
   const maxOffsetY = Math.max(0, (renderedHeight - item.h) / 2)
   item.offsetX = clamp(Number(item.offsetX || 0), -maxOffsetX, maxOffsetX)
@@ -159,8 +136,6 @@ export const renderIssuePhotoComposition = (canvas, photos = [], composition, op
   const photoMap = new Map(photos.map((photo) => [photo.id, photo]))
 
   ctx.save()
-  ctx.fillStyle = '#f8fafc'
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
 
   ;(composition.items || []).forEach((rawItem) => {
     const photo = photoMap.get(rawItem.photoId)
@@ -168,43 +143,27 @@ export const renderIssuePhotoComposition = (canvas, photos = [], composition, op
     const isSelected = options.selectedPhotoId === item.photoId
     const isSwapSource = options.swapSourcePhotoId === item.photoId
     const isSwapTarget = options.swapTargetPhotoId === item.photoId && !isSwapSource
-    ctx.save()
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.12)'
-    ctx.shadowBlur = 18
-    ctx.shadowOffsetY = 8
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(item.x, item.y, item.w, item.h)
-    ctx.restore()
 
     ctx.save()
     ctx.beginPath()
     ctx.rect(item.x, item.y, item.w, item.h)
     ctx.clip()
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(item.x, item.y, item.w, item.h)
 
     if (photo?.img) {
-      const baseScale = itemBaseScale(item, photo)
-      const scale = baseScale * item.scale
-      const drawWidth = photo.img.width * scale
-      const drawHeight = photo.img.height * scale
+      const { width: drawWidth, height: drawHeight } = renderedSize(item, photo)
       const drawX = item.x + item.w / 2 - drawWidth / 2 + item.offsetX
       const drawY = item.y + item.h / 2 - drawHeight / 2 + item.offsetY
       ctx.drawImage(photo.img, drawX, drawY, drawWidth, drawHeight)
     }
     ctx.restore()
 
-    ctx.save()
-    ctx.lineWidth = isSelected || isSwapSource || isSwapTarget ? 7 : 3
-    ctx.strokeStyle = isSwapTarget
-      ? '#f97316'
-      : isSwapSource
-        ? '#16a34a'
-        : isSelected
-          ? '#2563eb'
-          : '#e2e8f0'
-    ctx.strokeRect(item.x + 1, item.y + 1, item.w - 2, item.h - 2)
-    ctx.restore()
+    if (isSelected || isSwapSource || isSwapTarget) {
+      ctx.save()
+      ctx.lineWidth = 7
+      ctx.strokeStyle = isSwapTarget ? '#f97316' : isSwapSource ? '#16a34a' : '#2563eb'
+      ctx.strokeRect(item.x + 1, item.y + 1, item.w - 2, item.h - 2)
+      ctx.restore()
+    }
 
     if (isSwapSource || isSwapTarget) {
       ctx.save()
@@ -239,8 +198,12 @@ export const renderIssuePhotoComposition = (canvas, photos = [], composition, op
 }
 
 export const exportIssuePhotoCompositionFile = async (photos, composition, filename = 'issue-photo-composite.jpg') => {
+  const first = composition.items[0]
+  if (photos.length === 1 && photos[0].file && first?.fit === 'tile' && first.scale === 1
+      && !composition.circles?.length && !composition.annotations?.length) {
+    return photos[0].file
+  }
   const canvas = document.createElement('canvas')
   renderIssuePhotoComposition(canvas, photos, composition)
-  const blob = await canvasToBlob(canvas, 0.86)
-  return new File([blob], filename, { type: 'image/jpeg' })
+  return compressImageCanvas(canvas, filename)
 }

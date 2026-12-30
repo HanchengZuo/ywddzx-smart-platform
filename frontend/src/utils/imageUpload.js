@@ -64,19 +64,25 @@ export const compressImageFile = async (file, options = {}) => {
         targetHeight = Math.max(1, Math.round(img.height * ratio))
     }
 
-    let canvas = document.createElement('canvas')
+    const canvas = document.createElement('canvas')
     canvas.width = targetWidth
     canvas.height = targetHeight
 
-    let ctx = canvas.getContext('2d')
+    const ctx = canvas.getContext('2d')
     if (!ctx) {
         throw new Error('浏览器不支持图片处理。')
     }
 
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, targetWidth, targetHeight)
+    // JPEG cannot store alpha. Flatten transparent source pixels only, never pad the image.
+    if (file.type !== 'image/jpeg') {
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, targetWidth, targetHeight)
+    }
     ctx.drawImage(img, 0, 0, targetWidth, targetHeight)
+    return compressImageCanvas(canvas, file.name, maxUploadBytes)
+}
 
+export const compressImageCanvas = async (canvas, filename, maxUploadBytes = MAX_UPLOAD_BYTES) => {
     let quality = 0.82
     let blob = await canvasToBlob(canvas, quality)
 
@@ -87,7 +93,7 @@ export const compressImageFile = async (file, options = {}) => {
 
     while (blob.size > maxUploadBytes && canvas.width > 960) {
         const nextWidth = Math.max(960, Math.round(canvas.width * 0.9))
-        const nextHeight = Math.max(1, Math.round(canvas.height * 0.9))
+        const nextHeight = Math.max(1, Math.round(canvas.height * nextWidth / canvas.width))
 
         const nextCanvas = document.createElement('canvas')
         nextCanvas.width = nextWidth
@@ -98,16 +104,13 @@ export const compressImageFile = async (file, options = {}) => {
             throw new Error('浏览器不支持图片处理。')
         }
 
-        nextCtx.fillStyle = '#ffffff'
-        nextCtx.fillRect(0, 0, nextWidth, nextHeight)
         nextCtx.drawImage(canvas, 0, 0, nextWidth, nextHeight)
 
         canvas = nextCanvas
-        ctx = nextCtx
         blob = await canvasToBlob(canvas, 0.7)
     }
 
-    const outputName = `${(file.name || 'upload').replace(/\.[^.]+$/, '') || 'upload'}.jpg`
+    const outputName = `${(filename || 'upload').replace(/\.[^.]+$/, '') || 'upload'}.jpg`
 
     return new File([blob], outputName, {
         type: 'image/jpeg'

@@ -48,7 +48,7 @@ import PhotoEditor from './PhotoEditor.vue'
 import InspectionPhotoPreview from './InspectionPhotoPreview.vue'
 import { getImageFilesFromClipboardEvent, getImageFilesFromDataTransfer, getImageFilesFromFileList,
   hasImageInDataTransfer, isDesktopImageDropEnabled, loadImageFromFile, prepareImageFile,
-  prepareImagePreview, revokeObjectUrl, scrollImageUploadIntoView } from '@/utils/imageUpload'
+  revokeObjectUrl, scrollImageUploadIntoView } from '@/utils/imageUpload'
 import { createAutoIssuePhotoComposition, exportIssuePhotoCompositionFile } from '@/utils/imageComposer'
 
 const props = defineProps({
@@ -81,18 +81,18 @@ function schedule(operation) {
     if (token === revision) { pending--; processing.value = pending > 0 }
   })
 }
-async function publish(file, token) {
-  const prepared = await prepareImagePreview(file)
-  if (!valid(token)) { revokeObjectUrl(prepared.previewUrl); return false }
+function publish(file, token) {
+  if (!valid(token)) return false
+  const url = URL.createObjectURL(file)
   revokeObjectUrl(previewUrl.value)
-  previewUrl.value = prepared.previewUrl; finalFile.value = prepared.file
-  emit('update:modelValue', prepared.file)
+  previewUrl.value = url; finalFile.value = file
+  emit('update:modelValue', file)
   return true
 }
 async function compose(list, token) {
   const layout = createAutoIssuePhotoComposition(list)
   const file = await exportIssuePhotoCompositionFile(list, layout, `${props.idPrefix}-${Date.now()}.jpg`)
-  if (!await publish(file, token)) return false
+  if (!publish(file, token)) return false
   photos.value = list; composition.value = layout
   return true
 }
@@ -130,7 +130,7 @@ async function remove(id) {
 }
 async function saveEditor(file, layout) {
   if (!await schedule(async token => {
-    if (!await publish(file, token)) return false
+    if (!publish(file, token)) return false
     composition.value = layout
     notify('编辑照片已更新。', 'success')
     return true

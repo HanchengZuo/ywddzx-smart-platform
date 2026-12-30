@@ -1,14 +1,44 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createAutoIssuePhotoComposition, renderIssuePhotoComposition } from '../src/utils/imageComposer.js'
+import {
+  createAutoIssuePhotoComposition, renderIssuePhotoComposition,
+  exportIssuePhotoCompositionFile, swapCompositionPhotos,
+} from '../src/utils/imageComposer.js'
 
 function draws(photos, composition) {
   const result = []
-  const ctx = new Proxy({ drawImage: (...args) => result.push(args) }, { get: (obj, key) => obj[key] ?? (() => {}) })
+  const ctx = new Proxy({
+    drawImage: (...args) => result.push(args),
+    fillRect: () => assert.fail('unexpected canvas background'),
+    strokeRect: () => assert.fail('editor outline in output'),
+  }, { get: (obj, key) => obj[key] ?? (() => {}) })
   renderIssuePhotoComposition({ getContext: () => ctx }, photos, composition)
   return result
 }
-test('one, two and three-photo layouts preserve all image edges at default zoom', () => {
+
+function checkTiles(photos, composition) {
+  const calls = draws(photos, composition)
+  assert.equal(calls.length, photos.length)
+  let area = 0
+  for (const [index, [img,x,y,width,height]] of calls.entries()) {
+    const item = composition.items[index]
+    assert.equal(img, photos.find(p => p.id === item.photoId).img)
+    assert.deepEqual([x,y,width,height], [item.x,item.y,item.w,item.h])
+    assert.ok([x,y,width,height].every(Number.isInteger))
+    assert.ok(x >= 0 && y >= 0 && width > 0 && height > 0)
+    assert.ok(x + width <= composition.width && y + height <= composition.height)
+    const ratio = img.width / img.height
+    assert.ok(Math.min(Math.abs(width - height * ratio), Math.abs(height - width / ratio)) <= 1.5)
+    for (const other of composition.items.slice(0, index)) {
+      assert.ok(x >= other.x + other.w || y >= other.y + other.h ||
+        x + width <= other.x || y + height <= other.y)
+    }
+    area += width * height
+  }
+  assert.equal(area, composition.width * composition.height)
+}
+
+test('one, two and three-photo layouts preserve all image edges without blank pixels', () => {
   for (const dimensions of [
     [[300,2400]], [[2400,200]], [[1200,800],[1600,900]],
     [[300,2400],[2400,200]], [[800,1200],[1600,900],[1000,1000]],
@@ -16,17 +46,34 @@ test('one, two and three-photo layouts preserve all image edges at default zoom'
   ]) {
     const photos = dimensions.map(([width,height], id) => ({ id, img: { width,height } }))
     const composition = createAutoIssuePhotoComposition(photos)
-    const calls = draws(photos, composition)
-    assert.equal(calls.length, photos.length)
-    for (const [img,x,y,width,height] of calls) {
-      const item = composition.items.find(i => photos.find(p => p.id === i.photoId).img === img)
-      assert.equal(item.fit, 'contain')
-      assert.ok(x >= item.x - .001 && y >= item.y - .001)
-      assert.ok(x + width <= item.x + item.w + .001)
-      assert.ok(y + height <= item.y + item.h + .001)
-      assert.ok(Math.abs(width / height - img.width / img.height) < .001)
+    checkTiles(photos, composition)
+    if (photos.length > 1) {
+      swapCompositionPhotos(composition, photos, 0, photos.length - 1)
+      assert.equal(composition.items.at(-1).photoId, 0)
+      checkTiles(photos, composition)
     }
   }
+})
+
+test('an unedited single photo reuses the prepared file without another JPEG encode', async () => {
+  const photos = [{ id: 1, file: { name: 'prepared.jpg' }, img: { width: 301, height: 941 } }]
+  const file = await exportIssuePhotoCompositionFile(photos, createAutoIssuePhotoComposition(photos))
+  assert.equal(file, photos[0].file)
+})
+
+test('swapping keeps zoom, pan limits and annotation location with their source photo', () => {
+  const photos = [[301,941], [1271,513], [701,775]].map(([width,height], id) => ({ id, img: { width,height } }))
+  const layout = createAutoIssuePhotoComposition(photos)
+  const first = layout.items[0]
+  Object.assign(first, { scale: 2, offsetX: 9999, offsetY: -9999 })
+  layout.circles.push({ x: first.x + first.w / 2, y: first.y + first.h / 2, r: 10 })
+  swapCompositionPhotos(layout, photos, 0, 2)
+  const moved = layout.items[2]
+  assert.equal(moved.photoId, 0)
+  assert.equal(layout.circles[0].x, moved.x + moved.w / 2)
+  assert.equal(layout.circles[0].y, moved.y + moved.h / 2)
+  const [,x,y,w,h] = draws(photos, layout)[2]
+  assert.deepEqual([x,y,w,h], [moved.x, moved.y - moved.h, moved.w * 2, moved.h * 2])
 })
 test('explicit zoom can crop, while old compositions retain cover semantics', () => {
   const photos = [{ id: 1, img: { width: 1600, height: 900 } }]

@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.1', date: '2026-12-30', title: '单张照片不加外框，多图按比例无缝拼接',
+    summary: '新上传的单张照片不再套用拼图模板。多张照片按原图比例紧密排列，调换顺序后自动重新排版，保留手动缩放和标注。历史照片不自动裁切。' },
   { version: 'v19.0', date: '2026-12-30', title: '修复清空规范后仍无法修改检查表字段的问题',
     summary: '已删除规范的留档不再锁定字段结构。当前版本没有剩余规范、巡检问题、巡检记录或亮点时，可直接新增或调整字段。' },
   { version: 'v18.9', date: '2026-12-30', title: '统一图片预览，支持同一问题多图对照',

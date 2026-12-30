@@ -142,6 +142,7 @@ import {
   DEFAULT_ANNOTATION_LINE_WIDTH,
   exportIssuePhotoCompositionFile,
   renderIssuePhotoComposition,
+  swapCompositionPhotos,
 } from '@/utils/imageComposer'
 
 const props = defineProps({
@@ -289,16 +290,7 @@ function pointerUp(event) {
   )
     draft.value.annotations.push({ ...annotation })
   if (gesture.type === 'swap') {
-    const a = draft.value.items.find((item) => item.photoId === gesture.photoId),
-      b = draft.value.items.find((item) => item.photoId === swapTarget.value)
-    if (a && b && a !== b) {
-      ;[a.photoId, b.photoId] = [b.photoId, a.photoId]
-      for (const item of [a, b]) {
-        item.scale = 1
-        item.offsetX = 0
-        item.offsetY = 0
-      }
-    }
+    swapCompositionPhotos(draft.value, props.photos, gesture.photoId, swapTarget.value)
   }
   cancelPointer()
   if (canvas.value.hasPointerCapture(event.pointerId))

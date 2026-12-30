@@ -1116,7 +1116,8 @@ import {
   clampCompositionItemOffset,
   createAutoIssuePhotoComposition,
   exportIssuePhotoCompositionFile,
-  renderIssuePhotoComposition
+  renderIssuePhotoComposition,
+  swapCompositionPhotos
 } from '@/utils/imageComposer'
 import {
   buildOptimisticAuditIssue,
@@ -2294,11 +2295,10 @@ const scrollToEditIssuePhotoUpload = async () => {
   })
 }
 
-const setFinalEditIssuePhotoFile = async (file) => {
-  const preparedFile = await prepareImageFile(file)
-  editDialog.value.issuePhotoFile = preparedFile
+const setFinalEditIssuePhotoFile = (file) => {
+  editDialog.value.issuePhotoFile = file
   revokeIssuePhotoPreview()
-  editDialog.value.issuePhotoPreview = URL.createObjectURL(preparedFile)
+  editDialog.value.issuePhotoPreview = URL.createObjectURL(file)
   editDialog.value.error = ''
 }
 
@@ -2318,7 +2318,7 @@ const generateEditIssueCompositePhoto = async (options = {}) => {
     editIssuePhotoComposition.value,
     `edited-issue-${editDialog.value.issue?.id || Date.now()}.jpg`
   )
-  await setFinalEditIssuePhotoFile(outputFile)
+  setFinalEditIssuePhotoFile(outputFile)
   if (!options.keepEditorCanvas) {
     await nextTick()
   }
@@ -2606,19 +2606,9 @@ const handleEditIssueEditorPointerUp = async () => {
   }
 
   if (pointer.type === 'swap') {
-    const sourceItem = (editIssuePhotoComposition.value.items || []).find((entry) => entry.photoId === pointer.sourcePhotoId)
-    const targetItem = (editIssuePhotoComposition.value.items || []).find((entry) => entry.photoId === editIssuePhotoEditor.value.swapTargetPhotoId)
-    if (sourceItem && targetItem && sourceItem !== targetItem) {
-      const sourcePhotoId = sourceItem.photoId
-      sourceItem.photoId = targetItem.photoId
-      targetItem.photoId = sourcePhotoId
-      ;[sourceItem, targetItem].forEach((item) => {
-        item.scale = 1
-        item.offsetX = 0
-        item.offsetY = 0
-      })
-      editIssuePhotoEditor.value.selectedPhotoId = sourcePhotoId
-    }
+    swapCompositionPhotos(editIssuePhotoComposition.value, editIssueSourcePhotos.value,
+      pointer.sourcePhotoId, editIssuePhotoEditor.value.swapTargetPhotoId)
+    editIssuePhotoEditor.value.selectedPhotoId = pointer.sourcePhotoId
   }
 
   editIssuePhotoEditor.value.pointer = null
