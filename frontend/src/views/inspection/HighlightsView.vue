@@ -84,7 +84,17 @@
     <Teleport :to="tableFullscreen && overlayHost ? overlayHost : 'body'">
       <p v-if="message && tableFullscreen" class="notice fullscreen-notice" role="status" @click="message = ''">{{ message }}</p>
       <InspectionPhotoPreview v-if="preview" :url="preview" :title="noun + '照片'" @close="preview = ''" />
-      <div v-if="editing" class="highlight-overlay" @click.self="closeEdit"><form class="decision card-surface" role="dialog" aria-modal="true" aria-label="编辑亮点" @submit.prevent="saveEdit"><h3>{{ editing.row.can_edit ? '编辑亮点' : '调整检查人' }} · {{ editing.row.display_id }}</h3><label v-if="editing.row.can_edit">{{ noun }}描述<textarea v-model="editing.description" required maxlength="10000" rows="5" :disabled="saving" /></label><template v-if="editing.row.can_edit"><label>亮点照片（不选择则保留原照片）<input type="file" accept="image/*" :disabled="saving" @change="selectEditPhoto" /></label><button type="button" class="photo" @click="preview = editing.photoUrl || image(editing.row.photo_path)"><img :src="editing.photoUrl || image(editing.row.photo_path)" alt="当前亮点照片" /></button></template><label v-if="editing.row.can_change_inspector">检查人员<select v-model="editing.inspector" :disabled="saving || inspectorsLoading"><option value="">保留原检查人</option><option v-for="person in editInspectors" :key="person.id" :value="person.id">{{ person.name }}</option></select></label><p v-if="editError" role="alert">{{ editError }}</p><div class="actions"><InspectionButton type="button" :disabled="saving" @click="closeEdit">取消</InspectionButton><InspectionButton kind="primary" :disabled="saving" type="submit">{{ saving ? '保存中…' : '保存' }}</InspectionButton></div></form></div>
+      <div v-if="editing" class="highlight-overlay" @click.self="closeEdit"><form class="decision card-surface" role="dialog" aria-modal="true" aria-label="编辑亮点" @submit.prevent="saveEdit"><h3>{{ editing.row.can_edit ? '编辑亮点' : '调整检查人' }} · {{ editing.row.display_id }}</h3><label v-if="editing.row.can_edit">{{ noun }}描述<textarea v-model="editing.description" required maxlength="10000" rows="5" :disabled="saving" /></label>
+          <template v-if="editing.row.can_edit">
+            <p>{{ noun }}照片（不选择则保留原照片）</p>
+            <button type="button" class="photo" @click="preview = image(editing.row.photo_path)">
+              <img :src="image(editing.row.photo_path)" :alt="'当前' + noun + '照片'" />
+            </button>
+            <InspectionPhotoUpload v-model="editing.photo" single id-prefix="edit-highlight-photo"
+              :label="noun + '照片'" :disabled="saving" :active="!preview" @busy-change="photoBusy = $event"
+              @notify="(msg,type) => editError = type === 'error' ? msg : ''" />
+          </template>
+          <label v-if="editing.row.can_change_inspector">检查人员<select v-model="editing.inspector" :disabled="saving || inspectorsLoading"><option value="">保留原检查人</option><option v-for="person in editInspectors" :key="person.id" :value="person.id">{{ person.name }}</option></select></label><p v-if="editError" role="alert">{{ editError }}</p><div class="actions"><InspectionButton type="button" :disabled="saving" @click="closeEdit">取消</InspectionButton><InspectionButton kind="primary" :disabled="saving || photoBusy" type="submit">{{ saving ? '保存中…' : '保存' }}</InspectionButton></div></form></div>
       <div v-if="deletion" class="highlight-overlay"><section class="decision card-surface" role="dialog" aria-modal="true" aria-label="确认删除亮点"><h3>删除 {{ deletion.display_id }}？</h3><p>此操作将删除该亮点及其关联审核记录，不能恢复。</p><p v-if="editError" role="alert">{{ editError }}</p><div class="actions"><InspectionButton :disabled="saving" @click="deletion = null">取消</InspectionButton><InspectionButton kind="delete" :disabled="saving" @click="removeHighlight">{{ saving ? '删除中…' : '确认删除' }}</InspectionButton></div></section></div>
     </Teleport>
   </div>
@@ -102,6 +112,7 @@ import FilterSummary from '@/components/FilterSummary.vue'
 import DateRangePicker from '@/components/DateRangePicker.vue'
 import InspectionFilterSelect from '@/components/InspectionFilterSelect.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
+import InspectionPhotoUpload from '@/components/InspectionPhotoUpload.vue'
 import TableHorizontalNavigator from '@/components/TableHorizontalNavigator.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
 const props = defineProps({ panorama: Boolean })
@@ -112,6 +123,7 @@ const showMobileFilters = ref(false)
 const tableCard = ref(null), overlayHost = ref(null), tableFullscreen = ref(false), tableZoom = ref(1)
 const tableScrollRef = ref(null)
 const columnSettings = ref(null), columnSettingsOpen = ref(false), hiddenColumns = ref([]), canManage = ref(false)
+const photoBusy = ref(false)
 const editing = ref(null), deletion = ref(null), saving = ref(false), editError = ref(''), editInspectors = ref([]), inspectorsLoading = ref(false)
 const COLUMN_KEY = panorama ? 'store-panorama-hidden-columns-v1' : 'highlight-list-hidden-columns-v1'
 try { const stored = JSON.parse(localStorage.getItem(COLUMN_KEY) || '[]'); if (Array.isArray(stored)) hiddenColumns.value = stored.filter(key => typeof key === 'string') } catch { /* Browser storage may be disabled. */ }
@@ -143,23 +155,20 @@ function fullscreenChanged() { if (!document.fullscreenElement && tableFullscree
 function outsideClick(event) { if (!columnSettings.value?.contains(event.target)) columnSettingsOpen.value = false }
 function openDelete(row) { editError.value = ''; deletion.value = row }
 async function openEdit(row) {
-  editError.value = ''; editInspectors.value = []; editing.value = { row: { ...row }, description: row.description, inspector: '', photo: null, photoUrl: '' }
+  editError.value = ''; editInspectors.value = []; editing.value = { row: { ...row }, description: row.description, inspector: '', photo: null }
   if (!row.can_change_inspector) return
   inspectorsLoading.value = true
   try { const { data } = await axios.get(`/api/highlights/${row.id}/inspector-options`); if (editing.value?.row.id === row.id) editInspectors.value = data.items }
   catch (error) { if (editing.value?.row.id === row.id) editError.value = error.response?.data?.error || '检查人列表读取失败。' }
   finally { inspectorsLoading.value = false }
 }
-function closeEdit() { if (saving.value) return; if (editing.value?.photoUrl) URL.revokeObjectURL(editing.value.photoUrl); editing.value = null }
-function selectEditPhoto(event) {
-  const file = event.target.files?.[0]
-  if (!file) return
-  if (!file.type.startsWith('image/')) { editError.value = '请选择图片文件。'; return }
-  if (editing.value.photoUrl) URL.revokeObjectURL(editing.value.photoUrl)
-  editing.value.photo = file; editing.value.photoUrl = URL.createObjectURL(file)
+function closeEdit() {
+  if (saving.value) return
+  editing.value = null
+  photoBusy.value = false
 }
 async function saveEdit() {
-  if (saving.value) return
+  if (saving.value || photoBusy.value) return
   const entry = editing.value
   saving.value = true; editError.value = ''; busy.value.add(entry.row.id)
   try {
@@ -294,7 +303,7 @@ async function audit(row, action) {
 }
 function keydown(event) { if (event.key === 'Escape') { if (preview.value) preview.value = ''; else if (editing.value) closeEdit(); else if (deletion.value && !saving.value) deletion.value = null; else if (columnSettingsOpen.value) columnSettingsOpen.value = false; else if (tableFullscreen.value) exitFullscreen() } }
 onMounted(() => { load(); loadOptions(); document.addEventListener('keydown', keydown); document.addEventListener('fullscreenchange', fullscreenChanged); document.addEventListener('click',outsideClick) })
-onBeforeUnmount(() => { controller?.abort(); sequence++; if (tableFullscreen.value) exitFullscreen(); if (editing.value?.photoUrl) URL.revokeObjectURL(editing.value.photoUrl); document.removeEventListener('keydown', keydown); document.removeEventListener('fullscreenchange', fullscreenChanged); document.removeEventListener('click',outsideClick) })
+onBeforeUnmount(() => { controller?.abort(); sequence++; if (tableFullscreen.value) exitFullscreen(); document.removeEventListener('keydown', keydown); document.removeEventListener('fullscreenchange', fullscreenChanged); document.removeEventListener('click',outsideClick) })
 </script>
 
 <style scoped>

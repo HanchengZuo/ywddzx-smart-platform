@@ -1,16 +1,16 @@
 <template>
   <section ref="uploadSection" class="inspection-photo-upload" :aria-busy="processing">
-    <input :id="`${idPrefix}-upload`" ref="fileInput" class="photo-input" type="file" accept="image/*" multiple :disabled="disabled" @change="fileChanged" />
+    <input :id="`${idPrefix}-upload`" ref="fileInput" class="photo-input" type="file" accept="image/*" :multiple="!single" :disabled="disabled" @change="fileChanged" />
     <input :id="`${idPrefix}-camera`" ref="cameraInput" class="photo-input" type="file" accept="image/*" capture="environment" :disabled="disabled" @change="fileChanged" />
     <div class="photo-dropzone" :class="{ 'drag-active': dragActive, disabled }" role="button" :tabindex="disabled ? -1 : 0"
-      :aria-label="`添加${label}，支持多图、粘贴和拖入`" :aria-disabled="disabled"
+      :aria-label="`添加${label}，支持粘贴和拖入`" :aria-disabled="disabled"
       @click="pick" @keydown.enter.self.prevent="pick" @keydown.space.self.prevent="pick"
       @dragenter.prevent="dragEnter" @dragover.prevent="dragOver" @dragleave.prevent="dragLeave"
       @drop.prevent="drop" @paste="paste">
       <span class="photo-upload-icon" aria-hidden="true">↑</span>
-      <strong>{{ processing ? '正在处理照片…' : `选择或添加${label}` }}</strong>
-      <p>最多3张，自动拼接为一张提交，默认完整保留画面。支持裁剪、调换位置、圆形/矩形标注和粗细调整。</p>
-      <p>可复制后按 Ctrl+V / ⌘V 粘贴，或在电脑上拖入多张图片。</p>
+      <strong>{{ processing ? '正在处理照片…' : `选择或${single ? '更换' : '添加'}${label}` }}</strong>
+      <p>{{ single ? '上传一张清晰的现场照片。' : '最多3张，自动无缝拼接。' }}支持裁剪、旋转、箭头、文字及马赛克标注。</p>
+      <p>可复制后按 Ctrl+V / ⌘V 粘贴，或在电脑上拖入图片。</p>
       <div class="photo-actions">
         <button type="button" :disabled="disabled" @click.stop="cameraInput?.click()">拍照添加</button>
         <button type="button" class="primary" :disabled="disabled" @click.stop="pick">相册选择</button>
@@ -31,8 +31,8 @@
         </div>
         <div class="photo-actions">
           <button type="button" :disabled="disabled || processing" @click="editorVisible = true">图片编辑</button>
-          <button type="button" :disabled="disabled || photos.length >= 3" @click="cameraInput?.click()">继续拍照</button>
-          <button type="button" :disabled="disabled || photos.length >= 3" @click="pick">继续添加</button>
+          <button v-if="!single" type="button" :disabled="disabled || photos.length >= 3" @click="cameraInput?.click()">继续拍照</button>
+          <button v-if="!single" type="button" :disabled="disabled || photos.length >= 3" @click="pick">继续添加</button>
           <button type="button" :disabled="disabled" @click="clear()">清空图片</button>
         </div>
       </div>
@@ -44,17 +44,18 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import PhotoEditor from './PhotoEditor.vue'
+import PhotoEditor from './lazyPhotoEditor'
 import InspectionPhotoPreview from './InspectionPhotoPreview.vue'
 import { getImageFilesFromClipboardEvent, getImageFilesFromDataTransfer, getImageFilesFromFileList,
   hasImageInDataTransfer, isDesktopImageDropEnabled, loadImageFromFile, prepareImageFile,
   revokeObjectUrl, scrollImageUploadIntoView } from '@/utils/imageUpload'
 import { createAutoIssuePhotoComposition, exportIssuePhotoCompositionFile } from '@/utils/imageComposer'
+import { reflowPhotos } from '@/utils/photoLayout'
 
 const props = defineProps({
   modelValue: { type: Object, default: null }, label: { type: String, default: '问题照片' },
   idPrefix: { type: String, required: true }, disabled: { type: Boolean, default: false },
-  active: { type: Boolean, default: true },
+  active: { type: Boolean, default: true }, single: Boolean,
 })
 const emit = defineEmits(['update:modelValue', 'notify', 'busy-change'])
 const fileInput = ref(null), cameraInput = ref(null), uploadSection = ref(null)
@@ -90,7 +91,7 @@ function publish(file, token) {
   return true
 }
 async function compose(list, token) {
-  const layout = createAutoIssuePhotoComposition(list)
+  const layout = reflowPhotos(list, composition.value)
   const file = await exportIssuePhotoCompositionFile(list, layout, `${props.idPrefix}-${Date.now()}.jpg`)
   if (!publish(file, token)) return false
   photos.value = list; composition.value = layout
@@ -99,7 +100,7 @@ async function compose(list, token) {
 function addFiles(files) {
   if (!canReceive()) return Promise.resolve(false)
   return schedule(async token => {
-    const remaining = 3 - photos.value.length
+    const remaining = props.single ? 1 : 3 - photos.value.length
     if (!remaining) { notify(`${props.label}最多只能添加3张。`, 'error'); return false }
     const added = []
     let committed = false
@@ -112,8 +113,10 @@ function addFiles(files) {
           img, url: URL.createObjectURL(prepared), name: prepared.name })
       }
       if (!added.length) return false
-      committed = await compose([...photos.value, ...added], token)
-      if (committed && files.length > remaining) notify('最多添加3张，已忽略超出的图片。')
+      const previous = photos.value
+      committed = await compose(props.single ? added : [...previous, ...added], token)
+      if (committed && props.single) release(previous)
+      if (committed && files.length > remaining) notify(props.single ? '仅使用第一张照片。' : '最多添加3张，已忽略超出的图片。')
       else if (committed && photos.value.length > 1) notify('照片已自动拼接，可进入图片编辑继续调整。', 'success')
       return committed
     } finally { if (!committed) release(added) }

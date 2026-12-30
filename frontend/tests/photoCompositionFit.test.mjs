@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   createAutoIssuePhotoComposition, renderIssuePhotoComposition,
-  exportIssuePhotoCompositionFile, swapCompositionPhotos,
+  exportIssuePhotoCompositionFile,
 } from '../src/utils/imageComposer.js'
+import { reflowPhotos } from '../src/utils/photoLayout.js'
 
 function draws(photos, composition) {
   const result = []
@@ -48,9 +49,9 @@ test('one, two and three-photo layouts preserve all image edges without blank pi
     const composition = createAutoIssuePhotoComposition(photos)
     checkTiles(photos, composition)
     if (photos.length > 1) {
-      swapCompositionPhotos(composition, photos, 0, photos.length - 1)
-      assert.equal(composition.items.at(-1).photoId, 0)
-      checkTiles(photos, composition)
+      const swapped = reflowPhotos(photos, composition, { swap: [0, photos.length - 1] })
+      assert.equal(swapped.items.at(-1).photoId, 0)
+      checkTiles(photos, swapped)
     }
   }
 })
@@ -65,14 +66,16 @@ test('swapping keeps zoom, pan limits and annotation location with their source 
   const photos = [[301,941], [1271,513], [701,775]].map(([width,height], id) => ({ id, img: { width,height } }))
   const layout = createAutoIssuePhotoComposition(photos)
   const first = layout.items[0]
-  Object.assign(first, { scale: 2, offsetX: 9999, offsetY: -9999 })
-  layout.circles.push({ x: first.x + first.w / 2, y: first.y + first.h / 2, r: 10 })
-  swapCompositionPhotos(layout, photos, 0, 2)
-  const moved = layout.items[2]
+  first.scale = 2
+  layout.marks = [{ photoId: 0, kind: 'circle', x: first.x + first.w / 2, y: first.y + first.h / 2,
+    width: 20, height: 20, rotation: 0, scaleX: 1, scaleY: 1 }]
+  const swapped = reflowPhotos(photos, layout, { swap: [0, 2] })
+  const moved = swapped.items[2]
   assert.equal(moved.photoId, 0)
-  assert.equal(layout.circles[0].x, moved.x + moved.w / 2)
-  assert.equal(layout.circles[0].y, moved.y + moved.h / 2)
-  const [,x,y,w,h] = draws(photos, layout)[2]
+  assert.equal(swapped.marks[0].x, moved.x + moved.w / 2)
+  assert.equal(swapped.marks[0].y, moved.y + moved.h / 2)
+  Object.assign(moved, { offsetX: 9999, offsetY: -9999 })
+  const [,x,y,w,h] = draws(photos, swapped)[2]
   assert.deepEqual([x,y,w,h], [moved.x, moved.y - moved.h, moved.w * 2, moved.h * 2])
 })
 test('explicit zoom can crop, while old compositions retain cover semantics', () => {

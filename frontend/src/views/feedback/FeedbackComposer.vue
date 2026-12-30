@@ -51,6 +51,7 @@
             <button class="enlarge-shot" type="button" @click="previewUrl = item.url">
               <img :src="item.url" :alt="`查看反馈截图 ${index + 1}`" />
             </button>
+            <button class="edit-shot" type="button" @click="editScreenshot(index)" :disabled="busy">编辑</button>
             <button class="remove-shot" type="button" @click="removeScreenshot(index)" :disabled="busy">移除</button>
           </div>
         </div>
@@ -64,6 +65,8 @@
       </button>
     </div>
     <div ref="previewHost"></div>
+    <PhotoEditor v-if="editing" :photos="editing.photos" :composition="editing.layout" title="反馈截图编辑"
+      :save-photo="saveScreenshot" @close="editing = null" />
     <InspectionPhotoPreview v-if="previewUrl" :target="previewHost" :url="previewUrl" title="反馈截图"
       :images="previewImages" @close="previewUrl = ''" />
   </form>
@@ -73,6 +76,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
+import PhotoEditor from '@/components/lazyPhotoEditor'
+import { createAutoIssuePhotoComposition } from '@/utils/imageComposer'
 import { screenshotGallery } from '@/utils/photoPreview'
 import {
   clearFileInputsById,
@@ -80,6 +85,7 @@ import {
   getImageFilesFromDataTransfer,
   hasImageInDataTransfer,
   isDesktopImageDropEnabled,
+  loadImageFromFile,
   prepareImagePreviewList,
   revokeObjectUrl,
   revokePreviewList,
@@ -136,7 +142,8 @@ const message = reactive({
   type: 'info'
 })
 const ready = ref(false)
-const busy = computed(() => !ready.value || submitting.value || screenshotProcessing.value)
+const editing = ref(null)
+const busy = computed(() => !ready.value || submitting.value || screenshotProcessing.value || !!editing.value)
 defineExpose({ busy })
 let messageTimer = null
 let screenshotDragDepth = 0
@@ -219,7 +226,7 @@ const processScreenshotFiles = async (files = [], options = {}) => {
       }))
       screenshotDraftAssets.value = [
         ...screenshotDraftAssets.value,
-        ...draftAssets.filter(Boolean)
+        ...draftAssets
       ].slice(0, SCREENSHOT_LIMIT)
       uploaded = true
     }
@@ -305,6 +312,29 @@ const handleWindowScreenshotPaste = async (event) => {
   screenshotDragDepth = 0
   isScreenshotDragActive.value = false
   await processScreenshotFiles(files, { follow: true })
+}
+
+async function editScreenshot(index) {
+  if (busy.value) return
+  screenshotProcessing.value = true
+  try {
+    const item = screenshotPreviews.value[index]
+    const file = screenshotFiles.value[index]
+    const photos = item.sources || [{ id: 'shot', file, img: await loadImageFromFile(file) }]
+    editing.value = { index, photos, layout: item.layout || createAutoIssuePhotoComposition(photos) }
+  } catch {
+    setMessage('截图读取失败，请重新选择。', 'error')
+  } finally { screenshotProcessing.value = false }
+}
+
+async function saveScreenshot(file, layout) {
+  const { index, photos } = editing.value
+  const asset = await fileToDraftAsset(file)
+  const url = URL.createObjectURL(file)
+  revokeObjectUrl(screenshotPreviews.value[index].url)
+  screenshotPreviews.value[index] = { file, url, layout, sources: photos }
+  screenshotFiles.value[index] = file
+  screenshotDraftAssets.value = screenshotDraftAssets.value.map((old, i) => i === index ? asset : old)
 }
 
 const removeScreenshot = (index) => {
@@ -471,11 +501,12 @@ fieldset > small { margin-top: -12px; }
 .upload-zone[aria-disabled="true"] { opacity: .65; pointer-events: none; }
 .upload-trigger-group { display: none; gap: 10px; }
 .upload-trigger { padding: 8px 14px; border: 1px solid #b7dcda; background: #fff; border-radius: 8px; cursor: pointer; }
-.screenshot-preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px,1fr)); gap: 10px; }
+.screenshot-preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px,1fr)); gap: 10px; }
 .screenshot-preview { position: relative; aspect-ratio: 1; }
 .screenshot-preview img { width: 100%; height: 100%; object-fit: cover; border: 1px solid var(--line); border-radius: 10px; }
 .enlarge-shot { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
-.remove-shot { position: absolute; bottom: 5px; right: 5px; color: #fff; font-size: 12px; background: #112c40cf; padding: 5px 9px; border: 0; border-radius: 6px; }
+.remove-shot, .edit-shot { position: absolute; bottom: 5px; right: 5px; color: #fff; font-size: 12px; background: #112c40e6; padding: 8px 10px; border: 0; border-radius: 6px; cursor: pointer; }
+.edit-shot { right: auto; left: 5px; background: #066e74; }
 @media (pointer: coarse), (max-width: 700px) {
   .upload-trigger-group { display: flex; }
   .upload-zone strong { display: none; }

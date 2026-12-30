@@ -1,10 +1,12 @@
 import test from 'node:test'
+import { setImmediate } from 'node:timers'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 import { parse, compileScript, compileTemplate, compileStyle } from '@vue/compiler-sfc'
 import { createAutoIssuePhotoComposition } from '../src/utils/imageComposer.js'
+import { reflowPhotos } from '../src/utils/photoLayout.js'
 
 const filename = new URL('../src/components/InspectionPhotoUpload.vue', import.meta.url)
 const source = readFileSync(filename, 'utf8')
@@ -22,7 +24,7 @@ function setup(overrides = {}) {
       if (event === 'notify') notices.push(values)
     },
     defineExpose() {}, onMounted() {}, onBeforeUnmount: callback => cleanup.push(callback),
-    createAutoIssuePhotoComposition,
+    createAutoIssuePhotoComposition, reflowPhotos,
     prepareImageFile: async file => file,
     loadImageFromFile: async () => ({ width: 800, height: 600 }),
     exportIssuePhotoCompositionFile: async (_photos, _layout, name) => new File(['composite'], name, { type: 'image/jpeg' }),
@@ -59,6 +61,22 @@ test('concurrent additions append rather than replace, stop at three, and can re
     state.clear()
     assert.equal(state.photos.value.length, 0)
     assert.equal(state.updates.at(-1), null)
+  } finally { state.close() }
+})
+
+test('single photo replacement resets edits only after the replacement has loaded', async () => {
+  const state = setup({ prepareImageFile: async file => { if (file.name === 'bad.png') throw new Error('图片损坏'); return file } })
+  try {
+    state.props.single = true
+    await state.addFiles([image('first.png')])
+    const file = state.finalFile.value
+    state.composition.value.items[0].turns = 1
+    assert.equal(await state.addFiles([image('bad.png')]), false)
+    assert.equal(state.finalFile.value, file)
+    assert.equal(state.composition.value.items[0].turns, 1)
+    await state.addFiles([image('second.png'), image('third.png')])
+    assert.deepEqual(Array.from(state.photos.value, p => p.name), ['second.png'])
+    assert.equal(state.composition.value.items[0].turns, 0)
   } finally { state.close() }
 })
 

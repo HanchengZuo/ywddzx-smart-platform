@@ -1,571 +1,199 @@
 <template>
-  <Teleport :to="teleportTarget">
-    <div class="photo-editor-overlay" @keydown.esc.stop.prevent="close">
-      <section
-        class="photo-editor-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="photo-editor-title"
-      >
-        <header class="photo-editor-head">
-          <div>
-            <span>{{ title }}</span>
-            <h3 id="photo-editor-title">裁剪、调换和图片标注</h3>
-          </div>
-          <button
-            ref="closeButton"
-            class="photo-editor-close"
-            type="button"
-            :disabled="saving"
-            aria-label="关闭图片编辑"
-            @click="close"
-          >
-            ×
+  <Teleport :to="host">
+    <dialog ref="dialog" aria-labelledby="editor-title" class="studio" @cancel.prevent="close" @keydown.stop="shortcut">
+      <header>
+        <button type="button" class="exit" aria-label="取消编辑" title="取消编辑" @click="close" :disabled="saving">
+          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></svg>
+        </button>
+        <h3 id="editor-title">{{ title }}</h3>
+        <div class="history">
+          <button type="button" :disabled="!canUndo || blocked" title="撤销 (Ctrl + Z)" aria-label="撤销" @click="restore(-1)">
+            <svg viewBox="0 0 24 24"><path d="m8 4-5 5 5 5M3 9h11a6 6 0 0 1 0 12h-3" /></svg>
           </button>
-        </header>
-        <div class="photo-editor-body">
-          <aside class="photo-editor-side">
-            <div class="editor-tool-group">
-              <button
-                v-for="entry in tools"
-                :key="entry.key"
-                type="button"
-                :disabled="saving || (entry.key === 'swap' && photos.length < 2)"
-                :class="{ active: tool === entry.key }"
-                :aria-pressed="tool === entry.key"
-                @click="changeTool(entry.key)"
-              >
-                {{ entry.label }}
-              </button>
-            </div>
-            <p class="editor-tip">{{ tip }}</p>
-            <div v-if="tool === 'annotation'" class="annotation-settings">
-              <div class="editor-tool-group">
-                <button
-                  v-for="entry in shapes"
-                  :key="entry.key"
-                  type="button"
-                  :class="{ active: shape === entry.key }"
-                  :disabled="saving"
-                  :aria-pressed="shape === entry.key"
-                  @click="shape = entry.key"
-                >
-                  {{ entry.label }}
-                </button>
-              </div>
-              <label class="editor-range"
-                ><span>标注粗细：{{ lineWidth }}（默认6）</span>
-                <input
-                  v-model.number="lineWidth"
-                  aria-label="标注粗细"
-                  type="range"
-                  min="2"
-                  max="16"
-                  step="1"
-                  :disabled="saving"
-                />
-                <small>细 2 · 标准 6 · 粗 16</small>
-              </label>
-            </div>
-            <div class="editor-source-list">
-              <button
-                v-for="photo in photos"
-                :key="photo.id"
-                type="button"
-                :disabled="saving"
-                :class="{ active: selectedPhotoId === photo.id }"
-                @click="selectPhoto(photo.id)"
-              >
-                <img :src="photo.url" :alt="photo.name" /><span>{{ photo.name }}</span>
-              </button>
-            </div>
-            <label v-if="tool === 'crop' && selectedItem" class="editor-range">
-              <span>图片缩放 {{ Math.round(selectedItem.scale * 100) }}%</span>
-              <input
-                v-model.number="selectedItem.scale"
-                aria-label="图片缩放"
-                type="range"
-                min="1"
-                max="3"
-                step="0.05"
-                :disabled="saving"
-                @input="scalePhoto"
-              />
-            </label>
-            <div class="editor-actions-stack">
-              <button type="button" :disabled="saving" @click="reset">自动重新拼接</button>
-              <button type="button" :disabled="saving || !draft.annotations.length" @click="undo">
-                撤销标注
-              </button>
-            </div>
-            <p v-if="error" class="editor-error" role="alert">{{ error }}</p>
-          </aside>
-          <main class="photo-editor-canvas-wrap">
-            <canvas
-              ref="canvas"
-              class="photo-editor-canvas"
-              :class="{ marking: tool === 'annotation' }"
-              aria-label="照片编辑画布"
-              @pointerdown="pointerDown"
-              @pointermove="pointerMove"
-              @pointerup="pointerUp"
-              @pointercancel="cancelPointer"
-              @lostpointercapture="cancelPointer"
-            ></canvas>
-          </main>
+          <button type="button" :disabled="!canRedo || blocked" title="恢复 (Ctrl + Shift + Z)" aria-label="恢复" @click="restore(1)">
+            <svg viewBox="0 0 24 24"><path d="m16 4 5 5-5 5M21 9H10a6 6 0 0 0 0 12h3" /></svg>
+          </button>
+          <button type="button" :disabled="blocked" @click="reset">重置</button>
         </div>
-        <footer class="photo-editor-foot">
-          <span>保存后应用到提交照片；取消会放弃本次编辑。</span>
-          <button type="button" :disabled="saving" @click="close">取消</button>
-          <button class="primary" type="button" :disabled="saving || !!pointer" @click="save">
-            {{ saving ? '生成中…' : '保存照片' }}
-          </button>
-        </footer>
-      </section>
-    </div>
+        <button type="button" class="save" :disabled="blocked" @click="save">{{ saving ? '保存中…' : '保存照片' }}</button>
+      </header>
+
+      <div class="workspace" :inert="saving">
+        <main class="preview">
+          <div ref="board" class="board" :class="{ drawing: !['select','swap','crop'].includes(tool) }"
+            @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="finish"
+            @lostpointercapture="finish" @wheel.prevent="magnify($event.deltaY > 0 ? 0.85 : 1.18, $event)">
+            <KStage ref="stage" :config="size">
+              <KLayer>
+                <KGroup :config="view">
+                  <KImage :config="background" />
+                  <component :is="nodes[shapeTypes[shape.kind]]" v-for="shape in shapes" :key="shape.config.id"
+                    :config="shape.config" />
+                  <KRect v-if="guide" :config="guide" />
+                </KGroup>
+                <KTransformer ref="transformer" :config="transformConfig"
+                  @transformstart="transforming = true" @transformend="transformEnd" />
+              </KLayer>
+            </KStage>
+          </div>
+          <div v-if="error" role="alert" class="warning">{{ error }}</div>
+          <div class="view-controls">
+            <span>{{ draft.width }} × {{ draft.height }}</span>
+            <button type="button" title="缩小视图" aria-label="缩小视图" @click="magnify(0.8)">−</button>
+            <button type="button" class="fit" title="适应窗口" @click="fit">{{ Math.round(zoom * 100) }}%</button>
+            <button type="button" title="放大视图" aria-label="放大视图" @click="magnify(1.25)">+</button>
+            <button type="button" class="rotate" title="将当前照片顺时针旋转 90 度" :disabled="blocked" @click="rotate">
+              <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7" /></svg>旋转
+            </button>
+          </div>
+        </main>
+
+        <aside>
+          <div v-if="textPoint" class="text-form">
+            <label for="photo-label">文字标注</label>
+            <input id="photo-label" ref="textInput" v-model="textValue" maxlength="64" placeholder="请输入文字"
+              @keydown.enter.prevent="!$event.isComposing && finishText()" />
+            <button type="button" @click="textPoint = null">取消</button>
+            <button type="button" class="save" :disabled="!textValue.trim()" @click="finishText">确定</button>
+          </div>
+          <template v-else>
+            <div v-if="photos.length > 1" class="sources" aria-label="选择照片">
+              <button v-for="(item, i) in draft.items" :key="item.photoId" type="button" :disabled="busy"
+                :class="{active: (swapSource ?? tile.photoId) === item.photoId}" @click="choosePhoto(item.photoId)">
+                <img :src="photos.find(p => p.id === item.photoId).url" alt="" />照片 {{ i + 1 }}
+              </button>
+            </div>
+            <div class="tools" role="group" aria-label="编辑工具">
+              <button v-for="[key,label,path] in tools" :key="key" type="button" :aria-pressed="tool === key"
+                :disabled="busy || (key === 'swap' && photos.length < 2)" :class="{active:tool === key}" @click="setTool(key)">
+                <svg viewBox="0 0 24 24"><path :d="path" /></svg>{{ label }}
+              </button>
+              <button type="button" class="rotate" :disabled="blocked" @click="rotate">
+                <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7" /></svg>旋转
+              </button>
+            </div>
+            <div class="context">
+              <template v-if="tool === 'crop'">
+                <label class="range">裁剪
+                  <input type="range" min="1" max="3" step="0.01" :value="tile.scale" aria-label="裁剪缩放"
+                    @input="crop(Number($event.target.value))" @change="commit" />
+                  {{ Math.round(tile.scale * 100) }}%
+                </label>
+              </template>
+              <template v-else-if="showStyle">
+                <div class="palette">
+                  <button v-for="[hex,name] in palette" :key="hex" type="button" :aria-label="name"
+                    :aria-pressed="color === hex" :style="{ '--swatch': hex }" @click="style('color',hex)" />
+                </div>
+                <label class="range">{{ textTool ? '字号' : '粗细' }}
+                  <input type="range" min="2" max="24" :value="weight" :aria-label="textTool ? '字号' : '标注粗细'"
+                    @input="style('weight', Number($event.target.value), false)" @change="commit" />
+                  {{ textTool ? weight * 3 + 14 : weight }}
+                </label>
+              </template>
+              <div v-if="mark" class="selection">
+                <button v-if="mark.kind === 'text'" type="button" @click="editText()">改文字</button>
+                <button type="button" class="remove" @click="removeMark">删除标注</button>
+              </div>
+            </div>
+            <p class="hint">{{ tip }}</p>
+          </template>
+        </aside>
+      </div>
+    </dialog>
   </Teleport>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-const teleportTarget = ref('body')
-const syncTeleportTarget = () => { teleportTarget.value = document.fullscreenElement || 'body' }
-onMounted(() => {
-  syncTeleportTarget()
-  document.addEventListener('fullscreenchange', syncTeleportTarget)
-})
-onBeforeUnmount(() => document.removeEventListener('fullscreenchange', syncTeleportTarget))
-import {
-  clampCompositionItemOffset,
-  createAutoIssuePhotoComposition,
-  createPhotoAnnotation,
-  DEFAULT_ANNOTATION_LINE_WIDTH,
-  exportIssuePhotoCompositionFile,
-  renderIssuePhotoComposition,
-  swapCompositionPhotos,
-} from '@/utils/imageComposer'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { Stage as KStage, Layer as KLayer, Group as KGroup, Rect as KRect, Image as KImage,
+  Transformer as KTransformer, Arrow, Text, Ellipse, Line } from 'vue-konva'
+import { exportIssuePhotoCompositionFile } from '@/utils/imageComposer'
+import { shapeTypes } from '@/utils/photoMarks'
+import { lockPhotoPreviewScroll } from '@/utils/photoPreview'
+import { usePhotoCanvas } from './usePhotoCanvas'
 
 const props = defineProps({
   photos: { type: Array, required: true },
   composition: { type: Object, required: true },
-  title: { type: String, default: '照片编辑' },
+  title: { type: String, default: '图片编辑' },
   savePhoto: { type: Function, required: true },
 })
 const emit = defineEmits(['close'])
-const clone = (value) => JSON.parse(JSON.stringify(value))
-const draft = ref(clone(props.composition))
-draft.value.annotations = [...(draft.value.circles || []), ...(draft.value.annotations || [])]
-draft.value.circles = []
-const canvas = ref(null),
-  closeButton = ref(null),
-  tool = ref('crop'),
-  shape = ref('circle')
-const lineWidth = ref(DEFAULT_ANNOTATION_LINE_WIDTH),
-  selectedPhotoId = ref(props.photos[0]?.id || '')
-const pointer = ref(null),
-  draftAnnotation = ref(null),
-  swapTarget = ref(''),
-  saving = ref(false),
-  error = ref('')
+const host = shallowRef(document.fullscreenElement || document.body)
+const dialog = ref(null), textInput = ref(null), saving = ref(false), error = ref('')
+const nodes = { Image: KImage, Rect: KRect, Arrow, Ellipse, Text, Line }
 const tools = [
-  { key: 'crop', label: '裁剪调整' },
-  { key: 'swap', label: '调换位置' },
-  { key: 'annotation', label: '图片标注' },
+  ['select','选择','M4 3 20 13l-7 1 4 6-3 2-4-7-4 5Z'],
+  ['crop','裁剪','M7 3v14h14M3 7h14v14'],
+  ['swap','换位','M3 7h17l-4-4M21 17H4l4 4'],
+  ['circle','圆形','M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0'],
+  ['box','矩形','M3 5h18v14H3Z'],
+  ['arrow','箭头','M4 20 20 4M10 4h10v10'],
+  ['pen','画笔','M3 20l1-5L16 3l5 5L9 20ZM13 6l5 5'],
+  ['text','文字','M4 7V4h16v3M12 4v16M8 20h8'],
+  ['mosaic','马赛克','M3 3h18v18H3ZM3 9h18M3 15h18M9 3v18M15 3v18M4 4l4 4m2 2 4 4m2 2 4 4'],
 ]
-const shapes = [
-  { key: 'circle', label: '圆形标注' },
-  { key: 'rectangle', label: '矩形标注' },
+const palette = [
+  ['#ef3546','红色'],['#ffbe18','黄色'],['#20d282','绿色'],['#2987ff','蓝色'],['#ffffff','白色'],['#161e30','黑色'],
 ]
-const tip = computed(() =>
-  tool.value === 'crop'
-    ? '默认完整显示图片；需要裁剪时先放大，再拖动调整位置。'
-    : tool.value === 'swap'
-      ? '将一张照片拖到另一个框中调换位置。'
-      : shape.value === 'circle'
-        ? '从圆心向外拖动画圆，线宽可在下方调整。'
-        : '从一个角拖到对角画矩形，支持任意拖动方向。',
-)
-const selectedItem = computed(() =>
-  draft.value.items.find((item) => item.photoId === selectedPhotoId.value),
-)
-const photoById = (id) => props.photos.find((photo) => photo.id === id)
-const redraw = () =>
-  renderIssuePhotoComposition(canvas.value, props.photos, draft.value, {
-    selectedPhotoId: tool.value === 'crop' ? selectedPhotoId.value : '',
-    swapSourcePhotoId: pointer.value?.type === 'swap' ? pointer.value.photoId : '',
-    swapTargetPhotoId: swapTarget.value,
-    draftAnnotation: draftAnnotation.value,
-  })
-const pointFor = (event) => {
-  const rect = canvas.value.getBoundingClientRect()
+const { board, stage, transformer, draft, size, zoom, view, tool, color, weight, mark, tile, shapes,
+  background, guide, transformConfig, transforming, busy, canUndo, canRedo, swapSource, textPoint,
+  textValue, editText, finishText, setTool, choosePhoto, style, rotate, crop, reset, removeMark,
+  restore, commit, fit, magnify, transformEnd, start, move, finish } = usePhotoCanvas(props)
+const blocked = computed(() => busy.value || saving.value || !!textPoint.value)
+const current = computed(() => mark.value?.kind || tool.value)
+const textTool = computed(() => current.value === 'text')
+const showStyle = computed(() => ['arrow','circle','box','pen','text'].includes(current.value))
+const tip = computed(() => {
+  if (mark.value) return '拖动标注可移动，拖动圆点调整大小。'
   return {
-    x: Math.min(
-      canvas.value.width,
-      Math.max(0, ((event.clientX - rect.left) * canvas.value.width) / rect.width),
-    ),
-    y: Math.min(
-      canvas.value.height,
-      Math.max(0, ((event.clientY - rect.top) * canvas.value.height) / rect.height),
-    ),
-  }
-}
-const itemAt = (point) =>
-  [...draft.value.items]
-    .reverse()
-    .find(
-      (item) =>
-        point.x >= item.x &&
-        point.x <= item.x + item.w &&
-        point.y >= item.y &&
-        point.y <= item.y + item.h,
-    )
-function cancelPointer() {
-  pointer.value = null
-  draftAnnotation.value = null
-  swapTarget.value = ''
-  redraw()
-}
-function changeTool(value) {
-  cancelPointer()
-  tool.value = value
-  redraw()
-}
-function selectPhoto(id) {
-  selectedPhotoId.value = id
-  changeTool('crop')
-}
-function scalePhoto() {
-  clampCompositionItemOffset(selectedItem.value, photoById(selectedPhotoId.value))
-  redraw()
-}
-function pointerDown(event) {
-  if (saving.value || pointer.value || event.button !== 0) return
-  const point = pointFor(event),
-    item = itemAt(point)
-  if (tool.value !== 'annotation' && !item) return
-  canvas.value.setPointerCapture(event.pointerId)
-  if (item) selectedPhotoId.value = item.photoId
-  pointer.value = {
-    id: event.pointerId,
-    type: tool.value,
-    start: point,
-    photoId: item?.photoId,
-    offsetX: item?.offsetX || 0,
-    offsetY: item?.offsetY || 0,
-    shape: shape.value,
-    lineWidth: lineWidth.value,
-  }
-  redraw()
-}
-function pointerMove(event) {
-  const gesture = pointer.value
-  if (!gesture || gesture.id !== event.pointerId) return
-  const point = pointFor(event)
-  if (gesture.type === 'annotation')
-    draftAnnotation.value = createPhotoAnnotation(
-      gesture.shape,
-      gesture.start,
-      point,
-      draft.value.width,
-      draft.value.height,
-      gesture.lineWidth,
-    )
-  else if (gesture.type === 'swap') swapTarget.value = itemAt(point)?.photoId || ''
-  else {
-    const item = draft.value.items.find((entry) => entry.photoId === gesture.photoId)
-    item.offsetX = gesture.offsetX + point.x - gesture.start.x
-    item.offsetY = gesture.offsetY + point.y - gesture.start.y
-    clampCompositionItemOffset(item, photoById(gesture.photoId))
-  }
-  redraw()
-}
-function pointerUp(event) {
-  if (!pointer.value || pointer.value.id !== event.pointerId) return
-  pointerMove(event)
-  const gesture = pointer.value,
-    annotation = draftAnnotation.value
-  if (
-    annotation &&
-    (annotation.type === 'rectangle' ? annotation.w > 8 && annotation.h > 8 : annotation.r > 8)
-  )
-    draft.value.annotations.push({ ...annotation })
-  if (gesture.type === 'swap') {
-    swapCompositionPhotos(draft.value, props.photos, gesture.photoId, swapTarget.value)
-  }
-  cancelPointer()
-  if (canvas.value.hasPointerCapture(event.pointerId))
-    canvas.value.releasePointerCapture(event.pointerId)
-}
-function reset() {
-  cancelPointer()
-  draft.value = createAutoIssuePhotoComposition(props.photos)
-  draft.value.annotations = []
-  redraw()
-}
-function undo() {
-  draft.value.annotations.pop()
-  redraw()
-}
+    select: '点击标注可修改。滚轮或双指缩放视图，不影响成片。',
+    crop: '选择照片，拉动滑块放大，再拖动取景。',
+    swap: '依次点选两张照片，或拖到另一张照片上。',
+    text: '点击画面，选择文字放置位置。',
+    mosaic: '拖出矩形，给选中区域打马赛克。',
+    pen: '在画面上自由绘制，切到选择可调整。',
+    arrow: '从起点拖向需要指出的位置。',
+  }[tool.value] || '在画面上拖动绘制，松开后可调整。'
+})
+watch(textPoint, async point => {
+  if (point) { await nextTick(); textInput.value?.focus() }
+})
+
 function close() {
-  if (!saving.value) emit('close')
+  if (saving.value) return
+  if (textPoint.value) { textPoint.value = null; return }
+  emit('close')
 }
 async function save() {
-  if (saving.value || pointer.value) return
+  if (blocked.value) return
   saving.value = true
   error.value = ''
   try {
-    const composition = clone(draft.value)
-    const file = await exportIssuePhotoCompositionFile(
-      props.photos,
-      composition,
-      `photo-edited-${Date.now()}.jpg`,
-    )
-    await props.savePhoto(file, composition)
+    const layout = JSON.parse(JSON.stringify(draft.value))
+    const file = await exportIssuePhotoCompositionFile(props.photos, layout)
+    await props.savePhoto(file, layout)
     emit('close')
   } catch (err) {
-    error.value = err?.message || '照片生成失败，请重试。'
-  } finally {
-    saving.value = false
+    error.value = err?.message || '保存失败，请重试。'
+  } finally { saving.value = false }
+}
+function shortcut(event) {
+  if (blocked.value || event.target.tagName === 'INPUT') return
+  const key = event.key.toLowerCase()
+  if (['delete','backspace'].includes(key)) removeMark()
+  if ((event.ctrlKey || event.metaKey) && ['z','y'].includes(key)) {
+    event.preventDefault()
+    restore(event.shiftKey || key === 'y' ? 1 : -1)
   }
 }
-let previousFocus
-onMounted(async () => {
-  previousFocus = document.activeElement
-  await nextTick()
-  redraw()
-  closeButton.value?.focus()
+let unlock
+onMounted(() => {
+  unlock = lockPhotoPreviewScroll(document.body)
+  dialog.value.showModal()
 })
-onBeforeUnmount(() => {
-  previousFocus?.focus?.()
-})
+onBeforeUnmount(() => { dialog.value?.close(); unlock?.() })
 </script>
 
-<style scoped>
-.photo-editor-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 13000;
-  background: #0f172ac9;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-}
-.photo-editor-dialog {
-  width: min(1160px, 96vw);
-  max-height: 94dvh;
-  display: flex;
-  flex-direction: column;
-  background: #fff;
-  border-radius: 22px;
-  overflow: hidden;
-  box-shadow: 0 30px 80px #0004;
-  color: #172338;
-}
-.photo-editor-head,
-.photo-editor-foot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 18px 24px;
-  background: #f8fafc;
-  flex-shrink: 0;
-}
-.photo-editor-head {
-  justify-content: space-between;
-  border-bottom: 1px solid #e2e8f0;
-}
-.photo-editor-head span {
-  color: #64748b;
-  font-size: 12px;
-}
-.photo-editor-head h3 {
-  margin: 5px 0 0;
-  font-size: 21px;
-}
-button {
-  font: inherit;
-  font-size: 13px;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  background: #fff;
-  color: #334155;
-  padding: 10px 14px;
-  cursor: pointer;
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-button:focus-visible,
-input:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
-}
-.photo-editor-close {
-  font-size: 24px;
-  padding: 5px 12px;
-}
-.photo-editor-body {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  min-height: 0;
-  overflow: auto;
-}
-.photo-editor-side {
-  padding: 20px;
-  overflow: auto;
-  background: #fff;
-  border-right: 1px solid #e2e8f0;
-}
-.editor-tool-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.editor-tool-group button {
-  flex: 1 1 65px;
-  padding: 10px 8px;
-}
-button.active {
-  color: #1d4ed8;
-  background: #eff6ff;
-  border-color: #93c5fd;
-}
-.editor-tip {
-  font-size: 13px;
-  line-height: 1.7;
-  color: #64748b;
-}
-.editor-source-list {
-  display: grid;
-  gap: 8px;
-  margin: 16px 0;
-}
-.editor-source-list button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  min-width: 0;
-}
-.editor-source-list img {
-  width: 48px;
-  height: 48px;
-  object-fit: contain;
-  border-radius: 6px;
-}
-.editor-source-list span {
-  overflow-wrap: anywhere;
-  font-size: 12px;
-}
-.editor-range {
-  display: grid;
-  gap: 10px;
-  margin: 14px 0;
-  font-size: 13px;
-}
-.editor-range input {
-  width: 100%;
-  accent-color: #2563eb;
-}
-.editor-range small {
-  color: #64748b;
-}
-.editor-actions-stack {
-  display: grid;
-  gap: 8px;
-}
-.photo-editor-canvas-wrap {
-  min-width: 0;
-  padding: 24px;
-  overflow: auto;
-  background: #e8edf3;
-  display: grid;
-  place-items: center;
-}
-.photo-editor-canvas {
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 64dvh;
-  touch-action: none;
-  cursor: grab;
-  display: block;
-}
-.photo-editor-canvas.marking {
-  cursor: crosshair;
-}
-.photo-editor-foot {
-  justify-content: flex-end;
-  border-top: 1px solid #e2e8f0;
-}
-.photo-editor-foot span {
-  margin-right: auto;
-  font-size: 12px;
-  color: #64748b;
-}
-button.primary {
-  background: #2563eb;
-  color: #fff;
-  border-color: #2563eb;
-}
-.editor-error {
-  color: #b91c1c;
-  font-size: 13px;
-}
-@media (max-width: 768px) {
-  .photo-editor-overlay {
-    padding: 8px;
-  }
-  .photo-editor-dialog {
-    width: 100%;
-    max-height: 96dvh;
-    border-radius: 16px;
-  }
-  .photo-editor-head,
-  .photo-editor-foot {
-    padding: 12px;
-  }
-  .photo-editor-head h3 {
-    font-size: 17px;
-  }
-  .photo-editor-body {
-    display: flex;
-    flex-direction: column;
-  }
-  .photo-editor-side {
-    padding: 12px;
-    overflow: visible;
-    border-right: 0;
-  }
-  .editor-source-list {
-    display: flex;
-    overflow-x: auto;
-    margin: 10px 0;
-  }
-  .editor-source-list button {
-    flex: 0 0 80px;
-    padding: 6px;
-  }
-  .editor-source-list span {
-    display: none;
-  }
-  .editor-actions-stack {
-    grid-template-columns: 1fr 1fr;
-  }
-  .photo-editor-canvas-wrap {
-    padding: 12px;
-    overflow: visible;
-  }
-  .photo-editor-canvas {
-    width: 100%;
-    max-height: none;
-  }
-  .photo-editor-foot {
-    flex-wrap: wrap;
-  }
-  .photo-editor-foot span {
-    width: 100%;
-  }
-}
-</style>
+<style scoped src="./photoEditor.css"></style>

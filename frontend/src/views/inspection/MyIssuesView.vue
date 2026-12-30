@@ -642,41 +642,14 @@
 
             <div v-if="shouldShowRectificationPhotoUpload" class="form-item">
               <label for="rectification-photo-upload">整改照片 <span class="required-field-tag">必填</span></label>
-              <div class="drawer-upload-card">
-                <input ref="rectificationAlbum" id="rectification-photo-upload" class="drawer-upload-input" type="file" accept="image/*" aria-required="true"
-                  @change="handleRectificationFileChange" />
-                <input ref="rectificationCamera" id="rectification-photo-camera" class="drawer-upload-input" type="file" accept="image/*"
-                  capture="environment" @change="handleRectificationFileChange" />
-
-                <div class="drawer-upload-dropzone" @click="$refs.rectificationAlbum.click()">
-                  <div class="drawer-upload-icon">↑</div>
-                  <div class="drawer-upload-title">选择或更换整改照片</div>
-                  <div class="drawer-upload-desc">
-                    请上传能够清晰反映整改完成情况的现场照片，建议画面完整、重点明确。
-                  </div>
-                  <div class="drawer-upload-trigger-group">
-                    <InspectionButton @click.stop="$refs.rectificationCamera.click()">拍照上传</InspectionButton>
-                    <InspectionButton kind="primary" @click.stop="$refs.rectificationAlbum.click()">相册选择</InspectionButton>
-                  </div>
-                </div>
-
-                <div v-if="actionForm.rectificationPhotoPreview" class="drawer-image-preview-panel">
-                  <button type="button" class="drawer-photo-trigger" aria-label="放大整改照片"
-                    @click="preview(actionForm.rectificationPhotoPreview, '整改照片预览')">
-                    <img :src="actionForm.rectificationPhotoPreview" alt="整改照片预览" class="drawer-preview-thumb" />
-                  </button>
-                  <div class="drawer-preview-meta">
-                    <div class="drawer-preview-title">已选择整改照片</div>
-                    <div class="drawer-preview-name">{{ actionForm.rectificationPhotoFile?.name || '已上传图片' }}</div>
-                    <div class="drawer-preview-actions">
-                      <InspectionButton compact class="drawer-preview-btn" @click="$refs.rectificationCamera.click()">重新拍照</InspectionButton>
-                      <InspectionButton compact class="drawer-preview-btn" @click="$refs.rectificationAlbum.click()">相册重选</InspectionButton>
-                      <InspectionButton kind="delete" compact class="drawer-preview-btn" type="button"
-                        @click="clearRectificationFile">移除图片</InspectionButton>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <button v-if="actionForm.rectificationPhotoPreview && !actionForm.rectificationPhotoFile"
+                type="button" class="drawer-photo-trigger" @click="preview(actionForm.rectificationPhotoPreview, '整改照片')">
+                <img :src="actionForm.rectificationPhotoPreview" alt="当前整改照片" class="drawer-preview-thumb" />
+              </button>
+              <InspectionPhotoUpload v-model="actionForm.rectificationPhotoFile" id-prefix="rectification-photo"
+                single label="整改照片" :disabled="submittingAction"
+                :active="actionDrawer.visible && !previewState.visible && !standardDialog?.visible"
+                @notify="showActionToast" @busy-change="reviewPhotoProcessing = $event" />
             </div>
             <div v-else-if="isUnableRectification(actionForm.rectificationResult)" class="drawer-photo-skip-note">
               已选择站级无法整改，无需上传整改照片，提交后等待问题复核。
@@ -781,11 +754,6 @@ import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { captureIssueListPosition, restoreIssueListPosition } from '@/utils/myIssueViewport'
 import { createTableFullscreen } from '@/utils/tableFullscreen'
 import axios from 'axios'
-import {
-  clearFileInputsById,
-  prepareImagePreview,
-  revokeObjectUrl
-} from '@/utils/imageUpload'
 import IssueStandardIds from '@/components/IssueStandardIds.vue'
 import IssueStandardDialog from '@/components/IssueStandardDialog.vue'
 
@@ -1032,7 +1000,6 @@ const reviewMultiOptions = computed(() => ({
 }))
 const filteredRegionOptions = computed(() => filterOptionByKeyword(regionOptions.value, filters.value.region))
 const filteredStationOptions = computed(() => filterOptionByKeyword(stationOptions.value, filters.value.station))
-const filteredInspectionTableOptions = computed(() => filterOptionByKeyword(inspectionTableOptions.value, filters.value.inspectionTableName))
 
 
 const filterSummaryFields = computed(() => buildFilterSummary(
@@ -1544,7 +1511,8 @@ const focusNotifiedReview = value => {
   return true
 }
 const clearReviewFocus = () => {
-  const { issue_id: _, ...query } = route.query
+  const query = { ...route.query }
+  delete query.issue_id
   router.replace({ query })
 }
 watch(() => route.query.issue_id, value => {
@@ -1610,7 +1578,6 @@ const openActionDrawer = (item) => {
 const closeActionDrawer = () => {
   flowHistoryRequestSequence += 1
   clearReviewFile()
-  revokeObjectUrl(actionForm.value.rectificationPhotoPreview)
 
   actionDrawer.value = {
     visible: false,
@@ -1625,36 +1592,10 @@ const closeActionDrawer = () => {
   }
 }
 
-const handleRectificationFileChange = async (event) => {
-  const file = event.target.files?.[0]
-
-  if (!file) {
-    clearRectificationFile()
-    return
-  }
-
-  try {
-    const prepared = await prepareImagePreview(file)
-    actionForm.value.rectificationPhotoFile = prepared.file
-    revokeObjectUrl(actionForm.value.rectificationPhotoPreview)
-    actionForm.value.rectificationPhotoPreview = prepared.previewUrl
-    if (actionMessageTimer) {
-      clearTimeout(actionMessageTimer)
-      actionMessageTimer = null
-    }
-    actionMessage.value = ''
-    actionMessageType.value = 'info'
-  } catch (error) {
-    showActionToast(error?.message || '图片处理失败，请更换图片后重试。', 'error')
-    clearRectificationFile()
-  }
-}
-
 const clearRectificationFile = () => {
+  reviewPhotoProcessing.value = false
   actionForm.value.rectificationPhotoFile = null
-  revokeObjectUrl(actionForm.value.rectificationPhotoPreview)
   actionForm.value.rectificationPhotoPreview = ''
-  clearFileInputsById(['rectification-photo-upload', 'rectification-photo-camera'])
 }
 
 const reviewPhotoProcessing = ref(false)
@@ -1840,7 +1781,6 @@ onBeforeUnmount(() => {
     clearTimeout(actionMessageTimer)
     actionMessageTimer = null
   }
-  revokeObjectUrl(actionForm.value.rectificationPhotoPreview)
 })
 </script>
 
@@ -3189,72 +3129,6 @@ onBeforeUnmount(() => {
   color: #9a3412;
 }
 
-.drawer-upload-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.drawer-upload-input {
-  display: none;
-}
-
-.drawer-upload-dropzone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  text-align: center;
-  min-height: 168px;
-  padding: 22px 18px;
-  border: 1px dashed #cbd5e1;
-  border-radius: 18px;
-  background: linear-gradient(180deg, #f8fbff 0%, #f8fafc 100%);
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.drawer-upload-dropzone:hover {
-  border-color: #93c5fd;
-  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
-}
-
-.drawer-upload-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #eff6ff;
-  color: #2563eb;
-  font-size: 22px;
-  font-weight: 800;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-}
-
-.drawer-upload-title {
-  font-size: 16px;
-  font-weight: 800;
-  color: #0f172a;
-}
-
-.drawer-upload-desc {
-  max-width: 520px;
-  font-size: 13px;
-  line-height: 1.8;
-  color: #64748b;
-}
-
-.drawer-upload-trigger-group {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
 .drawer-photo-skip-note {
   margin-top: -2px;
   padding: 14px 16px;
@@ -3267,17 +3141,6 @@ onBeforeUnmount(() => {
   line-height: 1.7;
 }
 
-.drawer-image-preview-panel {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 14px;
-  border: 1px solid #dbe4ee;
-  border-radius: 18px;
-  background: #fff;
-  flex-wrap: wrap;
-}
-
 .drawer-preview-thumb {
   width: 148px;
   height: 108px;
@@ -3286,40 +3149,6 @@ onBeforeUnmount(() => {
   border: 1px solid #cbd5e1;
   background: #f8fafc;
   flex-shrink: 0;
-}
-
-.drawer-preview-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 220px;
-  flex: 1;
-}
-
-.drawer-preview-title {
-  font-size: 15px;
-  font-weight: 800;
-  color: #0f172a;
-}
-
-.drawer-preview-name {
-  font-size: 13px;
-  line-height: 1.7;
-  color: #64748b;
-  word-break: break-all;
-}
-
-.drawer-preview-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.drawer-preview-btn {
-  min-width: 96px;
-  justify-content: center;
-  text-decoration: none;
 }
 
 .submit-toast {
@@ -3652,11 +3481,6 @@ onBeforeUnmount(() => {
     gap: 4px;
   }
 
-  .drawer-image-preview-panel {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .drawer-preview-thumb {
     width: 100%;
     max-width: none;
@@ -3664,25 +3488,6 @@ onBeforeUnmount(() => {
     aspect-ratio: 4 / 3;
   }
 
-  .drawer-preview-meta {
-    min-width: 0;
-    width: 100%;
-    align-items: stretch;
-  }
-
-  .drawer-preview-title,
-  .drawer-preview-name {
-    word-break: break-word;
-    text-align: left;
-  }
-
-  .drawer-preview-actions {
-    width: 100%;
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .drawer-preview-btn,
   .btn {
     width: 100%;
   }

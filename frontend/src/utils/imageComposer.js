@@ -75,37 +75,6 @@ export const createAutoIssuePhotoComposition = (photos = []) => {
   return { width, height, items, circles: [] }
 }
 
-export function swapCompositionPhotos(composition, photos, sourceId, targetId) {
-  const ordered = composition.items.map(item => item.photoId)
-  const a = ordered.indexOf(sourceId), b = ordered.indexOf(targetId)
-  if (a < 0 || b < 0 || a === b) return
-  ;[ordered[a], ordered[b]] = [ordered[b], ordered[a]]
-  const layout = createAutoIssuePhotoComposition(ordered.map(id => photos.find(p => p.id === id)))
-  // Coordinates are local to the old canvas. Keep crop and marks with their photo.
-  for (const item of layout.items) {
-    const old = composition.items.find(i => i.photoId === item.photoId)
-    item.scale = old.scale
-    item.offsetX = old.offsetX * item.w / old.w
-    item.offsetY = old.offsetY * item.h / old.h
-  }
-  for (const mark of [...(composition.circles || []), ...(composition.annotations || [])]) {
-    const cx = mark.x + (mark.w || 0) / 2, cy = mark.y + (mark.h || 0) / 2
-    const old = composition.items.find(i => cx >= i.x && cy >= i.y && cx <= i.x + i.w && cy <= i.y + i.h)
-    if (!old) continue
-    const item = layout.items.find(i => i.photoId === old.photoId)
-    const sx = item.w / old.w, sy = item.h / old.h
-    mark.x = item.x + (mark.x - old.x) * sx
-    mark.y = item.y + (mark.y - old.y) * sy
-    if (mark.type === 'rectangle') {
-      mark.w *= sx
-      mark.h *= sy
-    } else {
-      mark.r *= Math.min(sx, sy)
-    }
-  }
-  Object.assign(composition, { width: layout.width, height: layout.height, items: layout.items })
-}
-
 // Only legacy compositions have fixed contain/cover frames.
 function renderedSize(item, photo) {
   const zoom = clamp(Number(item.scale || 1), 1, 3)
@@ -126,13 +95,13 @@ export const clampCompositionItemOffset = (item, photo) => {
   return item
 }
 
-export const renderIssuePhotoComposition = (canvas, photos = [], composition, options = {}) => {
+export const renderIssuePhotoComposition = (canvas, photos = [], composition) => {
   if (!canvas || !composition) return
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
-  canvas.width = composition.width
-  canvas.height = composition.height
+  if (canvas.width !== composition.width) canvas.width = composition.width
+  if (canvas.height !== composition.height) canvas.height = composition.height
   const photoMap = new Map(photos.map((photo) => [photo.id, photo]))
 
   ctx.save()
@@ -140,9 +109,6 @@ export const renderIssuePhotoComposition = (canvas, photos = [], composition, op
   ;(composition.items || []).forEach((rawItem) => {
     const photo = photoMap.get(rawItem.photoId)
     const item = clampCompositionItemOffset(rawItem, photo)
-    const isSelected = options.selectedPhotoId === item.photoId
-    const isSwapSource = options.swapSourcePhotoId === item.photoId
-    const isSwapTarget = options.swapTargetPhotoId === item.photoId && !isSwapSource
 
     ctx.save()
     ctx.beginPath()
@@ -153,33 +119,18 @@ export const renderIssuePhotoComposition = (canvas, photos = [], composition, op
       const { width: drawWidth, height: drawHeight } = renderedSize(item, photo)
       const drawX = item.x + item.w / 2 - drawWidth / 2 + item.offsetX
       const drawY = item.y + item.h / 2 - drawHeight / 2 + item.offsetY
-      ctx.drawImage(photo.img, drawX, drawY, drawWidth, drawHeight)
+      if (item.turns) {
+        ctx.translate(drawX + drawWidth / 2, drawY + drawHeight / 2)
+        ctx.rotate(item.turns * Math.PI / 2)
+        const w = item.turns % 2 ? drawHeight : drawWidth
+        const h = item.turns % 2 ? drawWidth : drawHeight
+        ctx.drawImage(photo.img, -w / 2, -h / 2, w, h)
+      } else ctx.drawImage(photo.img, drawX, drawY, drawWidth, drawHeight)
     }
     ctx.restore()
-
-    if (isSelected || isSwapSource || isSwapTarget) {
-      ctx.save()
-      ctx.lineWidth = 7
-      ctx.strokeStyle = isSwapTarget ? '#f97316' : isSwapSource ? '#16a34a' : '#2563eb'
-      ctx.strokeRect(item.x + 1, item.y + 1, item.w - 2, item.h - 2)
-      ctx.restore()
-    }
-
-    if (isSwapSource || isSwapTarget) {
-      ctx.save()
-      ctx.fillStyle = isSwapTarget ? 'rgba(249, 115, 22, 0.14)' : 'rgba(22, 163, 74, 0.12)'
-      ctx.fillRect(item.x, item.y, item.w, item.h)
-      ctx.fillStyle = isSwapTarget ? '#9a3412' : '#166534'
-      ctx.font = '700 28px sans-serif'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(isSwapTarget ? '放到这里' : '正在移动', item.x + item.w / 2, item.y + item.h / 2)
-      ctx.restore()
-    }
   })
 
   const annotations = [...(composition.circles || []), ...(composition.annotations || [])]
-  if (options.draftAnnotation || options.draftCircle) annotations.push(options.draftAnnotation || options.draftCircle)
   annotations.forEach((annotation) => {
     if (!annotation) return
     const rectangle = annotation.type === 'rectangle'
@@ -199,11 +150,19 @@ export const renderIssuePhotoComposition = (canvas, photos = [], composition, op
 
 export const exportIssuePhotoCompositionFile = async (photos, composition, filename = 'issue-photo-composite.jpg') => {
   const first = composition.items[0]
-  if (photos.length === 1 && photos[0].file && first?.fit === 'tile' && first.scale === 1
+  if (photos.length === 1 && photos[0].file && first?.fit === 'tile' && first.scale === 1 && !first.turns
+      && !composition.marks?.length
       && !composition.circles?.length && !composition.annotations?.length) {
     return photos[0].file
   }
   const canvas = document.createElement('canvas')
+  if (!canvas.getContext('2d') || composition.items.some(i => !photos.some(p => p.id === i.photoId && p.img))) {
+    throw new Error('照片读取失败，请重新选择。')
+  }
   renderIssuePhotoComposition(canvas, photos, composition)
+  if (composition.marks?.length) {
+    const { drawMarks } = await import('./photoMarks.js')
+    drawMarks(canvas, composition.marks)
+  }
   return compressImageCanvas(canvas, filename)
 }
