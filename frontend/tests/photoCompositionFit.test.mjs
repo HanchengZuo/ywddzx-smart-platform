@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   createAutoIssuePhotoComposition, renderIssuePhotoComposition,
-  exportIssuePhotoCompositionFile,
+  exportIssuePhotoCompositionFile, photoBudget,
 } from '../src/utils/imageComposer.js'
 import { reflowPhotos } from '../src/utils/photoLayout.js'
 
@@ -60,6 +60,32 @@ test('an unedited single photo reuses the prepared file without another JPEG enc
   const photos = [{ id: 1, file: { name: 'prepared.jpg' }, img: { width: 301, height: 941 } }]
   const file = await exportIssuePhotoCompositionFile(photos, createAutoIssuePhotoComposition(photos))
   assert.equal(file, photos[0].file)
+})
+
+test('all variants for 2-9 pictures cover every pixel without cropping, overlapping or padding', () => {
+  const sizes = [[1600,900],[900,1600],[1600,1200],[1300,1300],[540,2100],[1500,750],[820,1460],[900,1200],[1200,800]]
+  for (let n = 2; n <= 9; n++) {
+    const photos = sizes.slice(0,n).map(([width,height],id) => ({ id, img:{width,height} }))
+    const first = reflowPhotos(photos)
+    const budget = photoBudget(n)
+    assert.ok(first.variants >= 2)
+    for (let variant = 0; variant < first.variants; variant++) {
+      const layout = reflowPhotos(photos, first, { variant })
+      assert.equal(layout.items.length, n)
+      assert.deepEqual(layout.items.map(i => i.photoId), photos.map(p => p.id))
+      assert.ok(layout.width <= budget.width && layout.height <= budget.height)
+      checkTiles(photos, layout)
+    }
+  }
+})
+
+test('nine phone pictures keep legible resolution, with a bounded final file budget', () => {
+  const photos = Array.from({length:9}, (_,id) => ({ id, img:{width:1600,height:1200} }))
+  const layout = reflowPhotos(photos)
+  assert.equal(layout.width, 3200)
+  assert.ok(layout.items.every(i => i.w >= 1066 && i.h >= 800))
+  assert.deepEqual([1,2,3,4,6,7,9].map(n => photoBudget(n).bytes/1024), [500,1024,1024,2048,2048,3072,3072])
+  assert.throws(() => createAutoIssuePhotoComposition([...photos,photos[0]]), /最多支持/)
 })
 
 test('swapping keeps zoom, pan limits and annotation location with their source photo', () => {

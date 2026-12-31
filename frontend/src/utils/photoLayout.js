@@ -1,5 +1,20 @@
 import { createAutoIssuePhotoComposition } from './imageComposer.js'
 
+// The editor only needs a screen-sized bitmap; mark and export coordinates stay full-sized.
+export function previewLayout(layout) {
+  const factor = Math.min(1, Math.sqrt(2500000 / (layout.width * layout.height)))
+  if (factor === 1) return layout
+  const edge = value => Math.round(value * factor)
+  return {
+    width: edge(layout.width), height: edge(layout.height),
+    items: layout.items.map(i => ({
+      ...i, x: edge(i.x), y: edge(i.y),
+      w: edge(i.x + i.w) - edge(i.x), h: edge(i.y + i.h) - edge(i.y),
+      offsetX: i.offsetX * factor, offsetY: i.offsetY * factor,
+    })),
+  }
+}
+
 // Mark coordinates are in final image pixels, not CSS pixels. Reflow the same
 // point in the source photo when its tile moves, rotates or changes crop.
 export function followTile(mark, before, after) {
@@ -21,7 +36,7 @@ export function followTile(mark, before, after) {
   }
 }
 
-export function reflowPhotos(photos, previous, { swap, rotate } = {}) {
+export function reflowPhotos(photos, previous, { swap, rotate, variant = 0 } = {}) {
   const old = previous?.items || []
   const order = old.map(i => i.photoId).filter(id => photos.some(p => p.id === id))
   for (const photo of photos) if (!order.includes(photo.id)) order.push(photo.id)
@@ -30,12 +45,12 @@ export function reflowPhotos(photos, previous, { swap, rotate } = {}) {
     if (a >= 0 && b >= 0) [order[a], order[b]] = [order[b], order[a]]
   }
   const tiles = order.map(id => {
-    const { img } = photos.find(p => p.id === id)
+    const { img, sourceCount } = photos.find(p => p.id === id)
     const before = old.find(i => i.photoId === id)
     const turns = ((before?.turns || 0) + Number(rotate === id)) % 4
-    return { id, before, turns, img: turns % 2 ? { width: img.height, height: img.width } : img }
+    return { id, before, turns, sourceCount, img: turns % 2 ? { width: img.height, height: img.width } : img }
   })
-  const result = createAutoIssuePhotoComposition(tiles)
+  const result = createAutoIssuePhotoComposition(tiles, variant)
   result.marks = []
   for (const item of result.items) {
     const { before, turns } = tiles.find(t => t.id === item.photoId)

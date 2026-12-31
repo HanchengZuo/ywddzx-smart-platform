@@ -23,17 +23,11 @@ export const getAcceptedImageTypes = () => [...ACCEPTED_IMAGE_TYPES]
 
 export const loadImageFromFile = (file) => {
     return new Promise((resolve, reject) => {
-        const reader = new FileReader()
-
-        reader.onload = () => {
-            const img = new Image()
-            img.onload = () => resolve(img)
-            img.onerror = () => reject(new Error('图片读取失败。'))
-            img.src = reader.result
-        }
-
-        reader.onerror = () => reject(new Error('图片读取失败。'))
-        reader.readAsDataURL(file)
+        const url = URL.createObjectURL(file)
+        const img = new Image()
+        img.onload = () => { URL.revokeObjectURL(url); resolve(img) }
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片读取失败。')) }
+        img.src = url
     })
 }
 
@@ -49,65 +43,76 @@ export const canvasToBlob = (canvas, quality = 0.82) => {
     })
 }
 
+let resizer
+async function drawSource(img, canvas, file, highQuality) {
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('浏览器不支持图片处理。')
+    if (highQuality && img.width > canvas.width && file.type === 'image/jpeg') {
+        try {
+            const { default: pica } = await import('pica')
+            resizer ||= pica({ concurrency: 2 })
+            await resizer.resize(img, canvas, { filter: 'mks2013' })
+            return
+        } catch {
+            // Older WebViews may not support worker/canvas transfers.
+        }
+    }
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    if (file.type !== 'image/jpeg') {
+        ctx.globalCompositeOperation = 'destination-over'
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+    }
+}
+
 export const compressImageFile = async (file, options = {}) => {
     const maxUploadBytes = options.maxUploadBytes || MAX_UPLOAD_BYTES
     const maxWidth = options.maxWidth || 1600
 
     const img = await loadImageFromFile(file)
 
-    let targetWidth = img.width
-    let targetHeight = img.height
-
-    if (img.width > maxWidth) {
-        const ratio = maxWidth / img.width
-        targetWidth = maxWidth
-        targetHeight = Math.max(1, Math.round(img.height * ratio))
-    }
-
+    const ratio = Math.min(1, maxWidth / img.width, (options.maxHeight || Infinity) / img.height,
+        Math.sqrt((options.maxPixels || Infinity) / (img.width * img.height)))
     const canvas = document.createElement('canvas')
-    canvas.width = targetWidth
-    canvas.height = targetHeight
-
-    const ctx = canvas.getContext('2d')
-    if (!ctx) {
-        throw new Error('浏览器不支持图片处理。')
+    canvas.width = Math.max(1, Math.round(img.width * ratio))
+    canvas.height = Math.max(1, Math.round(img.height * ratio))
+    try {
+        await drawSource(img, canvas, file, options.highQuality)
+        return await compressImageCanvas(canvas, file.name, maxUploadBytes, options.highQuality ? 0.92 : 0.82)
+    } finally {
+        canvas.width = 0
+        img.removeAttribute('src')
     }
-
-    // JPEG cannot store alpha. Flatten transparent source pixels only, never pad the image.
-    if (file.type !== 'image/jpeg') {
-        ctx.fillStyle = '#ffffff'
-        ctx.fillRect(0, 0, targetWidth, targetHeight)
-    }
-    ctx.drawImage(img, 0, 0, targetWidth, targetHeight)
-    return compressImageCanvas(canvas, file.name, maxUploadBytes)
 }
 
-export const compressImageCanvas = async (canvas, filename, maxUploadBytes = MAX_UPLOAD_BYTES) => {
-    let quality = 0.82
+export const compressImageCanvas = async (canvas, filename, maxUploadBytes = MAX_UPLOAD_BYTES, quality = 0.82) => {
+    const floor = quality > 0.82 ? 0.76 : 0.46
     let blob = await canvasToBlob(canvas, quality)
 
-    while (blob.size > maxUploadBytes && quality > 0.46) {
-        quality -= 0.08
+    while (blob.size > maxUploadBytes && quality > floor) {
+        quality = Math.max(floor, quality - 0.08)
         blob = await canvasToBlob(canvas, quality)
     }
 
-    while (blob.size > maxUploadBytes && canvas.width > 960) {
-        const nextWidth = Math.max(960, Math.round(canvas.width * 0.9))
-        const nextHeight = Math.max(1, Math.round(canvas.height * nextWidth / canvas.width))
-
-        const nextCanvas = document.createElement('canvas')
-        nextCanvas.width = nextWidth
-        nextCanvas.height = nextHeight
-
-        const nextCtx = nextCanvas.getContext('2d')
-        if (!nextCtx) {
-            throw new Error('浏览器不支持图片处理。')
+    // Always downscale from the original pixels, not a succession of smaller JPEGs.
+    if (blob.size > maxUploadBytes) {
+        const temp = document.createElement('canvas')
+        let scale = 1
+        try {
+            while (blob.size > maxUploadBytes && Math.max(canvas.width, canvas.height) * scale > 960) {
+                scale *= Math.min(0.9, Math.sqrt(maxUploadBytes / blob.size))
+                temp.width = Math.max(1, Math.round(canvas.width * scale))
+                temp.height = Math.max(1, Math.round(canvas.height * scale))
+                const ctx = temp.getContext('2d')
+                if (!ctx) throw new Error('浏览器不支持图片处理。')
+                ctx.imageSmoothingQuality = 'high'
+                ctx.drawImage(canvas, 0, 0, temp.width, temp.height)
+                blob = await canvasToBlob(temp, Math.max(floor, 0.7))
+            }
+        } finally {
+            temp.width = 0
         }
-
-        nextCtx.drawImage(canvas, 0, 0, nextWidth, nextHeight)
-
-        canvas = nextCanvas
-        blob = await canvasToBlob(canvas, 0.7)
     }
 
     const outputName = `${(filename || 'upload').replace(/\.[^.]+$/, '') || 'upload'}.jpg`

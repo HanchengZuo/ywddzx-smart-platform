@@ -3,18 +3,38 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import * as vue from 'vue'
-import { reflowPhotos } from '../src/utils/photoLayout.js'
+import { previewLayout, reflowPhotos } from '../src/utils/photoLayout.js'
 import { renderIssuePhotoComposition } from '../src/utils/imageComposer.js'
 import { markConfig } from '../src/utils/photoMarks.js'
 
 const photos = [[900, 600], [480, 720], [660, 700]].map(([width,height], id) => ({ id, img: { width,height } }))
 const mask = { kind:'mosaic', photoId:0, x:100, y:120, width:80, height:40, scaleX:1, scaleY:1, rotation:0 }
 
+test('nine-photo layout switches preserve mark positions and scale mosaic previews only', () => {
+  const sources = Array.from({ length: 9 }, (_, id) => ({ id, img: { width: 1600, height: 1200 } }))
+  const first = reflowPhotos(sources)
+  const owner = first.items[8]
+  first.marks.push({ ...mask, photoId: 8, x: owner.x + owner.w / 2, y: owner.y + owner.h / 2 })
+  const next = reflowPhotos(sources, first, { variant: 1 })
+  const last = next.items[8]
+  const mark = next.marks[0]
+  assert.notDeepEqual(next.items, first.items)
+  assert.equal(mark.x, last.x + last.w / 2)
+  assert.equal(mark.y, last.y + last.h / 2)
+  const preview = previewLayout(next)
+  assert.ok(preview.width * preview.height < 2510000)
+  assert.equal(preview.items.reduce((sum, i) => sum + i.w * i.h, 0), preview.width * preview.height)
+  const config = markConfig(mark, preview, next)
+  assert.equal(config.width, mark.width)
+  assert.equal(config.crop.width, mark.width * (preview.width / next.width))
+  assert.equal(markConfig(mark, next).crop.width, mark.width)
+})
+
 test('pen publishes fresh points during drag, keeps taps and discards cancelled strokes', () => {
   const code = readFileSync(new URL('../src/components/usePhotoCanvas.js', import.meta.url), 'utf8')
   const setup = runInNewContext(code.replace(/^import .*$/gm, '').replace('export function', 'function') + '\nusePhotoCanvas', {
     ...vue, onMounted() {}, onBeforeUnmount() {}, document: { createElement: () => ({}) },
-    renderIssuePhotoComposition() {}, markConfig,
+    renderIssuePhotoComposition() {}, markConfig, previewLayout,
   })
   const scope = vue.effectScope()
   const composition = reflowPhotos(photos.slice(0,1))

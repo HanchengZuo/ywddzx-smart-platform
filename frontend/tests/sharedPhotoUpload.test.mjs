@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 import { parse, compileScript, compileTemplate, compileStyle } from '@vue/compiler-sfc'
-import { createAutoIssuePhotoComposition } from '../src/utils/imageComposer.js'
+import { createAutoIssuePhotoComposition, MAX_PHOTOS, photoCount, restoredPhotoCount } from '../src/utils/imageComposer.js'
 import { reflowPhotos } from '../src/utils/photoLayout.js'
 
 const filename = new URL('../src/components/InspectionPhotoUpload.vue', import.meta.url)
@@ -24,7 +24,7 @@ function setup(overrides = {}) {
       if (event === 'notify') notices.push(values)
     },
     defineExpose() {}, onMounted() {}, onBeforeUnmount: callback => cleanup.push(callback),
-    createAutoIssuePhotoComposition, reflowPhotos,
+    createAutoIssuePhotoComposition, reflowPhotos, MAX_PHOTOS, photoCount, restoredPhotoCount,
     prepareImageFile: async file => file,
     loadImageFromFile: async () => ({ width: 800, height: 600 }),
     exportIssuePhotoCompositionFile: async (_photos, _layout, name) => new File(['composite'], name, { type: 'image/jpeg' }),
@@ -43,24 +43,40 @@ test('shared component compiles with its actual bindings and responsive styles',
   assert.deepEqual(compileStyle({ source: descriptor.styles[0].content, filename: filename.pathname, id: 'shared-upload', scoped: true }).errors, [])
 })
 
-test('concurrent additions append rather than replace, stop at three, and can remove/recompose', async () => {
+test('concurrent additions append rather than replace, stop at nine, and can remove/recompose', async () => {
   const state = setup()
   try {
-    const first = state.addFiles([image('a.png')]), second = state.addFiles([image('b.png'), image('c.png'), image('d.png')])
+    const names = Array.from('abcdefghij', letter => letter + '.png')
+    const first = state.addFiles([image(names[0])]), second = state.addFiles(names.slice(1).map(image))
     assert.equal(state.processing.value, true)
     await Promise.all([first,second])
-    assert.deepEqual(Array.from(state.photos.value, p => p.name), ['a.png','b.png','c.png'])
+    assert.deepEqual(Array.from(state.photos.value, p => p.name), names.slice(0,9))
     assert.equal(state.updates.length, 2)
     assert.equal(state.finalFile.value.type, 'image/jpeg')
     assert.equal(state.processing.value, false)
     assert.ok(state.notices.some(([text]) => text.includes('忽略超出')))
     assert.equal(await state.addFiles([image('e.png')]), false)
     await state.remove(state.photos.value[1].id)
-    assert.deepEqual(Array.from(state.photos.value, p => p.name), ['a.png','c.png'])
-    assert.equal(state.composition.value.items.length, 2)
+    assert.deepEqual(Array.from(state.photos.value, p => p.name), ['a.png', ...names.slice(2,9)])
+    assert.equal(state.composition.value.items.length, 8)
+    assert.equal(await state.addFiles([image('j.png')]), true)
+    assert.equal(state.composition.value.items.length, 9)
     state.clear()
     assert.equal(state.photos.value.length, 0)
     assert.equal(state.updates.at(-1), null)
+  } finally { state.close() }
+})
+
+test('a restored grid keeps its source count and cannot silently exceed the nine-photo limit', async () => {
+  const state = setup()
+  try {
+    state.props.modelValue = image('ywddzx-grid-8.jpg')
+    await nextTick()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(await state.addFiles([image('9.png'),image('10.png')]), true)
+    assert.equal(photoCount(state.photos.value), 9)
+    assert.equal(state.composition.value.items.length, 2)
+    assert.equal(await state.addFiles([image('11.png')]), false)
   } finally { state.close() }
 })
 

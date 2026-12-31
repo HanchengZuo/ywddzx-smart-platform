@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.3', date: '2026-12-31', title: '巡检照片支持九张无缝拼图',
+    summary: '一次最多添加 9 张照片，按原比例自动拼接，可切换布局、换位和标注。根据照片数量调整清晰度，最终仍提交一张图片。' },
   { version: 'v19.2.1', date: '2026-12-31', title: '修复画笔标注延迟显示',
     summary: '手指触屏或鼠标按下即显示笔迹，拖动时实时跟随，轻点即可标记圆点。' },
   { version: 'v19.2', date: '2026-12-31', title: '统一图片编辑与标注，支持触控调整',

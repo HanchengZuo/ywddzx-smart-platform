@@ -647,7 +647,7 @@
                 <img :src="actionForm.rectificationPhotoPreview" alt="当前整改照片" class="drawer-preview-thumb" />
               </button>
               <InspectionPhotoUpload v-model="actionForm.rectificationPhotoFile" id-prefix="rectification-photo"
-                single label="整改照片" :disabled="submittingAction"
+                label="整改照片" :disabled="submittingAction"
                 :active="actionDrawer.visible && !previewState.visible && !standardDialog?.visible"
                 @notify="showActionToast" @busy-change="reviewPhotoProcessing = $event" />
             </div>

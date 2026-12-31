@@ -2,15 +2,15 @@
   <section ref="uploadSection" class="inspection-photo-upload" :aria-busy="processing">
     <input :id="`${idPrefix}-upload`" ref="fileInput" class="photo-input" type="file" accept="image/*" :multiple="!single" :disabled="disabled" @change="fileChanged" />
     <input :id="`${idPrefix}-camera`" ref="cameraInput" class="photo-input" type="file" accept="image/*" capture="environment" :disabled="disabled" @change="fileChanged" />
-    <div class="photo-dropzone" :class="{ 'drag-active': dragActive, disabled }" role="button" :tabindex="disabled ? -1 : 0"
+    <div v-if="!full" class="photo-dropzone" :class="{ 'drag-active': dragActive, disabled }" role="button" :tabindex="disabled ? -1 : 0"
       :aria-label="`添加${label}，支持粘贴和拖入`" :aria-disabled="disabled"
       @click="pick" @keydown.enter.self.prevent="pick" @keydown.space.self.prevent="pick"
       @dragenter.prevent="dragEnter" @dragover.prevent="dragOver" @dragleave.prevent="dragLeave"
       @drop.prevent="drop" @paste="paste">
       <span class="photo-upload-icon" aria-hidden="true">↑</span>
-      <strong>{{ processing ? '正在处理照片…' : `选择或${single ? '更换' : '添加'}${label}` }}</strong>
-      <p>{{ single ? '上传一张清晰的现场照片。' : '最多3张，自动无缝拼接。' }}支持裁剪、旋转、箭头、文字及马赛克标注。</p>
-      <p>可复制后按 Ctrl+V / ⌘V 粘贴，或在电脑上拖入图片。</p>
+      <strong role="status">{{ processing ? progress || '正在处理照片…' : `选择或${single ? '更换' : '添加'}${label}` }}</strong>
+      <p>{{ single ? '上传一张清晰的现场照片。' : `最多 ${MAX_PHOTOS} 张，按原比例无缝拼成一张，可换布局和标注。` }}</p>
+      <p class="desktop-tip">可复制后按 Ctrl+V / ⌘V 粘贴，或在电脑上拖入图片。</p>
       <div class="photo-actions">
         <button type="button" :disabled="disabled" @click.stop="cameraInput?.click()">拍照添加</button>
         <button type="button" class="primary" :disabled="disabled" @click.stop="pick">相册选择</button>
@@ -21,8 +21,11 @@
         <img :src="previewUrl" :alt="`${label}最终提交预览`" />
       </button>
       <div class="photo-final-meta">
-        <strong>最终提交照片</strong>
-        <span>{{ photos.length > 1 ? `已由 ${photos.length} 张照片拼接生成` : finalFile?.name }}</span>
+        <strong>最终提交照片 <span v-if="!single" class="photo-count">{{ count }} / {{ MAX_PHOTOS }}</span></strong>
+        <span v-if="processing" role="status">{{ progress || '正在更新…' }}</span>
+        <span v-else-if="count > 1">{{ count }} 张合为 1 张 · {{ fileSize }}{{ full ? ' · 已达上限' : '' }}</span>
+        <span v-else>{{ finalFile?.name }}</span>
+        <span v-if="photos[0]?.sourceCount > 1">已恢复的 {{ photos[0].sourceCount }} 张草稿照片作为一个整体编辑。</span>
         <div class="photo-source-strip" aria-label="已添加的原始照片">
           <div v-for="(photo, index) in photos" :key="photo.id" class="photo-source">
             <img :src="photo.url" :alt="`第${index + 1}张：${photo.name}`" />
@@ -31,8 +34,8 @@
         </div>
         <div class="photo-actions">
           <button type="button" :disabled="disabled || processing" @click="editorVisible = true">图片编辑</button>
-          <button v-if="!single" type="button" :disabled="disabled || photos.length >= 3" @click="cameraInput?.click()">继续拍照</button>
-          <button v-if="!single" type="button" :disabled="disabled || photos.length >= 3" @click="pick">继续添加</button>
+          <button v-if="!single && !full" type="button" :disabled="disabled" @click="cameraInput?.click()">继续拍照</button>
+          <button v-if="!single && !full" type="button" :disabled="disabled" @click="pick">继续添加</button>
           <button type="button" :disabled="disabled" @click="clear()">清空图片</button>
         </div>
       </div>
@@ -49,7 +52,7 @@ import InspectionPhotoPreview from './InspectionPhotoPreview.vue'
 import { getImageFilesFromClipboardEvent, getImageFilesFromDataTransfer, getImageFilesFromFileList,
   hasImageInDataTransfer, isDesktopImageDropEnabled, loadImageFromFile, prepareImageFile,
   revokeObjectUrl, scrollImageUploadIntoView } from '@/utils/imageUpload'
-import { createAutoIssuePhotoComposition, exportIssuePhotoCompositionFile } from '@/utils/imageComposer'
+import { createAutoIssuePhotoComposition, exportIssuePhotoCompositionFile, MAX_PHOTOS, photoCount, restoredPhotoCount } from '@/utils/imageComposer'
 import { reflowPhotos } from '@/utils/photoLayout'
 
 const props = defineProps({
@@ -61,6 +64,13 @@ const emit = defineEmits(['update:modelValue', 'notify', 'busy-change'])
 const fileInput = ref(null), cameraInput = ref(null), uploadSection = ref(null)
 const photos = ref([]), composition = ref(createAutoIssuePhotoComposition()), finalFile = ref(null), previewUrl = ref('')
 const processing = ref(false), editorVisible = ref(false), previewVisible = ref(false), dragActive = ref(false)
+const progress = ref('')
+const count = computed(() => photoCount(photos.value))
+const full = computed(() => !props.single && count.value >= MAX_PHOTOS)
+const fileSize = computed(() => {
+  const bytes = finalFile.value?.size || 0
+  return bytes < 1024 ** 2 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`
+})
 const busy = computed(() => processing.value || editorVisible.value)
 watch(busy, value => emit('busy-change', value), { flush: 'sync' })
 let revision = 0, pending = 0, dragDepth = 0, alive = true, queue = Promise.resolve()
@@ -79,7 +89,7 @@ function schedule(operation) {
     if (valid(token)) notify(error?.message || '图片处理失败，请更换图片后重试。', 'error')
     return false
   }).finally(() => {
-    if (token === revision) { pending--; processing.value = pending > 0 }
+    if (token === revision) { pending--; processing.value = pending > 0; progress.value = '' }
   })
 }
 function publish(file, token) {
@@ -91,6 +101,7 @@ function publish(file, token) {
   return true
 }
 async function compose(list, token) {
+  progress.value = list.length > 1 ? '正在合成照片…' : '正在更新照片…'
   const layout = reflowPhotos(list, composition.value)
   const file = await exportIssuePhotoCompositionFile(list, layout, `${props.idPrefix}-${Date.now()}.jpg`)
   if (!publish(file, token)) return false
@@ -100,13 +111,19 @@ async function compose(list, token) {
 function addFiles(files) {
   if (!canReceive()) return Promise.resolve(false)
   return schedule(async token => {
-    const remaining = props.single ? 1 : 3 - photos.value.length
-    if (!remaining) { notify(`${props.label}最多只能添加3张。`, 'error'); return false }
+    const remaining = props.single ? 1 : MAX_PHOTOS - count.value
+    if (!remaining) { notify(`${props.label}最多只能添加 ${MAX_PHOTOS} 张。`, 'error'); return false }
     const added = []
     let committed = false
     try {
-      for (const file of files.slice(0, remaining)) {
-        const prepared = await prepareImageFile(file)
+      const batch = files.slice(0, remaining)
+      for (const file of batch) {
+        progress.value = `正在处理照片 ${added.length + 1} / ${batch.length}`
+        const prepared = await prepareImageFile(file, {
+          highQuality: true, maxHeight: 3200, maxPixels: 2400000,
+          maxUploadBytes: !props.single && count.value + batch.length > 1 ? 1024 ** 2 : 500 * 1024,
+        })
+        if (!valid(token)) return false
         const img = await loadImageFromFile(prepared)
         if (!valid(token)) return false
         added.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file: prepared,
@@ -116,7 +133,7 @@ function addFiles(files) {
       const previous = photos.value
       committed = await compose(props.single ? added : [...previous, ...added], token)
       if (committed && props.single) release(previous)
-      if (committed && files.length > remaining) notify(props.single ? '仅使用第一张照片。' : '最多添加3张，已忽略超出的图片。')
+      if (committed && files.length > remaining) notify(props.single ? '仅使用第一张照片。' : `最多添加 ${MAX_PHOTOS} 张，已忽略超出的 ${files.length - remaining} 张图片。`, 'error')
       else if (committed && photos.value.length > 1) notify('照片已自动拼接，可进入图片编辑继续调整。', 'success')
       return committed
     } finally { if (!committed) release(added) }
@@ -140,7 +157,7 @@ async function saveEditor(file, layout) {
   })) throw new Error('当前上传已关闭或照片处理失败，请重新打开。')
 }
 function clear(update = true) {
-  revision++; pending = 0; processing.value = false
+  revision++; pending = 0; processing.value = false; progress.value = ''
   editorVisible.value = false; previewVisible.value = false; dragActive.value = false; dragDepth = 0
   release(photos.value); photos.value = []; composition.value = createAutoIssuePhotoComposition()
   revokeObjectUrl(previewUrl.value); previewUrl.value = ''; finalFile.value = null
@@ -155,7 +172,7 @@ watch(() => props.modelValue, file => {
   if (file) schedule(async token => {
     const img = await loadImageFromFile(file)
     if (!valid(token)) return false
-    const photo = { id: `restored-${token}`, file, img, url: URL.createObjectURL(file), name: file.name }
+    const photo = { id: `restored-${token}`, file, img, url: URL.createObjectURL(file), name: file.name, sourceCount: restoredPhotoCount(file.name) }
     photos.value = [photo]; composition.value = createAutoIssuePhotoComposition([photo])
     previewUrl.value = URL.createObjectURL(file); finalFile.value = file
     return true
@@ -217,4 +234,12 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .photo-source { position: relative; width: 72px; height: 60px; border: 1px solid #dbe4ee; border-radius: 8px; background: #f8fafc; }
 .photo-source button { position: absolute; right: -8px; top: -8px; width: 26px; height: 26px; border: 2px solid white; border-radius: 50%; background: #c73b43; color: white; cursor: pointer; }
 @media(max-width:768px) { .photo-dropzone { padding: 18px 12px; } .photo-final-preview { flex-basis: 100%; width: 100%; height: 220px; } .photo-final-meta { flex-basis: 100%; } .photo-actions button { min-height: 44px; } }
+.photo-count { display: inline-block; margin-left: 6px; font-size: 13px; color: #086761; background: #ddf6ee; border-radius: 8px; padding: 3px 9px; font-variant-numeric: tabular-nums; }
+@media(max-width:768px) {
+  .desktop-tip { display: none; }
+  .photo-source-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 10px; }
+  .photo-source { width: auto; height: 64px; }
+  .photo-source button { width: 31px; height: 31px; font-size: 18px; }
+  .photo-actions button { flex: 1 0 auto; }
+}
 </style>

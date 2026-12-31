@@ -1,6 +1,18 @@
 import { compressImageCanvas } from './imageUpload.js'
+import justifiedLayout from 'justified-layout'
 
 export const DEFAULT_ANNOTATION_LINE_WIDTH = 6
+export const MAX_PHOTOS = 9
+export const photoCount = photos => photos.reduce((total, photo) => total + (photo.sourceCount || 1), 0)
+
+// Shared with the bounded collage tiers in save_uploaded_file. Drafts keep the JPEG name.
+export const restoredPhotoCount = name => Number(/^ywddzx-grid-([2-9])\.jpg$/.exec(name)?.[1] || 1)
+export function photoBudget(count) {
+  if (count <= 1) return { width: 1600, height: 3200, pixels: 5120000, bytes: 500 * 1024 }
+  if (count <= 3) return { width: 2400, height: 3200, pixels: 4500000, bytes: 1024 ** 2 }
+  if (count <= 6) return { width: 2800, height: 3600, pixels: 7000000, bytes: 2 * 1024 ** 2 }
+  return { width: 3200, height: 4096, pixels: 10000000, bytes: 3 * 1024 ** 2 }
+}
 
 export const createPhotoAnnotation = (shape, start, end, width, height, lineWidth = DEFAULT_ANNOTATION_LINE_WIDTH) => {
   const stroke = clamp(Number(lineWidth) || DEFAULT_ANNOTATION_LINE_WIDTH, 2, 16)
@@ -27,19 +39,46 @@ const join = (across, children) => ({
     : 1 / children.reduce((sum, child) => sum + 1 / child.ratio, 0),
 })
 
-function chooseLayout(photos) {
+function layoutOptions(photos) {
   const tiles = photos.map(photo => ({ photo, ratio: photo.img.width / photo.img.height }))
-  if (tiles.length === 1) return tiles[0]
-  const candidates = [join(true, tiles), join(false, tiles)]
-  if (tiles.length === 3) {
-    const [a, b, c] = tiles
-    for (const across of [true, false]) {
-      candidates.push(join(across, [a, join(!across, [b, c])]))
-      candidates.push(join(across, [join(!across, [a, b]), c]))
+  const n = tiles.length
+  if (n === 1) return tiles
+  const candidates = new Map()
+  for (const across of [true, false]) {
+    const ratios = tiles.map(t => across ? t.ratio : 1 / t.ratio)
+    function addRows(ends) {
+      const key = ends.length === 1 ? String(across) : ends.length === n ? String(!across) : across + ':' + ends
+      if (candidates.has(key)) return
+      const rows = ends.map((end, i) => join(across, tiles.slice(ends[i - 1] || 0, end)))
+      const layout = join(!across, rows)
+      // Prefer compact shapes without sacrificing one piece of evidence to a tiny tile.
+      let score = Math.abs(Math.log(layout.ratio))
+      for (const row of rows) {
+        const fraction = across ? layout.ratio / row.ratio : row.ratio / layout.ratio
+        for (const tile of row.children) {
+          const area = fraction * (across ? tile.ratio / row.ratio : row.ratio / tile.ratio)
+          score += Math.log(area * n) ** 2 / n
+        }
+      }
+      candidates.set(key, { ...layout, score })
+    }
+    // Flickr chooses line breaks only. Rebuild every row (including the last)
+    // from the actual aspect ratios, never its clamped display rectangles.
+    const target = 1200 / Math.sqrt(ratios.reduce((sum, r) => sum + r, 0))
+    for (const factor of [1, 0.75, 1.3]) {
+      const { boxes } = justifiedLayout(ratios, {
+        containerWidth: 1200, targetRowHeight: target * factor, boxSpacing: 0, containerPadding: 0,
+      })
+      addRows(boxes.flatMap((box, i) => box.top !== boxes[i+1]?.top ? [i+1] : []))
+    }
+    // Balanced alternatives avoid an oversized orphan row and preserve selection order.
+    for (let rows = 1; rows < n; rows++) {
+      for (const round of [Math.ceil, Math.floor]) {
+        addRows(Array.from({ length: rows }, (_, i) => round((i + 1) * n / rows)))
+      }
     }
   }
-  // Prefer a compact result in either orientation, keeping the chosen photo order.
-  return candidates.sort((a, b) => Math.abs(Math.log(a.ratio)) - Math.abs(Math.log(b.ratio)))[0]
+  return [...candidates.values()].sort((a, b) => a.score - b.score).slice(0, 4)
 }
 
 function placeTiles(node, x, y, w, h, items) {
@@ -62,17 +101,20 @@ function placeTiles(node, x, y, w, h, items) {
   })
 }
 
-export const createAutoIssuePhotoComposition = (photos = []) => {
-  const list = photos.slice(0, 3)
+export const createAutoIssuePhotoComposition = (list = [], variant = 0) => {
   if (!list.length) return { width: 1200, height: 800, items: [], circles: [] }
-  const layout = chooseLayout(list)
-  const widthLimit = list.length === 1 ? Math.min(1600, list[0].img.width) : 1600
-  const exactWidth = Math.min(widthLimit, 3200 * layout.ratio)
+  const count = photoCount(list)
+  if (count > MAX_PHOTOS) throw new Error(`最多支持 ${MAX_PHOTOS} 张照片。`)
+  const options = layoutOptions(list)
+  const layout = options[variant % options.length]
+  const budget = photoBudget(count)
+  const pixels = Math.min(budget.pixels, list.reduce((sum, p) => sum + p.img.width * p.img.height, 0))
+  const exactWidth = Math.min(budget.width, budget.height * layout.ratio, Math.sqrt(pixels * layout.ratio))
   const width = Math.max(list.length, Math.round(exactWidth))
   const height = Math.max(list.length, Math.round(exactWidth / layout.ratio))
   const items = []
   placeTiles(layout, 0, 0, width, height, items)
-  return { width, height, items, circles: [] }
+  return { width, height, items, circles: [], variant: variant % options.length, variants: options.length }
 }
 
 // Only legacy compositions have fixed contain/cover frames.
@@ -159,10 +201,16 @@ export const exportIssuePhotoCompositionFile = async (photos, composition, filen
   if (!canvas.getContext('2d') || composition.items.some(i => !photos.some(p => p.id === i.photoId && p.img))) {
     throw new Error('照片读取失败，请重新选择。')
   }
-  renderIssuePhotoComposition(canvas, photos, composition)
-  if (composition.marks?.length) {
-    const { drawMarks } = await import('./photoMarks.js')
-    drawMarks(canvas, composition.marks)
+  try {
+    renderIssuePhotoComposition(canvas, photos, composition)
+    if (composition.marks?.length) {
+      const { drawMarks } = await import('./photoMarks.js')
+      drawMarks(canvas, composition.marks)
+    }
+    const count = photoCount(photos)
+    if (count === 1) return await compressImageCanvas(canvas, filename)
+    return await compressImageCanvas(canvas, `ywddzx-grid-${count}.jpg`, photoBudget(count).bytes, 0.92)
+  } finally {
+    canvas.width = 0
   }
-  return compressImageCanvas(canvas, filename)
 }

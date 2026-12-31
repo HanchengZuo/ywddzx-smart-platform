@@ -90,7 +90,7 @@
             <button type="button" class="photo" @click="preview = image(editing.row.photo_path)">
               <img :src="image(editing.row.photo_path)" :alt="'当前' + noun + '照片'" />
             </button>
-            <InspectionPhotoUpload v-model="editing.photo" single id-prefix="edit-highlight-photo"
+            <InspectionPhotoUpload v-model="editing.photo" id-prefix="edit-highlight-photo"
               :label="noun + '照片'" :disabled="saving" :active="!preview" @busy-change="photoBusy = $event"
               @notify="(msg,type) => editError = type === 'error' ? msg : ''" />
           </template>

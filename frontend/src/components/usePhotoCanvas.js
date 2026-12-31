@@ -1,6 +1,6 @@
 import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { clampCompositionItemOffset, createAutoIssuePhotoComposition, renderIssuePhotoComposition } from '@/utils/imageComposer'
-import { followTile, reflowPhotos } from '@/utils/photoLayout'
+import { followTile, previewLayout, reflowPhotos } from '@/utils/photoLayout'
 import { markConfig, pixelate } from '@/utils/photoMarks'
 
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n))
@@ -79,6 +79,12 @@ export function usePhotoCanvas(props) {
     fit()
     commit()
   }
+  function cycleLayout() {
+    draft.value = reflowPhotos(props.photos, draft.value, { variant: (draft.value.variant || 0) + 1 })
+    setTool('select')
+    fit()
+    commit()
+  }
   function swap(a, b) {
     if (a === b || b == null) return
     draft.value = reflowPhotos(props.photos, draft.value, { swap: [a, b] })
@@ -138,12 +144,12 @@ export function usePhotoCanvas(props) {
   })
   onBeforeUnmount(() => observer?.disconnect())
 
-  // Reuse native-resolution buffers during crop gestures, especially on iOS.
+  // Reuse bounded preview buffers during crop gestures, especially on iOS.
   const pixels = document.createElement('canvas')
   const blocks = document.createElement('canvas')
   const background = computed(() => {
-    renderIssuePhotoComposition(pixels, props.photos, draft.value)
-    return { image: pixels, listening: false }
+    renderIssuePhotoComposition(pixels, props.photos, previewLayout(draft.value))
+    return { image: pixels, width: draft.value.width, height: draft.value.height, listening: false }
   })
   const mosaic = computed(() => pixelate(background.value.image, blocks))
   watch(background, () => stage.value?.getNode().batchDraw(), { flush: 'post' })
@@ -153,7 +159,7 @@ export function usePhotoCanvas(props) {
     return list.map(m => ({
       kind: m.kind,
       config: {
-        ...markConfig(m, m.kind === 'mosaic' ? mosaic.value : null),
+        ...markConfig(m, m.kind === 'mosaic' ? mosaic.value : null, draft.value),
         listening: tool.value === 'select', hitStrokeWidth: Math.max(m.weight, 16 / ratio.value),
       },
     }))
@@ -338,5 +344,5 @@ export function usePhotoCanvas(props) {
   return { board, stage, transformer, draft, size, zoom, view, tool, color, weight, mark, tile, shapes,
     background, guide, transformConfig, transforming, busy, canUndo, canRedo, swapSource,
     textPoint, textValue, editText, finishText, setTool, choosePhoto, style, rotate, crop, reset, removeMark,
-    restore, commit, fit, magnify, transformEnd, start, move, finish }
+    restore, commit, fit, magnify, transformEnd, start, move, finish, cycleLayout }
 }

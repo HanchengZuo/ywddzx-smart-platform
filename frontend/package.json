@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "19.2.1",
+  "version": "19.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -19,7 +19,9 @@
     "element-plus": "^2.13.6",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
+    "justified-layout": "^4.1.0",
     "konva": "^10.14.0",
+    "pica": "^10.0.3",
     "pinia": "^3.0.4",
     "pinyin-pro": "^3.28.1",
     "signature_pad": "^5.1.3",

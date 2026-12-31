@@ -1525,6 +1525,19 @@ def ensure_storage_subdir(base_dir):
     return month_dir, now
 
 
+def photo_upload_limits(filename, category):
+    # The client supplies a tier hint, never arbitrary dimensions or a byte limit.
+    grid = re.fullmatch(r"ywddzx-grid-([2-9])\.jpg", filename)
+    if not grid or category not in ("issues", "rectifications"):
+        return 1600, None, MAX_IMAGE_BYTES
+    count = int(grid.group(1))
+    if count <= 3:
+        return 2400, 3200, 1024 ** 2
+    if count <= 6:
+        return 2800, 3600, 2 * 1024 ** 2
+    return 3200, 4096, 3 * 1024 ** 2
+
+
 def save_uploaded_file(file_storage, category):
     if not file_storage or not file_storage.filename:
         return None
@@ -1564,30 +1577,27 @@ def save_uploaded_file(file_storage, category):
     elif image.mode == "L":
         image = image.convert("RGB")
 
-    max_width = 1600
-    if image.width > max_width:
-        ratio = max_width / float(image.width)
-        new_size = (max_width, max(1, int(image.height * ratio)))
-        image = image.resize(new_size, Image.LANCZOS)
+    max_width, max_height, max_bytes = photo_upload_limits(original_name, category)
+    ratio = min(1, max_width / image.width, (max_height or image.height) / image.height)
+    if ratio < 1:
+        image = image.resize((max(1, int(image.width * ratio)), max(1, int(image.height * ratio))), Image.LANCZOS)
 
-    quality = 82
-    output = BytesIO()
-    image.save(output, format="JPEG", quality=quality, optimize=True)
-
-    while output.tell() > MAX_IMAGE_BYTES and quality > 42:
-        quality -= 6
+    # Keep normalization and metadata removal, but avoid compressing grids as single photos.
+    quality = 92 if max_height else 82
+    floor = 76 if max_height else 40
+    scale = 1
+    while True:
         output = BytesIO()
-        image.save(output, format="JPEG", quality=quality, optimize=True)
-
-    if output.tell() > MAX_IMAGE_BYTES:
-        temp_image = image
-        while output.tell() > MAX_IMAGE_BYTES and temp_image.width > 960:
-            new_width = int(temp_image.width * 0.9)
-            new_height = max(1, int(temp_image.height * 0.9))
-            temp_image = temp_image.resize((new_width, new_height), Image.LANCZOS)
-            output = BytesIO()
-            temp_image.save(output, format="JPEG", quality=70, optimize=True)
-        image = temp_image
+        frame = image if scale == 1 else image.resize(
+            (max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.LANCZOS
+        )
+        frame.save(output, format="JPEG", quality=quality, optimize=True)
+        if output.tell() <= max_bytes:
+            break
+        if quality > floor:
+            quality = max(floor, quality - 8)
+        else:
+            scale *= min(0.9, (max_bytes / output.tell()) ** 0.5)
 
     with open(save_path, "wb") as f:
         f.write(output.getvalue())

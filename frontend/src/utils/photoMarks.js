@@ -18,11 +18,13 @@ export function pixelate(base, result = document.createElement('canvas')) {
   return result
 }
 
-export function markConfig(mark, mosaic) {
+export function markConfig(mark, mosaic, layout) {
   const { kind, x, y, width, height, color, weight, points, text, scaleX, scaleY, rotation, id } = mark
   const base = { x, y, scaleX, scaleY, rotation, id, perfectDrawEnabled: false }
   if (kind === 'mosaic') {
-    return { ...base, width, height, image: mosaic, crop: { x, y, width, height } }
+    const sx = layout ? mosaic.width / layout.width : 1
+    const sy = layout ? mosaic.height / layout.height : 1
+    return { ...base, width, height, image: mosaic, crop: { x: x * sx, y: y * sy, width: width * sx, height: height * sy } }
   }
   if (kind === 'text') {
     return { ...base, text, fontStyle: 'bold', fontFamily: 'sans-serif', fontSize: weight * 3 + 14,
@@ -45,9 +47,13 @@ export function drawMarks(canvas, marks) {
   const group = new Konva.Group()
   try {
     for (const mark of marks) group.add(new Konva[shapeTypes[mark.kind]](markConfig(mark, mosaic)))
-    const overlay = group.toCanvas({ x: 0, y: 0, width: canvas.width, height: canvas.height, pixelRatio: 1 })
-    canvas.getContext('2d').drawImage(overlay, 0, 0)
-    overlay.width = 0
+    // Limit transient overlay memory on phones without lowering the exported resolution.
+    const step = Math.max(1, Math.floor(2000000 / canvas.width))
+    for (let y = 0; y < canvas.height; y += step) {
+      const overlay = group.toCanvas({ x: 0, y, width: canvas.width, height: Math.min(step, canvas.height - y), pixelRatio: 1 })
+      canvas.getContext('2d').drawImage(overlay, 0, y)
+      overlay.width = 0
+    }
   } finally {
     group.destroy()
     if (mosaic) mosaic.width = 0

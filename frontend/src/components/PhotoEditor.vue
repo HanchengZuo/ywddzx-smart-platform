@@ -57,11 +57,17 @@
             <button type="button" class="save" :disabled="!textValue.trim()" @click="finishText">确定</button>
           </div>
           <template v-else>
-            <div v-if="photos.length > 1" class="sources" aria-label="选择照片">
-              <button v-for="(item, i) in draft.items" :key="item.photoId" type="button" :disabled="busy"
-                :class="{active: (swapSource ?? tile.photoId) === item.photoId}" @click="choosePhoto(item.photoId)">
-                <img :src="photos.find(p => p.id === item.photoId).url" alt="" />照片 {{ i + 1 }}
+            <div v-if="photos.length > 1" class="layout-strip">
+              <button type="button" class="change-layout" :disabled="busy" @click="cycleLayout">
+                换布局 <small>{{ (draft.variant || 0) + 1 }}/{{ draft.variants }}</small>
               </button>
+              <div class="sources" role="group" aria-label="选择照片">
+                <button v-for="(item, i) in draft.items" :key="item.photoId" type="button" :disabled="busy"
+                  :aria-label="`照片 ${i + 1}`" :aria-pressed="(swapSource ?? tile.photoId) === item.photoId"
+                  :class="{active: (swapSource ?? tile.photoId) === item.photoId}" @click="choosePhoto(item.photoId)">
+                  <img :src="photos.find(p => p.id === item.photoId).url" alt="" />{{ i + 1 }}
+                </button>
+              </div>
             </div>
             <div class="tools" role="group" aria-label="编辑工具">
               <button v-for="[key,label,path] in tools" :key="key" type="button" :aria-pressed="tool === key"
@@ -140,7 +146,7 @@ const palette = [
 const { board, stage, transformer, draft, size, zoom, view, tool, color, weight, mark, tile, shapes,
   background, guide, transformConfig, transforming, busy, canUndo, canRedo, swapSource, textPoint,
   textValue, editText, finishText, setTool, choosePhoto, style, rotate, crop, reset, removeMark,
-  restore, commit, fit, magnify, transformEnd, start, move, finish } = usePhotoCanvas(props)
+  restore, commit, fit, magnify, transformEnd, start, move, finish, cycleLayout } = usePhotoCanvas(props)
 const blocked = computed(() => busy.value || saving.value || !!textPoint.value)
 const current = computed(() => mark.value?.kind || tool.value)
 const textTool = computed(() => current.value === 'text')
