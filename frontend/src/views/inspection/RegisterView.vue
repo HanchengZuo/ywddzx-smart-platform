@@ -11,7 +11,7 @@
       <nav v-if="hasPermission" class="modes" aria-label="登记模式选择">
         <button v-for="mode in registrationModes" :key="mode.value" type="button"
           :data-mode="mode.value" :aria-pressed="form.mode === mode.value"
-          :disabled="submitting || photoProcessing" @click="switchRegistrationMode(mode.value)">
+          :disabled="!registerDraftReady || submitting || photoProcessing" @click="switchRegistrationMode(mode.value)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mode.icon"/></svg>
           <span>{{ mode.label }}<small>{{ mode.hint }}</small></span>
           <svg v-if="form.mode === mode.value" class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
@@ -21,7 +21,7 @@
     </header>
 
     <form v-if="hasPermission" @submit.prevent="handleSubmit">
-      <fieldset :disabled="submitting">
+      <fieldset :disabled="!registerDraftReady || submitting">
         <section class="panel basics">
           <div ref="stationSelectRef" class="picker" @keydown.esc="stationDropdownVisible = false">
             <div class="line">
@@ -119,12 +119,21 @@
                   </div>
                 </div>
                 <div class="line recommendation">
-                  <small>填写至少 4 个字，检索已审核问题，不调用 AI。</small>
-                  <button type="button" class="history" :disabled="historyMatching || form.description.trim().length < 4" @click="runHistoryStandardMatch">
+                  <small>检索可见的{{ isVideo ? '视频' : '现场' }}问题，排除已销毁记录，不调用 AI。</small>
+                  <button type="button" class="history" :disabled="historyMatching || !form.description.trim()" @click="runHistoryStandardMatch">
                     {{ historyMatching ? '检索中…' : '查找相似规范' }}
                   </button>
                 </div>
                 <p v-if="historyMessage" role="status">{{ historyMessage }}</p>
+                <aside v-if="unavailableMatches.length" class="past-references">
+                  <strong>历史引用 · 仅供参考</strong>
+                  <p>以下规范已停用或未关联当前可用规范，不能直接引用。</p>
+                  <div v-for="match in unavailableMatches" :key="match.issue_id">
+                    <b>{{ matchLabel(match) }} · 问题 #{{ match.issue_id }}</b>
+                    <span>外部规范 ID：{{ standardNumber(match.external_id) || '未记录' }}</span>
+                    <p>{{ match.description }}</p>
+                  </div>
+                </aside>
               </template>
               <template v-else>
                 <div class="line recommendation">
@@ -145,10 +154,14 @@
                     :generated="aiRecommendationsGenerated"
                     :ai-label="recommendationSource === 'ai_cache' ? 'AI历史推荐' : 'AI推荐'"
                     :fallback-label="recommendationSource === 'approved_history' ? '历史审核推荐' : '规则匹配'" compact />
-                  <span v-else>历史相似规范</span>
-                  <small v-if="candidate.confidence">{{ candidate.confidence }}相关</small>
+                  <template v-else-if="candidate.match">
+                    <span class="match-score">{{ matchLabel(candidate.match) }}</span>
+                    <small>问题 #{{ candidate.match.issue_id }}</small>
+                  </template>
+                  <small v-if="!candidate.match && candidate.confidence">{{ candidate.confidence }}相关</small>
                   <b>{{ isSelected(candidate) ? '已选 · 点击移除' : '+ 添加此规范' }}</b>
                 </span>
+                <span v-if="candidate.match" class="match-description">{{ candidate.match.description }}</span>
                 <RegisterStandardSummary :standard="candidate" />
                 <small v-if="candidate.reason">{{ candidate.reason }}</small>
               </button>
@@ -209,6 +222,7 @@ import RegistrationDuplicateDialog from '@/components/RegistrationDuplicateDialo
 import StationLocationReminder from '@/components/StationLocationReminder.vue'
 import { createMobileStationLocator } from '@/utils/mobileStationLocation'
 import { standardCode, isStandardSelected, toggleStandardId, buildRegistrationSelections, registrationIssueCount,
+  registrationDefaults, isRegisterDraftEmpty,
   restoreStandardIds, isInspectionMode, registrationTables, registrationCatalog, registrationDraftMode } from '@/utils/registerStandardSelection'
 import { createLatestRequest } from '@/utils/latestRequest'
 import axios from 'axios'
@@ -248,6 +262,8 @@ const aiRecommendationsGenerated = ref(false)
 const recommendationSource = ref('')
 const historyMatching = ref(false)
 const historyRecommendations = ref([])
+const unavailableMatches = ref([])
+const matchLabel = match => match.exact ? '描述一致' : '相似度 ' + match.similarity + '%'
 const historyMessage = ref('')
 const historyRequests = createLatestRequest()
 const aiRequests = createLatestRequest()
@@ -296,7 +312,9 @@ const LAST_REGISTER_STATION_KEY = 'inspection_register_last_station'
 const mobileStationKey = `${LAST_REGISTER_STATION_KEY}:${localStorage.getItem('user_id') || 'anonymous'}`
 const REGISTER_DRAFT_SCOPE = 'inspection-register'
 let registerDraftManager = null
-let registerDraftReady = false
+const registerDraftReady = ref(false)
+let preferences = {}
+let pendingSave = Promise.resolve()
 let restoringRegisterDraft = false
 
 const form = ref({
@@ -323,16 +341,6 @@ const buildRegisterDraftFallbackData = (data) => ({
   image: null
 })
 
-const isRegisterDraftEmpty = (data) => {
-  const draftForm = data?.form || {}
-  return !String(draftForm.description || '').trim() &&
-    !(draftForm.standardIds?.length || String(draftForm.standardId || '').trim()) &&
-    !String(draftForm.inspectionTableId || '').trim() &&
-    !String(data?.standardSearch || '').trim() &&
-    !String(data?.tableSearch || '').trim() &&
-    !data?.image
-}
-
 registerDraftManager = createLocalDraftManager(REGISTER_DRAFT_SCOPE, {
   collect: buildRegisterDraftData,
   collectFallback: buildRegisterDraftFallbackData,
@@ -341,7 +349,7 @@ registerDraftManager = createLocalDraftManager(REGISTER_DRAFT_SCOPE, {
 })
 
 const handleRegisterBeforeUnload = () => {
-  registerDraftManager?.flush()
+  if (registerDraftReady.value) registerDraftManager?.flush()
 }
 
 const normalizeSearchToken = (value) => {
@@ -467,7 +475,7 @@ const standardIndex = computed(() => new Map(standards.value.map(item => [standa
 const selectedStandards = computed(() => form.value.standardIds.map(id => standardIndex.value.get(id)).filter(Boolean))
 const scopedCandidates = items => (items || []).flatMap(item => {
   const current = standardIndex.value.get(standardCode(item))
-  return current ? [{ ...current, reason: item.reason, confidence: item.confidence }] : []
+  return current ? [{ ...current, reason: item.reason, confidence: item.confidence, match: item.match }] : []
 })
 const isSelected = standard => isStandardSelected(form.value.standardIds, standard)
 const expectedIssueCount = computed(() => registrationIssueCount(selectedStandards.value))
@@ -587,6 +595,7 @@ const fetchStandardSourceMode = async () => {
     params: { _ts: Date.now() }
   })
   standardSourceMode.value = response.data?.usage_mode?.mode === 'external' ? 'external' : 'internal'
+  if (!registerDraftReady.value) preferences = response.data?.preferences || {}
   return response.data?.usage_mode || null
 }
 
@@ -712,8 +721,22 @@ const clearSelectedStandard = () => {
   standardDropdownVisible.value = false
 }
 
+// Only button clicks change account preferences. Serialize writes so rapid taps stay in order.
+function rememberChoice(key, value) {
+  if (preferences[key] === value) return
+  preferences[key] = value
+  pendingSave = pendingSave.then(() => axios.patch('/api/inspection-register/preferences', { [key]: value }))
+    .catch(() => {
+      if (preferences[key] !== value) return
+      delete preferences[key]
+      showSubmitToast('本次选择已生效，但未能保存到账号。请重试。', 'error')
+    })
+}
+
 function switchRegistrationMode(mode) {
-  if (submitting.value || mode === form.value.mode) return
+  if (submitting.value) return
+  rememberChoice('registration_mode', mode)
+  if (mode === form.value.mode) return
   clearSelectedStandard()
   form.value.inspectionTableId = ''
   tableSearch.value = ''
@@ -724,6 +747,7 @@ function switchRegistrationMode(mode) {
 
 const setReferenceMode = (mode) => {
   const nextMode = mode === 'ai' ? 'ai' : 'manual'
+  rememberChoice('reference_mode', nextMode)
   if (referenceMode.value === nextMode) return
   referenceMode.value = nextMode
   clearAiReferenceState()
@@ -746,7 +770,6 @@ watch(
     tableDropdownVisible.value = false
     clearAiReferenceState()
     if (hasIssueValue !== 'yes') {
-      referenceMode.value = 'manual'
       form.value.description = hasIssueValue === 'panorama' ? '便利店全景' : ''
       clearImage()
     }
@@ -800,17 +823,19 @@ const selectInspectionTable = (table) => {
 
 const runHistoryStandardMatch = async () => {
   const description = String(form.value.description || '').trim()
-  if (description.length < 4 || normalizedHasIssue.value !== 'yes' || referenceMode.value !== 'manual') return
+  if (!description || normalizedHasIssue.value !== 'yes' || referenceMode.value !== 'manual') return
   const ticket = historyRequests.start()
   historyMatching.value = true
   historyRecommendations.value = []
-  historyMessage.value = '正在检索已审核问题的相似描述...'
+  unavailableMatches.value = []
+  historyMessage.value = '正在检索相似问题…'
   try {
     const response = await axios.post('/api/inspection-standards/history-recommend', {
       description, checklist_mode: form.value.mode
     }, { signal: ticket.signal })
     if (!ticket.isCurrent()) return
     historyRecommendations.value = scopedCandidates(response.data?.items)
+    unavailableMatches.value = response.data?.unavailable || []
     historyMessage.value = response.data?.message || '暂无相似规范，可继续手动搜索。'
   } catch (error) {
     if (!ticket.isCurrent()) return
@@ -996,17 +1021,16 @@ const resetForm = (preserveMessage = false, useDefaultStation = true) => {
   cancelStationMatch()
   stationEdited = false
   form.value = {
-    mode: isInspection.value ? form.value.mode : 'offline',
+    mode: form.value.mode,
     stationId: '',
     hasIssue: 'yes',
     inspectionTableId: '',
     standardIds: [],
-    description: ''
+    description: form.value.mode === 'panorama' ? '便利店全景' : ''
   }
   stationSearch.value = ''
   standardSearch.value = ''
   tableSearch.value = ''
-  referenceMode.value = 'manual'
   stationDropdownVisible.value = false
   standardDropdownVisible.value = false
   tableDropdownVisible.value = false
@@ -1159,6 +1183,7 @@ watch(
     historyMatching.value = false
     aiMatching.value = false
     historyRecommendations.value = []
+    unavailableMatches.value = []
     historyMessage.value = ''
     if (!restoringRegisterDraft && referenceMode.value === 'ai' && description !== previousDescription && selectedStandards.value.length) {
       showSubmitToast('描述已修改，请确认已选规范仍适用；可重新匹配并调整选择。', 'info')
@@ -1171,36 +1196,51 @@ watch(
 watch(
   [form, stationSearch, standardSearch, tableSearch, referenceMode, imageDraftAsset],
   () => {
-    if (!registerDraftReady) return
+    if (!registerDraftReady.value) return
     registerDraftManager?.scheduleSave()
   },
   { deep: true }
 )
 
 async function applyScheduleTask() {
-  if (!route.query.schedule_task || !registerDraftReady) return
+  if (!route.query.schedule_task || !registerDraftReady.value) return
   const station = stations.value.find(item => String(item.id) === String(route.query.station_id))
   const table = inspectionTables.value.find(item => String(item.id) === String(route.query.inspection_table_id))
   if (!station || !isInspectionMode(table?.checklist_mode)) { showSubmitToast('任务站点或检查表不在当前登记权限范围，请联系管理员。', 'error'); return }
   if (!isRegisterDraftEmpty(buildRegisterDraftData()) && !window.confirm('当前登记内容尚未提交，是否放弃并转到巡检任务站点？')) return
   resetForm(false, false)
-  form.value.mode = table.checklist_mode
+  const defaults = registrationDefaults(preferences, mobileRegistration(), table)
+  form.value.mode = defaults.mode
+  referenceMode.value = defaults.referenceMode
   form.value.stationId = station.id; stationSearch.value = station.station_name
   form.value.inspectionTableId = String(table.id); tableSearch.value = table.table_name
   showSubmitToast(`已选择${station.station_name}，任务检查表为${table.table_name}。请按实际情况登记，有问题时引用对应规范。`, 'success')
 }
-watch(() => route.query.schedule_task, () => { if (registerDraftReady) applyScheduleTask() })
+watch(() => route.query.schedule_task, task => {
+  if (!registerDraftReady.value) return
+  if (task) applyScheduleTask()
+  else if (isRegisterDraftEmpty(buildRegisterDraftData())) {
+    resetForm(false, false)
+    form.value.mode = registrationDefaults(preferences, mobileRegistration()).mode
+    applyDefaultStation()
+  }
+})
 onMounted(async () => {
   createdTime.value = formatCurrentTime()
   document.addEventListener('click', handleClickOutside)
   window.addEventListener('beforeunload', handleRegisterBeforeUnload)
   const [stationResult, tableResult] = await Promise.allSettled([
     fetchStations(),
-    fetchInspectionTables()
+    fetchInspectionTables(),
+    loadStandardCatalog()
   ])
-  await loadStandardCatalog()
   const restored = await restoreRegisterDraft()
-  registerDraftReady = true
+  if (!restored) {
+    const defaults = registrationDefaults(preferences, mobileRegistration())
+    form.value.mode = defaults.mode
+    referenceMode.value = defaults.referenceMode
+  }
+  registerDraftReady.value = true
   await applyScheduleTask()
   if (!route.query.schedule_task && !restored && !stationEdited && !form.value.stationId) applyDefaultStation()
 
@@ -1218,7 +1258,7 @@ onBeforeUnmount(() => {
   cancelStationMatch()
   historyRequests.cancel()
   aiRequests.cancel()
-  registerDraftManager?.flush()
+  if (registerDraftReady.value) registerDraftManager?.flush()
   registerDraftManager?.destroy()
   document.removeEventListener('click', handleClickOutside)
   window.removeEventListener('beforeunload', handleRegisterBeforeUnload)
@@ -1368,6 +1408,11 @@ progress { width: 100%; accent-color: #6742b2; }
 .candidate { margin-top: 12px; border-color: var(--line); font-weight: 400; padding: 14px; }
 .candidate .line { margin-bottom: 6px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .candidate b { color: var(--accent); margin-left: auto; }
+.match-score { color: var(--accent); background: var(--tint); border-radius: 6px; padding: 4px 8px; font-weight: 700; }
+.match-description { display: block; margin: 8px 0; line-height: 1.6; }
+.past-references { margin-top: 12px; border: 1px solid #eed8ab; background: #fffaf0; color: #844b12; padding: 14px; border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; }
+.past-references div { margin-top: 10px; border-top: 1px solid #f2e6cf; padding-top: 10px; }
+.past-references span { display: inline-block; margin-left: 10px; }
 .selected { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 15px; }
 article { padding: 12px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: #f8fbff; }
 article .line { align-items: start; }

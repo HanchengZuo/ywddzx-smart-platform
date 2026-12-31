@@ -156,6 +156,32 @@ class RegistrationDatabaseTests(unittest.TestCase):
         if selections is not None: data['standards'] = json.dumps(selections)
         return self.client.post('/register', data=data)
 
+    def test_preference_updates_are_partial_and_scoped_to_the_authenticated_account(self):
+        from importlib import import_module
+        migration = import_module('migrations.versions.20261231_001_registration_preferences')
+        self.cur.execute('ALTER TABLE users ADD PRIMARY KEY (id); INSERT INTO users(id) VALUES(8)')
+        with patch.object(migration.op, 'execute', side_effect=lambda sql: self.cur.execute(
+                sql.replace('CREATE TABLE', 'CREATE TEMP TABLE'))):
+            migration.upgrade()
+
+        def request_as(user_id, payload=None):
+            with api.app.test_request_context(json=payload):
+                g.current_user = {'id': user_id, 'role': 'supervisor'}
+                if payload is None:
+                    return api.get_public_inspection_standard_usage_mode().json['preferences']
+                return api.app.make_response(api.save_registration_preferences()).status_code
+
+        self.assertEqual(request_as(7, {'registration_mode': 'online'}), 200)
+        self.assertEqual(request_as(7, {'reference_mode': 'ai'}), 200)
+        self.assertEqual(request_as(8), {})
+        self.assertEqual(request_as(8, {'reference_mode': 'manual'}), 200)
+        self.assertEqual(request_as(8, {'user_id': 7, 'registration_mode': 'offline'}), 400)
+        self.assertEqual(request_as(7, {'reference_mode': 'other'}), 400)
+        self.assertEqual(request_as(7), {'registration_mode': 'online', 'reference_mode': 'ai'})
+        self.assertEqual(request_as(8), {'registration_mode': 'offline', 'reference_mode': 'manual'})
+        self.permission = False
+        self.assertEqual(request_as(7, {'registration_mode': 'offline'}), 403)
+
     def test_registration_rejects_wrong_mode_before_writing(self):
         self.assertEqual(api.registration_table_ids(self.cur, 'online'), {4})
         response = self.post([{'standard_id': '1'}, {'standard_id': '3'}], checklist_mode='offline')

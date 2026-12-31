@@ -1,9 +1,10 @@
-"""Scoped approved issue history for retrieval; historical text stays local."""
+"""Permission-scoped issue retrieval for manual search and approved AI evidence."""
 from collections import Counter, defaultdict
 from functools import lru_cache
 import math
 import re
 import unicodedata
+from rapidfuzz import fuzz
 from standard_retrieval import cached_index, tokens
 
 
@@ -111,24 +112,104 @@ def match_history(description, standards, history):
     return cached_history_index(tuple(sorted(history))).search(description, standards)
 
 
-def recommend_from_history(description, standards, history):
-    """Explicit manual assist: high-similarity history only, never an AI fallback."""
-    result = match_history(description, standards, history)
-    recommendations = []
-    for identifier in result['ranked_ids']:
-        similarity = result['similarities'][identifier]
-        if similarity < .55:
-            continue
-        recommendations.append({
-            'standard_id': identifier,
-            'confidence': '高' if similarity >= .8 else '中',
-            'reason': f'历史描述相似度约{round(min(1, similarity)*100)}%，仅供参考，请核对规范适用性。',
-        })
-        if len(recommendations) >= 6:
+def fetch_manual_history(cur, user, scope_builder, checklist_mode):
+    """Search visible issues, not just the approved evidence used by AI."""
+    scope, params = scope_builder(cur, user)
+    where = [*scope, "i.status IS DISTINCT FROM '已销毁'", "btrim(i.description) <> ''"]
+    if checklist_mode is not None:
+        # Match the inspection type, not the current activation state of its checklist.
+        where.append('t.checklist_mode = %s')
+        params = [*params, checklist_mode]
+    cur.execute(f"""
+        SELECT i.id, i.standard_id, i.internal_standard_id, i.inspection_table_id, i.description
+          FROM issues i JOIN inspections ins ON ins.id=i.inspection_id
+          JOIN stations s ON s.id=i.station_id
+          JOIN inspection_tables t ON t.id=i.inspection_table_id
+         WHERE {' AND '.join(where)}
+    """, params)
+    return cur.fetchall()
+
+
+def _comparison_text(text):
+    # Ignore copy/paste layout and trailing punctuation, but keep numbers, units and negations.
+    normalized = normalize_description(text)
+    return re.sub(r'[\s\u200b\ufeff,，。;；、!?！？]+', '', normalized).rstrip('.')
+
+
+def _manual_similarity(query, terms, text):
+    if not text:
+        return 0
+    if text == query:
+        return 1.0
+    shorter = min(len(text), len(query))
+    if len(query) < 4:
+        return .75 if len(query) >= 2 and query in text else 0
+    if shorter < 4:
+        return 0
+    ratio = fuzz.ratio(query, text) / 100
+    if query in text or text in query:
+        return .72 + .27 * shorter / max(len(text), len(query))
+    # Adjacent Chinese characters preserve local phrases when clauses change order.
+    grams = set(tokens(text))
+    common = len(terms & grams)
+    if not common and ratio < .8:
+        return 0
+    dice = 2 * common / max(1, len(terms) + len(grams))
+    return min(.99, max(.82 * ratio + .18 * dice, .85 * dice + .15 * ratio))
+
+
+def recommend_from_history(description, standards, history, mode='external'):
+    """Rank the matching issues first, then resolve each reference against the current catalog."""
+    query = _comparison_text(description)
+    terms = set(tokens(query))
+    references = defaultdict(set)
+    for item in standards:
+        code = str(item['standard_id'])
+        if mode == 'internal':
+            for link in item['linked_externals']:
+                references[str(link['external_standard_id'])].add(code)
+        else:
+            references[code].add(code)
+
+    scores = {}
+    matches = []
+    for row in history:
+        text = _comparison_text(row['description'])
+        if text not in scores:
+            scores[text] = _manual_similarity(query, terms, text)
+        if scores[text] >= .55:
+            matches.append((scores[text], row))
+    matches.sort(key=lambda pair: (-pair[0], -pair[1]['id']))
+
+    selected, unavailable = {}, {}
+    for score, row in matches:
+        external = str(row['standard_id'] or '')
+        codes = references.get(external, set())
+        if mode == 'internal':
+            # Older issues often lack a snapshot. Never trust a reused CS code without a live link.
+            saved = set(str(row['internal_standard_id'] or '').upper().split('、'))
+            codes = (saved & codes) or codes
+        evidence = {
+            'issue_id': row['id'], 'external_id': external,
+            'description': row['description'][:180], 'similarity': round(score * 100),
+            'exact': score == 1,
+        }
+        if not codes and len(unavailable) < 3:
+            unavailable.setdefault(external, evidence)
+        for code in sorted(codes):
+            if len(selected) == 6:
+                break
+            selected.setdefault(code, {
+                'standard_id': code, 'confidence': '高' if score >= .8 else '中',
+                'match': evidence,
+            })
+        if len(selected) == 6 and len(unavailable) == 3:
             break
+    message = '已按描述相似度排序，请核对后选择。' if selected else (
+        '匹配的历史规范当前不可引用，请另选适用规范。' if unavailable else
+        '当前巡检类型下暂无相似问题，请核对登记模式或调整描述。')
     return {
         'generated': False, 'recommendation_source': 'local_history',
-        'recommendations': recommendations, 'no_related': not recommendations,
-        'message': '已从已审核问题中检索相似规范，未调用AI。请选择或继续手动搜索。' if recommendations
-                   else '暂无足够相似的历史规范，请补充描述或继续手动搜索。未调用AI。',
+        'recommendations': list(selected.values()), 'no_related': not selected,
+        'unavailable': list(unavailable.values()), 'message': message,
     }

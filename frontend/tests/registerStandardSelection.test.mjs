@@ -3,11 +3,26 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { toggleStandardId, isStandardSelected, buildRegistrationSelections, registrationIssueCount, restoreStandardIds,
-  registrationTables, registrationCatalog, registrationDraftMode } from '../src/utils/registerStandardSelection.js'
+  registrationTables, registrationCatalog, registrationDraftMode, registrationDefaults, isRegisterDraftEmpty } from '../src/utils/registerStandardSelection.js'
 
 const a = { standard_id: '100', inspection_table_id: 1 }, b = { standard_id: '200', inspection_table_id: 2 }
 const tables = [{ id: 1, checklist_mode: 'offline' }, { id: 2, checklist_mode: 'online' },
   { id: 3, checklist_mode: 'online', is_active: false }]
+test('account preferences apply on desktop, mobile starts onsite, tasks override both', () => {
+  const saved = {registration_mode: 'panorama', reference_mode: 'ai'}
+  assert.deepEqual(registrationDefaults(saved, false), {mode: 'panorama', referenceMode: 'ai'})
+  assert.deepEqual(registrationDefaults(saved, true), {mode: 'offline', referenceMode: 'ai'})
+  assert.equal(registrationDefaults(saved, true, tables[1]).mode, 'online')
+  assert.equal(registrationDefaults(saved, false, tables[0]).mode, 'offline')
+  assert.deepEqual(registrationDefaults({}, false), {mode: 'offline', referenceMode: 'manual'})
+})
+test('defaults and schedule prefills are not unfinished drafts', () => {
+  const form = { mode: 'panorama', description: '便利店全景' }
+  assert.ok(isRegisterDraftEmpty({ form }))
+  assert.ok(isRegisterDraftEmpty({ form: { hasIssue: 'yes', inspectionTableId: 1 }, tableSearch: '任务表' }))
+  assert.ok(!isRegisterDraftEmpty({ form, image: {data_url: 'data:image/png'} }))
+  assert.ok(!isRegisterDraftEmpty({ form: { hasIssue: 'no', inspectionTableId: 1 } }))
+})
 test('inspection mode selects active checklists and standards, while highlights span both modes', () => {
   assert.deepEqual(registrationTables(tables, 'highlight'), tables.slice(0, 2))
   assert.deepEqual(registrationTables(tables, 'online'), [tables[1]])

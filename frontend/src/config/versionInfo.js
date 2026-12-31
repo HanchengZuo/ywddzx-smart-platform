@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.5', date: '2026-12-31', title: '记住登记偏好，优化历史相似规范检索',
+    summary: '按账号记住登记模式和规范引用方式，手机默认现场，今日安排按任务类型打开。人工检索覆盖当前巡检类型下可见的未销毁问题，优先匹配原文，展示来源问题及相似度，不调用 AI。' },
   { version: 'v19.4', date: '2026-12-31', title: '现场与视频巡检分开登记',
     summary: '现场仅引用线下检查表，视频仅引用线上检查表，人工搜索、历史推荐和 AI 匹配同步区分。重新设计桌面和移动登记页，修复新建检查表弹窗被顶部栏遮挡的问题。' },
   { version: 'v19.3', date: '2026-12-31', title: '巡检照片支持九张无缝拼图',

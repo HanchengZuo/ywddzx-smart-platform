@@ -8,7 +8,7 @@ from user_permission_config import (ISSUE_MANAGEMENT_KEYS, ISSUE_MANAGEMENT_ROLE
 from driving_permits import permit_value, save_user_permit
 from station_location import station_references
 from upload_request import PlatformRequest
-from standard_history import fetch_standard_history, recommend_from_history
+from standard_history import fetch_manual_history, fetch_standard_history, recommend_from_history
 from equipment_report_library import exclusions as equipment_issue_exclusions, save_exclusions as save_equipment_issue_exclusions
 import equipment_report_analysis as equipment_analysis
 import issue_export_cache
@@ -25676,6 +25676,36 @@ def set_standard_library_view_mode():
         close_db_resources(cur, conn)
 
 
+@app.patch('/api/inspection-register/preferences')
+def save_registration_preferences():
+    conn = cur = None
+    try:
+        user = get_current_request_user()
+        conn = get_db_connection()
+        cur = conn.cursor()
+        if not has_permission(cur, user, 'submit_inspections'):
+            return jsonify(success=False, error='当前账号无权使用巡检登记功能。'), 403
+        data = request.get_json(silent=True)
+        choices = {'registration_mode': ('offline', 'online', 'highlight', 'panorama'),
+                   'reference_mode': ('manual', 'ai')}
+        if not isinstance(data, dict) or not data or any(v not in choices.get(k, ()) for k, v in data.items()):
+            return jsonify(success=False, error='登记模式或规范引用方式无效。'), 400
+        # A task or mobile default must never be written back when only the reference mode changes.
+        cur.execute("""
+            INSERT INTO inspection_registration_preferences (user_id, registration_mode, reference_mode)
+            VALUES (%(user)s, COALESCE(%(mode)s, 'offline'), COALESCE(%(reference)s, 'manual'))
+            ON CONFLICT (user_id) DO UPDATE SET
+                registration_mode = COALESCE(%(mode)s, inspection_registration_preferences.registration_mode),
+                reference_mode = COALESCE(%(reference)s, inspection_registration_preferences.reference_mode)
+        """, dict(user=user['id'], mode=data.get('registration_mode'), reference=data.get('reference_mode')))
+        conn.commit()
+        return jsonify(success=True)
+    except PermissionError as exc:
+        return jsonify(success=False, error=str(exc)), 401
+    finally:
+        close_db_resources(cur, conn)
+
+
 @app.route("/api/inspection-standard-usage-mode", methods=["GET"])
 def get_public_inspection_standard_usage_mode():
     conn = None
@@ -25686,10 +25716,14 @@ def get_public_inspection_standard_usage_mode():
         cur = conn.cursor()
         if not has_permission(cur, user, "submit_inspections"):
             return jsonify({"success": False, "error": "当前账号无权使用巡检登记功能。"}), 403
+        cur.execute('SELECT registration_mode, reference_mode FROM inspection_registration_preferences WHERE user_id=%s',
+                    (user['id'],))
+        preferences = cur.fetchone()
         return jsonify(
             {
                 "success": True,
                 "usage_mode": get_inspection_standard_usage_mode(cur),
+                "preferences": preferences or {},
             }
         )
     except PermissionError as exc:
@@ -26515,7 +26549,7 @@ def recommend_inspection_standard(history_only=False):
     data = request.get_json(silent=True) or {}
     description = str(data.get("description") or "").strip()
 
-    if len(description) < 4:
+    if not description or (not history_only and len(description) < 4):
         return jsonify({"success": False, "error": "请先填写更具体的实际问题描述。"}), 400
     if len(description) > 10000:
         return jsonify({"success": False, "error": "问题描述请控制在10000字以内。"}), 400
@@ -26539,16 +26573,17 @@ def recommend_inspection_standard(history_only=False):
         except ValueError as exc:
             return jsonify(success=False, error=str(exc)), 400
         ai_catalog, full_standards = build_inspection_standard_ai_catalog(cur, usage_mode["mode"], table_ids)
-        if not ai_catalog:
-            return jsonify(success=True, items=[], no_related=True, ai_generated=False, catalog_count=0,
-                           message="当前登记模式下暂无可用规范。", summary="当前登记模式下暂无可用规范。")
-        history = fetch_standard_history(cur, current_user, usage_mode['mode'], full_standards,
-                                         build_issue_list_visibility_scope, table_ids=table_ids)
-        conn.commit()
-
         if history_only:
-            recommendation_result = recommend_from_history(description, ai_catalog, history)
+            history = fetch_manual_history(cur, current_user, build_issue_list_visibility_scope, data.get('checklist_mode'))
+            conn.commit()
+            recommendation_result = recommend_from_history(description, full_standards, history, usage_mode['mode'])
         else:
+            if not ai_catalog:
+                return jsonify(success=True, items=[], no_related=True, ai_generated=False, catalog_count=0,
+                               message="当前登记模式下暂无可用规范。", summary="当前登记模式下暂无可用规范。")
+            history = fetch_standard_history(cur, current_user, usage_mode['mode'], full_standards,
+                                             build_issue_list_visibility_scope, table_ids=table_ids)
+            conn.commit()
             recommendation_result = generate_standard_recommendations(description, ai_catalog, history=history)
             record_ai_usage_log(cur, current_user, recommendation_result, "巡检登记", "AI引用规范", description[:200])
         conn.commit()
@@ -26567,6 +26602,7 @@ def recommend_inspection_standard(history_only=False):
                     **standard,
                     "confidence": recommendation.get("confidence") or "中",
                     "reason": recommendation.get("reason") or "",
+                    **({"match": recommendation["match"]} if history_only else {}),
                 }
             )
 
@@ -26580,6 +26616,7 @@ def recommend_inspection_standard(history_only=False):
                 "summary": recommendation_result.get("summary") or "",
                 "no_related": no_related,
                 "items": [] if no_related else items,
+                "unavailable": recommendation_result.get("unavailable", []),
                 "catalog_count": len(ai_catalog),
                 "retrieval": recommendation_result.get('retrieval') or {},
                 "usage_mode": usage_mode,

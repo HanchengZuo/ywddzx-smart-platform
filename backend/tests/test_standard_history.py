@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import ai_utils
 import standard_recommendation_cache as response_cache
-from standard_history import cached_history_index, fetch_standard_history, match_history, normalize_description
+from standard_history import cached_history_index, fetch_manual_history, fetch_standard_history, match_history, normalize_description
 from standard_retrieval import retrieve_standards
 
 
@@ -162,6 +162,20 @@ class HistoryDatabaseTests(unittest.TestCase):
             result = fetch_standard_history(self.cur, {}, 'internal', [rule('IN1')],
                                             lambda *_: ([], []), table_ids={table})
             self.assertEqual([row[0] for row in result], [issue])
+
+    def test_manual_only_skips_destroyed_within_user_and_mode(self):
+        self.cur.execute("""
+            CREATE TEMP TABLE inspection_tables (id int, checklist_mode text, is_active boolean);
+            INSERT INTO inspection_tables VALUES(1, 'offline', false), (2, 'online', true);
+            ALTER TABLE issues ADD COLUMN inspection_table_id int DEFAULT 1;
+            UPDATE issues SET inspection_table_id=2 WHERE id=6;
+            UPDATE issues SET description='漏油', status='待确认' WHERE id=2;
+        """)
+        def scope(cur, user):
+            return ['i.station_id=%s'], [user['station_id']]
+        for mode, ids in [('offline', {1, 2, 4}), ('online', {6})]:
+            rows = fetch_manual_history(self.cur, {'station_id': 1}, scope, mode)
+            self.assertEqual({row['id'] for row in rows}, ids)
 
     def tearDown(self):
         self.conn.rollback()

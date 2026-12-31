@@ -1,6 +1,24 @@
 export const MAX_SELECTED_STANDARDS = 100
 export const isInspectionMode = mode => mode === 'offline' || mode === 'online'
 
+export function registrationDefaults(preferences, mobile, taskTable) {
+  const saved = preferences?.registration_mode
+  const desktopMode = isInspectionMode(saved) || ['highlight', 'panorama'].includes(saved) ? saved : 'offline'
+  return {
+    mode: isInspectionMode(taskTable?.checklist_mode) ? taskTable.checklist_mode : mobile ? 'offline' : desktopMode,
+    referenceMode: preferences?.reference_mode === 'ai' ? 'ai' : 'manual',
+  }
+}
+
+export function isRegisterDraftEmpty(data) {
+  const form = data?.form || {}
+  const description = String(form.description || '').trim()
+  const hasText = description && !(form.mode === 'panorama' && description === '便利店全景')
+  const tableInput = form.hasIssue === 'no' || form.mode === 'highlight' || form.isHighlight
+  return !hasText && !data?.image && !form.standardIds?.length && !form.standardId &&
+    !data?.standardSearch?.trim() && !(tableInput && (form.inspectionTableId || data?.tableSearch?.trim()))
+}
+
 export function registrationTables(tables, mode) {
   return tables.filter(t => t.is_active !== false && (mode === 'highlight' || t.checklist_mode === mode))
 }

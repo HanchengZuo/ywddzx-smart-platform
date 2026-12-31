@@ -23,13 +23,41 @@ class HistoryRecommendationTests(unittest.TestCase):
     def test_high_similarity_only_and_result_cap(self):
         description = '二氧化碳灭火器没有称重记录'
         catalog = [dict(standard_id=str(i), detail_text=description) for i in range(9)]
-        history = tuple((i, str(i), description, i, i) for i in range(9))
+        history = [dict(id=i, standard_id=str(i), description=description) for i in range(9)]
         result = recommend_from_history(description, catalog, history)
         self.assertEqual(len(result['recommendations']), 6)
         self.assertFalse(result['generated'])
         self.assertFalse(recommend_from_history('便利店商品价格标签缺失', catalog, history)['recommendations'])
         self.assertFalse(recommend_from_history(description, [], history)['recommendations'])
         self.assertFalse(recommend_from_history(description, catalog, ())['recommendations'])
+
+    def test_exact_across_copy_formats_takes_priority_and_old_ids_are_read_only(self):
+        catalog = [dict(standard_id='1'), dict(standard_id='2')]
+        rows = [dict(id=4, standard_id=1, description='灭火器未按时称重'),
+                dict(id=3, standard_id=1, description='灭火器未称重'),
+                dict(id=2, standard_id=2, description='灭火器没有称重'),
+                dict(id=1, standard_id=999, description='灭火器未称重')]
+        result = recommend_from_history('灭火 器\n未称重。', catalog, rows)
+        self.assertEqual([r['standard_id'] for r in result['recommendations']], ['1', '2'])
+        match = result['recommendations'][0]['match']
+        self.assertEqual((match['issue_id'], match['similarity'], match['exact']), (3, 100, True))
+        self.assertEqual(result['unavailable'][0]['external_id'], '999')
+        self.assertTrue(recommend_from_history('灭火器未称重', [], rows)['unavailable'])
+
+    def test_internal_uses_current_links_for_unbound_legacy_snapshots(self):
+        catalog = [dict(standard_id='CS1', linked_externals=[dict(external_standard_id=30)]),
+                   dict(standard_id='CS2', linked_externals=[dict(external_standard_id=30)])]
+        for snapshot, expected in [(None, ['CS1', 'CS2']), ('CS2', ['CS2']), ('CS9', ['CS1', 'CS2'])]:
+            rows = [dict(id=1, standard_id=30, description='过期', internal_standard_id=snapshot)]
+            result = recommend_from_history('过期', catalog, rows, 'internal')
+            self.assertEqual([r['standard_id'] for r in result['recommendations']], expected)
+
+    def test_similar_wording_and_swapped_clauses(self):
+        history = [dict(id=1, standard_id=3, description='灭火器未称重，消防器材未检查')]
+        for query in ('消防器材未检查，灭火器未称重', '灭火器没有称重，消防器材未检查', '消防器材未检查'):
+            result = recommend_from_history(query, [dict(standard_id='3')], history)
+            self.assertTrue(result['recommendations'], query)
+            self.assertFalse(result['recommendations'][0]['match']['exact'])
 
     def test_visible_field_projection_preserves_empty(self):
         fields = [dict(field_key='show', field_label='检查项目', is_register_visible=True),
@@ -51,7 +79,7 @@ class HistoryRecommendationTests(unittest.TestCase):
              patch.object(api, 'has_permission', return_value=True) as permission, \
              patch.object(api, 'get_inspection_standard_usage_mode', return_value={'mode': 'external'}), \
              patch.object(api, 'build_inspection_standard_ai_catalog', return_value=([standard], [standard])), \
-             patch.object(api, 'fetch_standard_history', return_value=((1, '1', '灭火器没有称重记录', 3, 1),)) as fetch, \
+             patch.object(api, 'fetch_manual_history', return_value=[dict(id=1, standard_id=1, description='灭火器没有称重记录')]) as fetch, \
              patch.object(api, 'generate_standard_recommendations') as ai, \
              patch.object(api, 'record_ai_usage_log') as log:
             with api.app.test_request_context('/api/inspection-standards/history-recommend', method='POST',
@@ -59,7 +87,8 @@ class HistoryRecommendationTests(unittest.TestCase):
                 response = api.recommend_inspection_standard_by_history()
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json['items'][0]['register_display_text'], '项目：显示字段')
-            self.assertEqual(fetch.call_args.args[1:3], (user, 'external'))
+            self.assertEqual(fetch.call_args.args[1:3], (user, api.build_issue_list_visibility_scope))
+            self.assertEqual(response.json['items'][0]['match']['issue_id'], 1)
             ai.assert_not_called()
             log.assert_not_called()
             permission.return_value = False
@@ -70,6 +99,8 @@ class HistoryRecommendationTests(unittest.TestCase):
     def test_api_requires_login_and_valid_description(self):
         with api.app.test_client() as client:
             self.assertEqual(client.post('/api/inspection-standards/history-recommend', json={'description': '灭火器没有称重记录'}).status_code, 401)
-        for description in ('短', '长'*10001):
+        for description in (' ', '长'*10001):
             with api.app.test_request_context(json={'description': description}):
                 self.assertEqual(api.recommend_inspection_standard_by_history()[1], 400)
+        with api.app.test_request_context(json={'description': '过期'}):
+            self.assertEqual(api.recommend_inspection_standard_by_ai()[1], 400)

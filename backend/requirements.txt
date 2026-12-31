@@ -16,3 +16,4 @@ cryptography==50.0.2
 qrcode==8.2
 pywebpush==2.5.0
 chinesecalendar==1.11.0
+RapidFuzz==3.14.3
