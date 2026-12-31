@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { clampCompositionItemOffset, createAutoIssuePhotoComposition, renderIssuePhotoComposition } from '@/utils/imageComposer'
 import { followTile, reflowPhotos } from '@/utils/photoLayout'
 import { markConfig, pixelate } from '@/utils/photoMarks'
@@ -262,7 +262,7 @@ export function usePhotoCanvas(props) {
       if (mark.value) Object.assign(origin, { type: 'move', before: { ...mark.value } })
     } else if (tool.value === 'crop') origin.before = { ...item }
     else if (tool.value !== 'swap' && tool.value !== 'text') {
-      drawing.value = { ...newMark(tool.value, p), width: 0, height: 0, points: [0, 0, 0, 0] }
+      drawing.value = { ...newMark(tool.value, p), width: 0, height: 0, points: tool.value === 'pen' ? [0, 0] : [0, 0, 0, 0] }
     }
     gesture.value = origin
   }
@@ -287,8 +287,12 @@ export function usePhotoCanvas(props) {
     else if (g.type === 'swap') swapTarget.value = tileAt(p)?.photoId
     else if (drawing.value) {
       const m = drawing.value
-      if (g.type === 'pen') m.points.push(dx, dy)
-      else if (g.type === 'arrow') m.points = [0, 0, dx, dy]
+      if (g.type === 'pen') {
+        const points = m.points
+        if (points.at(-2) === dx && points.at(-1) === dy) return
+        // Vue Konva compares points by identity. Publish a new buffer without proxying every coordinate.
+        m.points = markRaw(points.concat(dx, dy))
+      } else if (g.type === 'arrow') m.points = [0, 0, dx, dy]
       else {
         m.width = Math.abs(dx)
         m.height = Math.abs(dy)
@@ -306,7 +310,7 @@ export function usePhotoCanvas(props) {
   function finish(e) {
     if (!pointers.has(e.pointerId)) return
     const g = gesture.value
-    if (e.type === 'pointerup' && g?.type !== 'pen') move(e)
+    if (e.type === 'pointerup') move(e)
     pointers.delete(e.pointerId)
     if (!g) return
     if (e.type !== 'pointerup') return cancelGesture()
@@ -324,8 +328,8 @@ export function usePhotoCanvas(props) {
     if (drawing.value) {
       const m = drawing.value
       drawing.value = null
-      if (m.kind === 'pen' ? m.points.length <= 4 : m.kind === 'arrow'
-        ? Math.hypot(m.points[2], m.points[3]) < 5 : Math.min(m.width, m.height) < 3) return
+      if (m.kind === 'arrow' && Math.hypot(m.points[2], m.points[3]) < 5) return
+      if (m.kind !== 'pen' && m.kind !== 'arrow' && Math.min(m.width, m.height) < 3) return
       draft.value.marks.push(m)
       if (m.kind !== 'pen') select(m.id)
     }

@@ -1,11 +1,52 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import * as vue from 'vue'
 import { reflowPhotos } from '../src/utils/photoLayout.js'
 import { renderIssuePhotoComposition } from '../src/utils/imageComposer.js'
 import { markConfig } from '../src/utils/photoMarks.js'
 
 const photos = [[900, 600], [480, 720], [660, 700]].map(([width,height], id) => ({ id, img: { width,height } }))
 const mask = { kind:'mosaic', photoId:0, x:100, y:120, width:80, height:40, scaleX:1, scaleY:1, rotation:0 }
+
+test('pen publishes fresh points during drag, keeps taps and discards cancelled strokes', () => {
+  const code = readFileSync(new URL('../src/components/usePhotoCanvas.js', import.meta.url), 'utf8')
+  const setup = runInNewContext(code.replace(/^import .*$/gm, '').replace('export function', 'function') + '\nusePhotoCanvas', {
+    ...vue, onMounted() {}, onBeforeUnmount() {}, document: { createElement: () => ({}) },
+    renderIssuePhotoComposition() {}, markConfig,
+  })
+  const scope = vue.effectScope()
+  const composition = reflowPhotos(photos.slice(0,1))
+  const api = scope.run(() => setup({ photos, composition }))
+  api.board.value = { getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {} }
+  api.stage.value = { getNode: () => ({ getIntersection() {} }) }
+  Object.assign(api.size, { width: composition.width, height: composition.height })
+  const pointer = (x, type) => ({ pointerId: 1, button: 0, clientX: x, clientY: 80, type })
+  const points = () => api.shapes.value.at(-1).config.points
+  try {
+    api.setTool('pen')
+    api.start(pointer(10))
+    assert.ok(points().length === 4 && points()[2] > 0)
+    api.move(pointer(20))
+    const first = points()
+    api.move(pointer(35))
+    assert.notEqual(points(), first)
+    assert.deepEqual([...first], [0,0,10,0])
+    assert.deepEqual([...points()], [0,0,10,0,25,0])
+    api.finish(pointer(40, 'pointerup'))
+    assert.deepEqual([...points()], [0,0,10,0,25,0,30,0])
+    api.start(pointer(60))
+    api.finish(pointer(60, 'pointerup'))
+    assert.equal(api.draft.value.marks.length, 2)
+    api.start(pointer(90))
+    api.move(pointer(100))
+    api.finish(pointer(100, 'pointercancel'))
+    assert.equal(api.shapes.value.length, 2)
+    api.restore(-1)
+    assert.equal(api.shapes.value.length, 1)
+  } finally { scope.stop() }
+})
 
 test('quarter turns rotate the mask without modifying the input, and four turns restore it', () => {
   const list = photos.slice(0, 1)

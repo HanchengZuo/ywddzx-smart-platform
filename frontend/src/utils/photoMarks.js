@@ -31,7 +31,10 @@ export function markConfig(mark, mosaic) {
   const line = { ...base, stroke: color, strokeWidth: weight, lineCap: 'round', lineJoin: 'round' }
   if (kind === 'box') return { ...line, width, height, fill: 'transparent' }
   if (kind === 'circle') return { ...line, radiusX: width / 2, radiusY: height / 2, fill: 'transparent' }
-  if (kind === 'pen') return { ...line, points, tension: 0.25 }
+  if (kind === 'pen') {
+    // A round cap needs a nonzero segment to show the first touch, even for a tap.
+    return { ...line, points: points.length === 2 ? [0, 0, 0.01, 0.01] : points, tension: 0.25 }
+  }
   return { ...line, points, fill: color, pointerLength: weight * 3, pointerWidth: weight * 2.6 }
 }
 

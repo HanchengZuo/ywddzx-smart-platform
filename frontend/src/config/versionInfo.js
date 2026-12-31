@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.2.1', date: '2026-12-31', title: '修复画笔标注延迟显示',
+    summary: '手指触屏或鼠标按下即显示笔迹，拖动时实时跟随，轻点即可标记圆点。' },
   { version: 'v19.2', date: '2026-12-31', title: '统一图片编辑与标注，支持触控调整',
     summary: '新增箭头、文字、画笔、马赛克和照片旋转，可移动和调整标注，支持撤销与恢复。桌面滚轮和手机双指可放大查看，保留单图不加框和多图无缝拼接。' },
   { version: 'v19.1', date: '2026-12-30', title: '单张照片不加外框，多图按比例无缝拼接',
