@@ -206,15 +206,16 @@
       <p>仅复制所选版本的字段结构，不复制规范与规范 ID。请先在「维护版本与字段」中配置并保存字段，再到「维护规范数据」下载 Excel 模板批量导入，核对后再启用。</p><button class="btn btn-primary" :disabled="saving">{{ saving ? '创建中…' : '创建未启用版本' }}</button>
     </form></div></Teleport>
 
-    <div v-if="createDialog.visible" class="dialog-backdrop">
-      <section class="edit-dialog create-dialog card-surface">
+    <Teleport to="body">
+      <dialog v-if="createDialog.visible" ref="createDialogRef" class="create-dialog card-surface"
+        aria-labelledby="create-checklist-title" @cancel.prevent="!saving && closeCreateDialog()">
         <div class="dialog-head">
           <div>
             <div class="section-kicker">新建检查表</div>
-            <h3>配置检查表与字段</h3>
+            <h3 id="create-checklist-title" tabindex="-1" autofocus>配置检查表与字段</h3>
             <p>新建检查表只需要定义基础信息和字段结构，规范数据创建后再维护。</p>
           </div>
-          <button class="dialog-close" type="button" @click="closeCreateDialog">×</button>
+          <button class="dialog-close" type="button" aria-label="关闭新建检查表" :disabled="saving" @click="closeCreateDialog">×</button>
         </div>
 
         <div class="dialog-body">
@@ -320,14 +321,15 @@
           </div>
         </div>
 
+        <div v-if="createDialog.error" class="create-error" role="alert">{{ createDialog.error }}</div>
         <div class="dialog-actions">
-          <button class="btn btn-secondary" type="button" @click="closeCreateDialog">取消</button>
+          <button class="btn btn-secondary" type="button" :disabled="saving" @click="closeCreateDialog">取消</button>
           <button class="btn btn-primary" type="button" :disabled="saving" @click="saveChecklist">
             {{ saving ? '创建中...' : '创建检查表' }}
           </button>
         </div>
-      </section>
-    </div>
+      </dialog>
+    </Teleport>
 
     <Teleport to="body">
       <dialog v-if="editDialog.visible" ref="editDialogRef" class="version-editor card-surface"
@@ -737,7 +739,8 @@ const createStandardState = () => ({
   editingDraft: null
 })
 
-const createDialog = reactive({ visible: false })
+const createDialog = reactive({ visible: false, error: '' })
+const createDialogRef = ref(null)
 const standardDialog = reactive({ visible: false, mode: 'list', error: '', notice: '', importBusy: false })
 const editDialog = reactive({
   visible: false,
@@ -967,13 +970,17 @@ const selectChecklist = async (item, options = {}) => {
   if (!options.silent) setMessage(`已选择【${item.table_name}】。`, 'info')
 }
 
-const openCreateDialog = () => {
+const openCreateDialog = async () => {
   Object.assign(form, createEmptyForm())
+  createDialog.error = ''
   createDialog.visible = true
   setMessage('')
+  await nextTick()
+  createDialogRef.value?.showModal()
 }
 
 const closeCreateDialog = () => {
+  createDialogRef.value?.close()
   createDialog.visible = false
 }
 
@@ -1152,23 +1159,22 @@ const removeEditField = (index) => {
 }
 
 const saveChecklist = async () => {
-  const fieldError = validateFieldRows(form.fields, form.table_code)
-  if (fieldError) {
-    setMessage(fieldError, 'error')
-    return
-  }
+  createDialog.error = validateFieldRows(form.fields, form.table_code) || ''
+  if (createDialog.error) return
 
   try {
     saving.value = true
     const response = await axios.post('/api/management/checklists', buildChecklistPayload(form))
     const newId = response.data?.id
-    createDialog.visible = false
+    closeCreateDialog()
     setMessage(response.data?.message || '检查表已创建。', 'success')
     await fetchChecklists({ reloadStandards: false })
     const latest = checklists.value.find((item) => String(item.id) === String(newId))
     if (latest) await selectChecklist(latest, { silent: true })
   } catch (error) {
-    setMessage(error?.response?.data?.error || '检查表创建失败。', 'error')
+    const reason = error?.response?.data?.error || '检查表创建失败。'
+    if (createDialog.visible) createDialog.error = reason
+    else setMessage(reason, 'error')
   } finally {
     saving.value = false
   }
@@ -1283,7 +1289,7 @@ const importBackup = async (event) => {
     formData.append('user_id', currentUserId)
     formData.append('file', file)
     const response = await axios.post('/api/management/checklists/import', formData)
-    createDialog.visible = false
+    closeCreateDialog()
     closeEditDialog()
     closeStandardDialog()
     selectedChecklist.value = null
@@ -2089,23 +2095,22 @@ onMounted(fetchChecklists)
   display: none;
 }
 
-.dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  justify-content: flex-end;
-  background: rgba(15, 23, 42, 0.42);
-  backdrop-filter: blur(6px);
-}
-
-.edit-dialog {
+.create-dialog::backdrop { background: #13263c70; backdrop-filter: blur(4px); }
+.create-error { padding: 10px 18px; color: #a52424; background: #fff1f0; }
+.create-dialog {
   width: min(940px, calc(100vw - 32px));
-  height: calc(100vh - 32px);
-  margin: 16px;
+  max-width: none;
+  height: calc(100dvh - 32px);
+  max-height: none;
+  margin: auto 16px auto auto;
+  color: #183449;
+  box-sizing: border-box;
+  padding: 0;
+  overflow: hidden;
+}
+.create-dialog[open] {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
 
 .version-editor {
@@ -2346,6 +2351,8 @@ onMounted(fetchChecklists)
 
 .dialog-body {
   flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
   overflow: auto;
   padding: 20px 24px;
   display: flex;
@@ -2410,13 +2417,9 @@ onMounted(fetchChecklists)
     grid-template-columns: 1fr;
   }
 
-  .dialog-backdrop {
-    justify-content: center;
-  }
-
-  .edit-dialog {
+  .create-dialog {
     width: calc(100vw - 20px);
-    height: calc(100vh - 20px);
+    height: calc(100dvh - 20px);
     margin: 10px;
   }
 

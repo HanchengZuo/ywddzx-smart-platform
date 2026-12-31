@@ -17485,7 +17485,23 @@ def prepare_issue_registration_targets(
     return targets
 
 
-def resolve_registration_standards(cur, selections, usage_mode):
+def registration_table_ids(cur, mode):
+    # Older clients do not send the selector. An explicit mode must never fall back to all tables.
+    if mode is None:
+        return None
+    if mode not in ("offline", "online"):
+        raise ValueError("请选择现场巡检登记或视频巡检登记。")
+    cur.execute("SELECT id FROM inspection_tables WHERE is_active AND checklist_mode = %s", (mode,))
+    return {row["id"] for row in cur.fetchall()}
+
+
+def registration_links(links, table_ids):
+    if table_ids is None:
+        return links
+    return [link for link in links if link["external_inspection_table_id"] in table_ids]
+
+
+def resolve_registration_standards(cur, selections, usage_mode, table_ids=None):
     """Resolve table/detail metadata on the server, then validate the whole batch."""
     external_ids, internal_by_external = [], {}
     for selection in selections:
@@ -17498,8 +17514,9 @@ def resolve_registration_standards(cur, selections, usage_mode):
         internal, _fields, links = fetch_internal_standard_by_code(cur, internal_code)
         if not internal:
             raise ValueError(f"内部规范【{internal_code}】不存在或未启用。")
+        links = registration_links(links, table_ids)
         if not links:
-            raise ValueError(f"内部规范【{internal_code}】尚未挂载外部规范，不能登记问题。")
+            raise ValueError(f"内部规范【{internal_code}】在当前登记模式下没有可用的外部规范。")
         for link in links:
             external_id = int(link["external_standard_id"])
             external_ids.append(external_id)
@@ -17514,6 +17531,8 @@ def resolve_registration_standards(cur, selections, usage_mode):
         external = external_map.get(external_id)
         if not external:
             raise ValueError(f"外部规范【{external_id}】不存在或检查表未启用。")
+        if table_ids is not None and int(external["inspection_table_id"]) not in table_ids:
+            raise ValueError(f"外部规范【{external_id}】与当前登记模式不符，请重新选择。")
         table_claim = table_claims.get(external_id)
         if table_claim and int(table_claim) != int(external["inspection_table_id"]):
             raise ValueError(f"外部规范【{external_id}】与所选检查表不一致，请重新选择。")
@@ -17864,10 +17883,11 @@ def parse_internal_standards_backup_file(file_storage):
     return normalize_internal_standards_backup_payload(payload)
 
 
-def build_external_inspection_standard_ai_catalog(cur):
+def build_external_inspection_standard_ai_catalog(cur, table_ids=None):
     external_map = fetch_external_standard_map(cur)
     disabled = disabled_standard_ids(cur)
-    external_map = {key: value for key, value in external_map.items() if key not in disabled}
+    external_map = {key: value for key, value in external_map.items() if key not in disabled
+                    and (table_ids is None or int(value["inspection_table_id"]) in table_ids)}
     internal_links = fetch_internal_links_by_external_ids(cur, external_map.keys())
     ai_catalog = []
     full_standards = []
@@ -17899,7 +17919,7 @@ def build_external_inspection_standard_ai_catalog(cur):
     return ai_catalog, full_standards
 
 
-def build_internal_inspection_standard_ai_catalog(cur):
+def build_internal_inspection_standard_ai_catalog(cur, table_ids=None):
     cur.execute(
         """
         SELECT
@@ -17925,11 +17945,13 @@ def build_internal_inspection_standard_ai_catalog(cur):
     full_standards = []
 
     for row in internal_rows:
-        standard = serialize_internal_standard(row, link_map.get(row["id"], []), fields)
-        if any(int(link['external_standard_id']) in disabled for link in standard.get('linked_externals', [])):
+        links = link_map.get(row["id"], [])
+        if any(int(link['external_standard_id']) in disabled for link in links):
             continue
-        if not standard.get("linked_externals"):
+        links = registration_links(links, table_ids)
+        if not links:
             continue
+        standard = serialize_internal_standard(row, links, fields)
 
         detail_text = str(standard.get("content") or "").strip()
         if not standard.get("internal_standard_id") or not detail_text:
@@ -17962,11 +17984,11 @@ def build_internal_inspection_standard_ai_catalog(cur):
     return ai_catalog, full_standards
 
 
-def build_inspection_standard_ai_catalog(cur, usage_mode=None):
+def build_inspection_standard_ai_catalog(cur, usage_mode=None, table_ids=None):
     mode = normalize_inspection_standard_usage_mode(usage_mode)
     if mode == "external":
-        return build_external_inspection_standard_ai_catalog(cur)
-    return build_internal_inspection_standard_ai_catalog(cur)
+        return build_external_inspection_standard_ai_catalog(cur, table_ids)
+    return build_internal_inspection_standard_ai_catalog(cur, table_ids)
 
 
 @app.route("/")
@@ -26512,9 +26534,16 @@ def recommend_inspection_standard(history_only=False):
             return jsonify({"success": False, "error": "当前账号无权使用巡检登记功能。"}), 403
 
         usage_mode = get_inspection_standard_usage_mode(cur)
-        ai_catalog, full_standards = build_inspection_standard_ai_catalog(cur, usage_mode["mode"])
+        try:
+            table_ids = registration_table_ids(cur, data.get("checklist_mode"))
+        except ValueError as exc:
+            return jsonify(success=False, error=str(exc)), 400
+        ai_catalog, full_standards = build_inspection_standard_ai_catalog(cur, usage_mode["mode"], table_ids)
+        if not ai_catalog:
+            return jsonify(success=True, items=[], no_related=True, ai_generated=False, catalog_count=0,
+                           message="当前登记模式下暂无可用规范。", summary="当前登记模式下暂无可用规范。")
         history = fetch_standard_history(cur, current_user, usage_mode['mode'], full_standards,
-                                         build_issue_list_visibility_scope)
+                                         build_issue_list_visibility_scope, table_ids=table_ids)
         conn.commit()
 
         if history_only:
@@ -26663,7 +26692,10 @@ def inspection_register():
             return jsonify({"success": False, "error": "站点不存在。"}), 404
 
         today = beijing_today()
+        table_ids = registration_table_ids(cur, request.form.get("checklist_mode"))
         if has_issue == "no":
+            if table_ids is not None and int(inspection_table_id) not in table_ids:
+                raise ValueError("检查表与当前登记模式不符，请重新选择。")
             checklist_editions.require_active(cur, inspection_table_id)
             inspection_table = get_inspection_table_record(cur, inspection_table_id)
             if not inspection_table or not inspection_table["is_active"]:
@@ -26678,7 +26710,7 @@ def inspection_register():
                             "inspection_id": inspection_id, "issue_id": None})
 
         usage_mode = get_inspection_standard_usage_mode(cur)["mode"]
-        external_standards = resolve_registration_standards(cur, selections, usage_mode)
+        external_standards = resolve_registration_standards(cur, selections, usage_mode, table_ids)
         # Serialize duplicate checks independently of configurable inspection periods.
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s));",
                     (f"registration-duplicates:{station['id']}:{today:%Y-%m}",))

@@ -2,9 +2,37 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
-import { toggleStandardId, isStandardSelected, buildRegistrationSelections, registrationIssueCount, restoreStandardIds } from '../src/utils/registerStandardSelection.js'
+import { toggleStandardId, isStandardSelected, buildRegistrationSelections, registrationIssueCount, restoreStandardIds,
+  registrationTables, registrationCatalog, registrationDraftMode } from '../src/utils/registerStandardSelection.js'
 
 const a = { standard_id: '100', inspection_table_id: 1 }, b = { standard_id: '200', inspection_table_id: 2 }
+const tables = [{ id: 1, checklist_mode: 'offline' }, { id: 2, checklist_mode: 'online' },
+  { id: 3, checklist_mode: 'online', is_active: false }]
+test('inspection mode selects active checklists and standards, while highlights span both modes', () => {
+  assert.deepEqual(registrationTables(tables, 'highlight'), tables.slice(0, 2))
+  assert.deepEqual(registrationTables(tables, 'online'), [tables[1]])
+  const catalog = [a, b, { standard_id: '300', inspection_table_id: 3 }]
+  assert.deepEqual(registrationCatalog(catalog, tables, 'offline'), [a])
+  assert.deepEqual(registrationCatalog(catalog, tables, 'online'), [b])
+  assert.deepEqual(registrationCatalog(catalog, tables, 'panorama'), [])
+})
+test('internal references only expose links, tags and issue counts for the chosen mode', () => {
+  const mixed = { internal_standard_id: 'CS1', tags: [{ tag_name: '200' }], linked_externals: [
+    { external_standard_id: 100, external_inspection_table_id: '1', inspection_table_name: 'A' },
+    { external_standard_id: 200, external_inspection_table_id: 2, inspection_table_name: 'B' }] }
+  const onsite = registrationCatalog([mixed], tables, 'offline')
+  assert.equal(registrationIssueCount(onsite), 1)
+  assert.equal(onsite[0].inspection_table_name, 'A')
+  assert.deepEqual(onsite[0].tags, [])
+  assert.deepEqual(registrationCatalog(onsite, tables, 'online'), [])
+  assert.equal(registrationCatalog([mixed], tables, 'online')[0].linked_externals[0].external_standard_id, 200)
+})
+test('old drafts infer mode and new drafts cannot restore a foreign selection', () => {
+  assert.equal(registrationDraftMode({ mode: 'inspection', standardId: '200' }, tables, [a,b]), 'online')
+  assert.equal(registrationDraftMode({ inspectionTableId: 2 }, tables, []), 'online')
+  const form = { mode: 'offline', standardIds: ['100', '200'] }
+  assert.deepEqual(restoreStandardIds(form, registrationCatalog([a,b], tables, registrationDraftMode(form, tables, [a,b]))), ['100'])
+})
 test('cross-table selection toggles independently and submits one reference per standard', () => {
   const ids = toggleStandardId(toggleStandardId([], a), b)
   assert.deepEqual(ids, ['100', '200'])

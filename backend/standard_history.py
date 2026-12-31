@@ -12,9 +12,13 @@ def normalize_description(text):
     return re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', str(text or '')).lower()).strip()
 
 
-def fetch_standard_history(cur, user, mode, full_standards, scope_builder):
+def fetch_standard_history(cur, user, mode, full_standards, scope_builder, *, table_ids=None):
     scope, params = scope_builder(cur, user)
     where = list(scope)
+    if table_ids is not None:
+        # One internal standard can point at both onsite and video checklists.
+        where.append("i.inspection_table_id = ANY(%s)")
+        params = [*params, sorted(table_ids)]
     where += ["i.audit_status='approved'", "COALESCE(i.status,'') NOT IN ('已销毁','申诉中')",
               "length(trim(COALESCE(i.description,''))) >= 4"]
     column = 'internal_standard_id' if mode == 'internal' else 'standard_id'

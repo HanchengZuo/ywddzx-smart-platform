@@ -156,6 +156,13 @@ class HistoryDatabaseTests(unittest.TestCase):
                 (7, 1, 'IN1', DESCRIPTION, 2, 1, 'approved', '待整改')]
         self.cur.executemany('INSERT INTO issues VALUES(%s,%s,%s,%s,%s,%s,%s,%s)', rows)
 
+    def test_shared_internal_code_only_learns_from_matching_tables(self):
+        self.cur.execute('ALTER TABLE issues ADD COLUMN inspection_table_id int DEFAULT 2; UPDATE issues SET inspection_table_id=4 WHERE id=7')
+        for table, issue in [(2, 1), (4, 7)]:
+            result = fetch_standard_history(self.cur, {}, 'internal', [rule('IN1')],
+                                            lambda *_: ([], []), table_ids={table})
+            self.assertEqual([row[0] for row in result], [issue])
+
     def tearDown(self):
         self.conn.rollback()
         self.conn.close()

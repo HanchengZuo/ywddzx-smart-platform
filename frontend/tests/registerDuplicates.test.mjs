@@ -25,7 +25,7 @@ function setup(responses, confirmations = [true], mode = 'yes') {
     Event: class { constructor(type) { this.type = type } }, window: { dispatchEvent: event => notifications.push(event.type) },
     confirmDuplicateRegistration: async () => { dialogs++; return confirmations.shift() },
     axios: { post: async (url, data) => {
-      requests.push({ url, token: data.get('duplicate_confirmation'), description: data.get('description') })
+      requests.push({ url, token: data.get('duplicate_confirmation'), description: data.get('description'), mode: data.get('checklist_mode') })
       const response = responses.shift()
       if (response.response) throw response
       return response
@@ -35,6 +35,15 @@ function setup(responses, confirmations = [true], mode = 'yes') {
     notifications, reset: () => reset, dialogs: () => dialogs }
 }
 const success = { data: { message: '登记成功' } }
+test('video issues and empty reports carry the mode and do not require an on-site location', async () => {
+  for (const result of ['yes', 'no']) {
+    const state = setup([success], [], result)
+    state.context.form.value.mode = 'online'
+    state.context.stationLocationRef.value.confirm = () => assert.fail('Video is remote')
+    await state.submit()
+    assert.equal(state.requests[0].mode, 'online')
+  }
+})
 test('location reminder cancellation keeps draft and photo, unlocks form, and does not submit', async () => {
   const state = setup([success])
   const photo = state.context.imageFile.value

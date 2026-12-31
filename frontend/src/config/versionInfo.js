@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.4', date: '2026-12-31', title: '现场与视频巡检分开登记',
+    summary: '现场仅引用线下检查表，视频仅引用线上检查表，人工搜索、历史推荐和 AI 匹配同步区分。重新设计桌面和移动登记页，修复新建检查表弹窗被顶部栏遮挡的问题。' },
   { version: 'v19.3', date: '2026-12-31', title: '巡检照片支持九张无缝拼图',
     summary: '一次最多添加 9 张照片，按原比例自动拼接，可切换布局、换位和标注。根据照片数量调整清晰度，最终仍提交一张图片。' },
   { version: 'v19.2.1', date: '2026-12-31', title: '修复画笔标注延迟显示',

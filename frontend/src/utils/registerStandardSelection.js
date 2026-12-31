@@ -1,4 +1,44 @@
 export const MAX_SELECTED_STANDARDS = 100
+export const isInspectionMode = mode => mode === 'offline' || mode === 'online'
+
+export function registrationTables(tables, mode) {
+  return tables.filter(t => t.is_active !== false && (mode === 'highlight' || t.checklist_mode === mode))
+}
+
+export function registrationCatalog(catalog, tables, mode) {
+  if (!isInspectionMode(mode)) return []
+  const ids = new Set(registrationTables(tables, mode).map(t => String(t.id)))
+  const items = []
+  for (const item of catalog) {
+    if (item.is_active === false || item.standard_enabled === false) continue
+    if (!item.internal_standard_id) {
+      if (ids.has(String(item.inspection_table_id))) items.push(item)
+      continue
+    }
+    const links = (item.linked_externals || []).filter(link => ids.has(String(link.external_inspection_table_id)))
+    if (!links.length) continue
+    // System tags also contain IDs and names from other tables. Search only scoped links.
+    items.push({
+      ...item, linked_externals: links, tags: item.custom_tags || [], system_tags: [],
+      inspection_table_name: [...new Set(links.map(link => link.inspection_table_name).filter(Boolean))].join('、'),
+    })
+  }
+  return items
+}
+
+export function registrationDraftMode(form, tables, catalog) {
+  if (isInspectionMode(form.mode) || ['highlight', 'panorama'].includes(form.mode)) return form.mode
+  if (form.isHighlight) return 'highlight'
+  const table = tables.find(t => String(t.id) === String(form.inspectionTableId))
+  if (table && isInspectionMode(table.checklist_mode)) return table.checklist_mode
+  const ids = restoreStandardIds(form, catalog)
+  if (ids.length) {
+    const offline = registrationCatalog(catalog, tables, 'offline')
+    const online = registrationCatalog(catalog, tables, 'online')
+    if (restoreStandardIds(form, online).length > restoreStandardIds(form, offline).length) return 'online'
+  }
+  return 'offline'
+}
 export const standardCode = standard => String(standard?.internal_standard_id || standard?.standard_id || '').trim()
 export const isStandardSelected = (ids, standard) => ids.includes(standardCode(standard))
 export const toggleStandardId = (ids, standard) => {

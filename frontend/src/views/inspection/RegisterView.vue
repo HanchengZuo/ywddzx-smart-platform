@@ -1,33 +1,33 @@
 <template>
-  <div class="page-shell register-page">
-    <div class="page-header card-surface">
-      <div>
-        <div class="page-kicker">巡检系统</div>
-        <h2>巡检登记</h2>
+  <div class="register-page" :data-mode="form.mode">
+    <header class="panel masthead">
+      <div class="line">
+        <div>
+          <div class="kicker">巡检系统</div>
+          <h2>巡检登记</h2>
+        </div>
+        <div class="created">创建时间 <time>{{ createdTime }}</time></div>
       </div>
-    </div>
+      <nav v-if="hasPermission" class="modes" aria-label="登记模式选择">
+        <button v-for="mode in registrationModes" :key="mode.value" type="button"
+          :data-mode="mode.value" :aria-pressed="form.mode === mode.value"
+          :disabled="submitting || photoProcessing" @click="switchRegistrationMode(mode.value)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mode.icon"/></svg>
+          <span>{{ mode.label }}<small>{{ mode.hint }}</small></span>
+          <svg v-if="form.mode === mode.value" class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
+        </button>
+      </nav>
+      <p v-else>当前账号无权进行巡检登记，请联系管理员。</p>
+    </header>
 
-    <div class="form-card card-surface">
-      <div v-if="!hasPermission" class="permission-card">
-        <div class="permission-icon">!</div>
-        <div class="permission-title">无权限访问</div>
-        <div class="permission-desc">当前账号无权进行巡检登记，请使用督导组账号登录后操作。</div>
-      </div>
-
-      <form v-else class="register-form" @submit.prevent="handleSubmit">
-        <fieldset class="register-fields" :disabled="submitting">
-        <div class="section-title">基础信息</div>
-
-        <div class="form-grid">
-          <div class="form-item form-item-full">
-            <label>创建时间</label>
-            <input :value="createdTime" type="text" readonly />
-          </div>
-
-          <div class="form-item form-item-full">
-            <div class="station-label">
+    <form v-if="hasPermission" @submit.prevent="handleSubmit">
+      <fieldset :disabled="submitting">
+        <section class="panel basics">
+          <div ref="stationSelectRef" class="picker" @keydown.esc="stationDropdownVisible = false">
+            <div class="line">
               <label for="register-station">站点名称</label>
-              <button type="button" class="station-locate" :disabled="locating || !stations.length"
+              <span v-if="currentStation?.region" class="region">{{ currentStation.region }}</span>
+              <button v-if="!isVideo" type="button" class="locate" :disabled="locating || !stations.length"
                 @click="locateStation(true)">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>
@@ -36,256 +36,166 @@
                 {{ locating ? '定位中…' : '重新定位' }}
               </button>
             </div>
-            <div class="search-select" ref="stationSelectRef">
-              <input id="register-station" v-model="stationSearch" type="text" placeholder="搜索并选择站点名称" @focus="openStationDropdown"
-                @input="handleStationInput" />
-              <div v-if="stationDropdownVisible" class="search-select-dropdown">
-                <div v-for="station in filteredStations" :key="station.id" class="search-select-option"
-                  @click="selectStation(station)">
-                  <div class="option-main">{{ station.station_name }}</div>
-                  <div class="option-sub">{{ station.region || '未设置所属地' }}</div>
-                </div>
-                <div v-if="filteredStations.length === 0" class="search-select-empty">无匹配站点</div>
-              </div>
-            </div>
-            <span v-if="locationHint" class="station-match" role="status">{{ locationHint }}</span>
-          </div>
-          <div class="form-item form-item-full">
-            <label>登记模式选择</label>
-            <div class="issue-toggle-group registration-modes" role="group" aria-label="登记模式选择">
-              <button v-for="mode in registrationModes" :key="mode.value" type="button" class="issue-toggle-btn"
-                :class="{ active: form.mode === mode.value }" :aria-pressed="form.mode === mode.value"
-                :disabled="submitting" @click="form.mode = mode.value">{{ mode.label }}</button>
-            </div>
-            <p v-if="form.mode === 'highlight'" class="highlight-hint">选择检查表后填写亮点描述及照片。亮点独立审核，不进入巡检记录和整改复核。</p>
-            <p v-if="form.mode === 'panorama'" class="highlight-hint">选择站点后上传便利店全景照片，无需选择检查表，不进入审核或整改流程。</p>
-          </div>
-          <div v-if="form.mode === 'inspection'" class="form-item form-item-full">
-            <label>是否发现问题</label>
-            <div class="issue-toggle-group" role="radiogroup" aria-label="是否发现问题">
-              <button type="button" class="issue-toggle-btn" :class="{ active: normalizedHasIssue === 'yes' }"
-                @click="form.hasIssue = 'yes'">
-                发现问题
+            <input id="register-station" v-model="stationSearch" placeholder="搜索站点名称、所属地或负责人"
+              autocomplete="off" @focus="openStationDropdown" @input="handleStationInput" @keydown.enter.prevent />
+            <div v-if="stationDropdownVisible" class="options">
+              <button v-for="station in filteredStations" :key="station.id" type="button"
+                :aria-pressed="form.stationId === station.id" @click="selectStation(station)">
+                {{ station.station_name }} <small>{{ station.region }}</small>
               </button>
-              <button type="button" class="issue-toggle-btn" :class="{ active: normalizedHasIssue === 'no' }"
-                @click="form.hasIssue = 'no'">
-                未发现问题
+              <p v-if="!filteredStations.length">无匹配站点</p>
+            </div>
+            <p v-if="locationHint" role="status">{{ locationHint }}</p>
+          </div>
+          <div v-if="isInspection">
+            <strong>检查结果</strong>
+            <div role="group" aria-label="是否发现问题" class="choices">
+              <button type="button" class="problem" :aria-pressed="normalizedHasIssue === 'yes'"
+                :disabled="photoProcessing" @click="form.hasIssue = 'yes'">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20zM12 10v4m0 3v.1"/></svg>发现问题
+              </button>
+              <button type="button" class="normal" :aria-pressed="normalizedHasIssue === 'no'"
+                :disabled="photoProcessing" @click="form.hasIssue = 'no'">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>未发现问题
               </button>
             </div>
           </div>
-          <div v-if="normalizedHasIssue === 'yes'" class="form-item form-item-full">
-            <label>规范引用方式</label>
-            <div class="reference-mode-panel" role="radiogroup" aria-label="规范引用方式">
-              <button type="button" class="reference-mode-btn" :class="{ active: referenceMode === 'manual' }"
-                @click="setReferenceMode('manual')">
-                <strong>人工引用规范</strong>
-                <span>先描述问题，可查找相似历史规范，也可自行搜索选择。历史检索不调用AI。</span>
+          <div v-if="normalizedHasIssue === 'no' || normalizedHasIssue === 'highlight'" ref="tableSelectRef"
+            class="picker" @keydown.esc="tableDropdownVisible = false">
+            <label for="register-table">{{ isInspection ? activeMode.hint : '检查表' }}</label>
+            <input id="register-table" v-model="tableSearch" placeholder="搜索并选择检查表" autocomplete="off"
+              @focus="openTableDropdown" @input="handleTableInput" @keydown.enter.prevent />
+            <div v-if="tableDropdownVisible" class="options">
+              <button v-for="table in filteredInspectionTables" :key="table.id" type="button"
+                :aria-pressed="form.inspectionTableId === String(table.id)" @click="selectInspectionTable(table)">
+                {{ table.table_name }} <small>{{ table.description }}</small>
               </button>
-              <button type="button" class="reference-mode-btn reference-mode-btn-ai"
-                :class="{ active: referenceMode === 'ai' }" @click="setReferenceMode('ai')">
-                <strong>AI引用规范</strong>
-                <span>先填写问题描述，由AI从{{ standardSourceModeLabel }}推荐候选规范。</span>
-              </button>
+              <p v-if="!filteredInspectionTables.length">无匹配检查表</p>
             </div>
           </div>
+          <p v-if="form.mode === 'panorama'">选择站点后上传便利店全景照片，无需选择检查表。</p>
+        </section>
 
-          <div v-if="normalizedHasIssue === 'yes' && referenceMode === 'manual'" class="form-item form-item-full">
-            <label>实际问题描述</label>
-            <textarea v-model="form.description" rows="5" maxlength="10000" placeholder="先填写现场实际问题描述，例如设备位置、异常现象，再选择适用规范。"></textarea>
-            <div class="history-reference-panel" :aria-busy="historyMatching">
-              <div class="history-reference-header">
-                <div>
-                  <strong>历史相似规范</strong>
-                  <p>描述填写好后点击查找；仅检索已审核问题，不调用AI，也不会自动选中或替换规范。</p>
-                </div>
-                <button class="btn btn-secondary" type="button" :disabled="historyMatching || form.description.trim().length < 4" @click="runHistoryStandardMatch">
-                  {{ historyMatching ? '正在检索...' : '查找相似规范（不调用AI）' }}
+        <div v-if="showIssueFields" class="workspace">
+          <section class="panel details">
+            <div class="line">
+              <label for="register-description">{{ photoLabel || '实际问题' }}描述</label>
+              <small>{{ form.description.length }} / 10000</small>
+            </div>
+            <textarea id="register-description" v-model="form.description" rows="4" maxlength="10000"
+              :placeholder="photoLabel ? '请填写' + photoLabel + '描述' : '请描述具体位置、设备或人员，以及发现的异常情况。'"></textarea>
+            <p v-if="form.mode === 'highlight'">亮点独立审核，不进入巡检记录和整改复核。</p>
+            <template v-if="isInspection">
+              <div class="line reference-title">
+                <strong>规范引用方式</strong>
+                <small>{{ activeMode.hint }} · {{ standardSourceModeLabel }}</small>
+              </div>
+              <div role="group" aria-label="规范引用方式" class="choices">
+                <button type="button" class="manual" :aria-pressed="referenceMode === 'manual'" @click="setReferenceMode('manual')">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>人工引用规范
+                </button>
+                <button type="button" class="ai" :aria-pressed="referenceMode === 'ai'" @click="setReferenceMode('ai')">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 2.5 7 6.5 2-6.5 2-2.5 7-2.5-7L1 13l6.5-2zM19 2v6m-3-3h6"/></svg>AI引用规范
                 </button>
               </div>
-              <p v-if="historyMessage" class="history-reference-message" role="status">{{ historyMessage }}</p>
-            </div>
-          </div>
-
-          <div v-if="normalizedHasIssue === 'yes' && referenceMode === 'manual'" class="form-item form-item-full">
-            <label>搜索并选择规范ID（可多选）</label>
-            <div class="search-select" ref="standardSelectRef">
-              <input v-model="standardSearch" type="text" placeholder="输入规范ID或内容，选择后可继续搜索" :disabled="submitting" @focus="openStandardDropdown"
-                @input="handleStandardInput" />
-              <div v-if="standardDropdownVisible" class="search-select-dropdown search-select-dropdown-wide">
-                <div v-if="standardsLoading" class="search-select-status standard-loading-state">
-                  <span class="standard-loading-dot" aria-hidden="true"></span>
-                  <span>正在加载规范数据...</span>
-                </div>
-                <div v-else-if="standardLoadError" class="search-select-status standard-error-state">
-                  <span>{{ standardLoadError }}</span>
-                  <button type="button" @click.stop="reloadStandardCatalog">重新加载</button>
-                </div>
-                <div v-for="standard in standardsLoading || standardLoadError ? [] : filteredStandards"
-                  :key="getStandardIdentity(standard)"
-                  class="search-select-option standard-multi-option" :class="{ selected: isSelected(standard) }"
-                  role="button" tabindex="0" :aria-pressed="isSelected(standard)"
-                  @keydown.enter.prevent="selectStandard(standard)" @keydown.space.prevent="selectStandard(standard)"
-                  @click="selectStandard(standard)">
-                  <span class="standard-check" aria-hidden="true">{{ isSelected(standard) ? '✓' : '+' }}</span>
-                  <RegisterStandardSummary :standard="standard" />
-                </div>
-                <div v-if="!standardsLoading && !standardLoadError && filteredStandards.length === 0"
-                  class="search-select-empty">
-                  {{ standards.length ? '无匹配规范，请检查输入的规范ID。' : '当前规范库暂无可用规范。' }}
-                </div>
+              <div v-if="standardLoadError" class="line error" role="alert">
+                {{ standardLoadError }}
+                <button type="button" class="retry" @click="reloadStandardCatalog">重新加载</button>
               </div>
-            </div>
-          </div>
-
-          <div v-if="normalizedHasIssue === 'yes' && referenceMode === 'manual' && historyRecommendations.length" class="form-item form-item-full">
-            <label>历史相似规范候选（请人工确认）</label>
-            <div class="ai-recommendation-list">
-              <button v-for="candidate in historyRecommendations" :key="getStandardIdentity(candidate)" type="button"
-                class="ai-recommendation-card" :class="{ selected: isSelected(candidate) }" :aria-pressed="isSelected(candidate)" :disabled="submitting"
-                @click="selectStandard(candidate)">
+              <template v-if="referenceMode === 'manual'">
+                <div ref="standardSelectRef" class="picker manual-search" @keydown.esc="standardDropdownVisible = false">
+                  <input v-model="standardSearch" aria-label="搜索并选择规范ID（可多选）" autocomplete="off"
+                    placeholder="输入规范ID或内容，支持多选" @focus="openStandardDropdown" @input="handleStandardInput" @keydown.enter.prevent />
+                  <div v-if="standardDropdownVisible" class="options standards">
+                    <p v-if="standardsLoading">正在加载规范数据…</p>
+                    <template v-else>
+                      <button v-for="standard in filteredStandards" :key="getStandardIdentity(standard)" type="button"
+                        :aria-pressed="isSelected(standard)" @click="selectStandard(standard)">
+                        <span class="tick">{{ isSelected(standard) ? '✓' : '+' }}</span>
+                        <RegisterStandardSummary :standard="standard" />
+                      </button>
+                      <p v-if="!filteredStandards.length">当前{{ activeMode.hint }}中无匹配规范</p>
+                    </template>
+                  </div>
+                </div>
+                <div class="line recommendation">
+                  <small>填写至少 4 个字，检索已审核问题，不调用 AI。</small>
+                  <button type="button" class="history" :disabled="historyMatching || form.description.trim().length < 4" @click="runHistoryStandardMatch">
+                    {{ historyMatching ? '检索中…' : '查找相似规范' }}
+                  </button>
+                </div>
+                <p v-if="historyMessage" role="status">{{ historyMessage }}</p>
+              </template>
+              <template v-else>
+                <div class="line recommendation">
+                  <small>根据问题描述推荐规范，请核对后选择。</small>
+                  <button type="button" class="match" :disabled="aiMatching || !form.description.trim()" @click="runAiStandardMatch">
+                    {{ aiMatching ? 'AI匹配中…' : 'AI匹配规范' }}
+                  </button>
+                </div>
+                <progress v-if="aiMatching" aria-label="正在匹配规范"></progress>
+                <p v-else-if="aiReferenceMessage" role="status" :class="aiReferenceMessageType">{{ aiReferenceMessage }}</p>
+                <p v-if="aiNoRelated">请补充描述后重新匹配，或切换到人工引用规范。</p>
+              </template>
+              <button v-for="candidate in referenceMode === 'ai' ? aiRecommendations : historyRecommendations"
+                :key="getStandardIdentity(candidate)" type="button" class="candidate" :aria-pressed="isSelected(candidate)"
+                @click="referenceMode === 'ai' ? selectRecommendedStandard(candidate) : selectStandard(candidate)">
+                <span class="line">
+                  <AiContentBadge v-if="referenceMode === 'ai'"
+                    :generated="aiRecommendationsGenerated"
+                    :ai-label="recommendationSource === 'ai_cache' ? 'AI历史推荐' : 'AI推荐'"
+                    :fallback-label="recommendationSource === 'approved_history' ? '历史审核推荐' : '规则匹配'" compact />
+                  <span v-else>历史相似规范</span>
+                  <small v-if="candidate.confidence">{{ candidate.confidence }}相关</small>
+                  <b>{{ isSelected(candidate) ? '已选 · 点击移除' : '+ 添加此规范' }}</b>
+                </span>
                 <RegisterStandardSummary :standard="candidate" />
-                <div class="ai-recommendation-reason">{{ candidate.reason }}</div>
-                <span class="history-reference-choice">{{ isSelected(candidate) ? '已选择 · 点击移除' : '添加此规范' }}</span>
+                <small v-if="candidate.reason">{{ candidate.reason }}</small>
               </button>
-            </div>
-          </div>
-
-          <div v-if="normalizedHasIssue === 'yes' && referenceMode === 'ai'" class="form-item form-item-full">
-            <label>AI引用规范</label>
-            <div class="ai-reference-card">
-              <div class="ai-reference-header">
-                <div>
-                  <div class="ai-reference-kicker">DEEPSEEK ASSISTED MATCH</div>
-                  <h3>根据实际问题描述推荐规范</h3>
-                  <p>结合当前{{ standardSourceModeLabel }}和已审核问题的历史关联检索；可靠的重复描述直接复用历史推荐，其余由AI精排，最终仍由你确认。</p>
+              <div class="selected">
+                <div class="line">
+                  <strong>已选规范 {{ selectedStandards.length }} 条</strong>
+                  <button v-if="selectedStandards.length" type="button" class="remove" @click="clearSelectedStandard">清空选择</button>
                 </div>
-              </div>
-
-              <div class="ai-description-field">
-                <label>实际问题描述</label>
-                <textarea v-model="form.description" rows="5" placeholder="请先描述现场发现的问题，例如设备位置、异常现象、现场影响等。"></textarea>
-              </div>
-
-              <div class="ai-reference-actions">
-                <button class="btn btn-primary" type="button" :disabled="aiMatching || !form.description.trim()"
-                  @click="runAiStandardMatch">
-                  {{ aiMatching ? 'AI匹配中...' : 'AI匹配规范' }}
-                </button>
-                <button class="btn btn-secondary" type="button" :disabled="aiMatching"
-                  @click="setReferenceMode('manual')">
-                  改用人工引用
-                </button>
-              </div>
-
-              <div v-if="aiMatching" class="ai-matching-panel">
-                <div class="ai-matching-title">正在匹配巡检规范库</div>
-                <div class="ai-matching-desc">正在检索规范及已审核问题经验；历史依据充分时直接返回，否则调用AI精排。</div>
-                <div class="ai-progress-bar"><span></span></div>
-              </div>
-
-              <div v-else-if="aiReferenceMessage" class="ai-reference-message" :class="aiReferenceMessageType">
-                {{ aiReferenceMessage }}
-              </div>
-
-              <div v-if="aiRecommendations.length" class="ai-recommendation-list">
-                <button v-for="candidate in aiRecommendations" :key="getStandardIdentity(candidate)" type="button"
-                  class="ai-recommendation-card"
-                  :class="{ selected: isSelected(candidate) }" :aria-pressed="isSelected(candidate)" :disabled="submitting"
-                  @click="selectRecommendedStandard(candidate)">
-                  <div class="ai-recommendation-top">
-                    <div class="ai-recommendation-identity">
-                      <AiContentBadge
-                        :generated="aiRecommendationsGenerated"
-                        :ai-label="recommendationSource === 'ai_cache' ? 'AI历史推荐' : 'AI推荐'"
-                        :fallback-label="recommendationSource === 'approved_history' ? '历史审核推荐' : '规则匹配'"
-                        compact
-                      />
-                    </div>
-                    <span class="ai-confidence" :class="`level-${candidate.confidence || '中'}`">
-                      {{ candidate.confidence || '中' }}相关
-                    </span>
+                <p v-if="!selectedStandards.length">可从搜索结果、历史候选或 AI 推荐中添加规范。</p>
+                <p v-else>同一描述和照片将登记为 {{ expectedIssueCount }} 条独立问题。</p>
+                <article v-for="standard in selectedStandards" :key="getStandardIdentity(standard)">
+                  <div class="line">
+                    <RegisterStandardSummary :standard="standard" />
+                    <button type="button" class="remove" :aria-label="'移除规范 ' + standardCode(standard)" @click="selectStandard(standard)">移除</button>
                   </div>
-                  <RegisterStandardSummary :standard="candidate" />
-                  <span class="history-reference-choice">{{ isSelected(candidate) ? '已选择 · 点击移除' : '添加此规范' }}</span>
-                  <div class="ai-recommendation-reason">
-                    {{ candidate.reason || (aiRecommendationsGenerated ? 'AI认为该规范与问题描述相关。' : '本地规则认为该规范与问题描述相关。') }}
-                  </div>
-                </button>
+                  <details>
+                    <summary>查看规范详情{{ standard.internal_standard_id ? '（关联' + standard.linked_externals.length + '条外部规范）' : '' }}</summary>
+                    <pre>{{ normalizeStandardDetailForRegister(standard.standard_detail_text || '') }}</pre>
+                  </details>
+                </article>
               </div>
-
-              <div v-if="aiNoRelated" class="ai-no-related">
-                <strong>未找到明确相关规范</strong>
-                <span>可以补充更具体的问题描述后重新匹配，也可以切换到人工引用规范。</span>
-              </div>
+            </template>
+          </section>
+          <section class="panel photos" :class="{ empty: !imageFile }">
+            <div class="line">
+              <strong>{{ photoLabel || '问题' }}照片</strong>
+              <small v-if="imageFile" class="ready">已添加</small>
             </div>
-          </div>
-
-          <div v-if="normalizedHasIssue === 'no' || normalizedHasIssue === 'highlight'" class="form-item form-item-full">
-            <label>检查表</label>
-            <div class="search-select" ref="tableSelectRef">
-              <input v-model="tableSearch" type="text" placeholder="搜索并选择检查表" @focus="openTableDropdown"
-                @input="handleTableInput" />
-              <div v-if="tableDropdownVisible" class="search-select-dropdown">
-                <div v-for="table in filteredInspectionTables" :key="table.id" class="search-select-option"
-                  @click="selectInspectionTable(table)">
-                  <div class="option-main">{{ table.table_name }}</div>
-                  <div class="option-sub">{{ table.description || '未设置说明' }}</div>
-                </div>
-                <div v-if="filteredInspectionTables.length === 0" class="search-select-empty">无匹配检查表</div>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="normalizedHasIssue === 'yes'" class="form-item form-item-full selected-standards-panel">
-            <div class="selected-standards-header">
-              <div><strong>已选规范 {{ selectedStandards.length }} 条</strong><p>同一描述和照片将分别登记为 {{ expectedIssueCount }} 条独立问题，可跨检查表多选。人工与AI引用共用此清单。</p></div>
-              <button v-if="selectedStandards.length" type="button" class="btn btn-light" :disabled="submitting" @click="clearSelectedStandard">清空选择</button>
-            </div>
-            <p v-if="!selectedStandards.length" class="selected-standards-empty">尚未选择规范。从搜索结果、历史候选或AI推荐中添加，已选项不会因继续搜索而丢失。</p>
-            <div v-for="standard in selectedStandards" :key="getStandardIdentity(standard)" class="selected-standard-item">
-              <div class="selected-standard-row">
-                <RegisterStandardSummary :standard="standard" />
-                <button type="button" class="standard-remove" :disabled="submitting" :aria-label="`移除规范 ${standardCode(standard)}`" @click="selectStandard(standard)">移除</button>
-              </div>
-              <details><summary>查看规范详情{{ standard.internal_standard_id ? `（关联${standard.linked_externals?.length || 0}条外部规范）` : '' }}</summary><pre>{{ normalizeStandardDetailForRegister(standard.standard_detail_text || '') }}</pre></details>
-            </div>
-          </div>
+            <InspectionPhotoUpload ref="issuePhotoUploadRef" v-model="imageFile" id-prefix="issue-photo"
+              :label="(photoLabel || '问题') + '照片'" :active="hasPermission && showIssueFields"
+              :disabled="submitting" @update:model-value="rememberIssuePhoto" @notify="showSubmitToast"
+              @busy-change="photoProcessing = $event" />
+          </section>
         </div>
-
-        <template v-if="showIssueFields">
-          <div class="section-title issue-section-title">{{ photoLabel ? photoLabel + '信息' : '问题照片' }}</div>
-
-          <div class="form-grid">
-            <div v-if="photoLabel" class="form-item form-item-full">
-              <label>{{ photoLabel }}描述</label>
-              <textarea v-model="form.description" rows="4" :placeholder="form.mode === 'highlight' ? '请记录值得推广的现场做法与亮点' : '请输入便利店全景描述'"></textarea>
-            </div>
-
-            <div class="form-item form-item-full">
-              <label>上传{{ photoLabel || '问题' }}照片</label>
-              <InspectionPhotoUpload ref="issuePhotoUploadRef" v-model="imageFile" id-prefix="issue-photo"
-                :label="(photoLabel || '问题') + '照片'" :active="hasPermission && showIssueFields"
-                :disabled="submitting" @update:model-value="rememberIssuePhoto" @notify="showSubmitToast"
-                @busy-change="photoProcessing = $event" />
-            </div>
-          </div>
-        </template>
-
-        <div class="form-actions">
-          <button class="btn btn-primary" type="submit" :disabled="submitting || photoProcessing">
-            {{ submitting ? '提交中...' : normalizedHasIssue === 'yes' && expectedIssueCount ? `提交登记（${expectedIssueCount}条问题）` : '提交登记' }}
+        <footer class="panel">
+          <div><strong>{{ activeMode.label }}</strong><span>{{ currentStation?.station_name || '尚未选择站点' }}</span></div>
+          <button type="button" class="reset" :disabled="photoProcessing" @click="resetForm()">重置</button>
+          <button type="submit" class="send" :disabled="submitting || photoProcessing">
+            {{ submitting ? '提交中…' : photoProcessing ? '照片处理中…' : normalizedHasIssue === 'yes' && expectedIssueCount ? '提交登记（' + expectedIssueCount + '条问题）' : '提交登记' }}
           </button>
-          <button class="btn btn-secondary" type="button" @click="resetForm()" :disabled="submitting">重置</button>
-        </div>
-
-        <transition name="toast-fade">
-          <div v-if="submitMessage" class="submit-toast" :class="submitMessageType">{{ submitMessage }}</div>
-        </transition>
-        </fieldset>
-        <StationLocationReminder ref="stationLocationRef" :locator="stationLocator" />
-      </form>
-    </div>
-
+        </footer>
+      </fieldset>
+      <StationLocationReminder ref="stationLocationRef" :locator="stationLocator" />
+    </form>
+    <Teleport to="body">
+      <div v-if="submitMessage" class="registration-toast" role="status" :class="submitMessageType">{{ submitMessage }}</div>
+    </Teleport>
     <RegistrationDuplicateDialog v-if="duplicateWarning" :warning="duplicateWarning" @resolve="resolveDuplicateWarning" />
   </div>
 </template>
@@ -298,7 +208,8 @@ import InspectionPhotoUpload from '@/components/InspectionPhotoUpload.vue'
 import RegistrationDuplicateDialog from '@/components/RegistrationDuplicateDialog.vue'
 import StationLocationReminder from '@/components/StationLocationReminder.vue'
 import { createMobileStationLocator } from '@/utils/mobileStationLocation'
-import { standardCode, isStandardSelected, toggleStandardId, buildRegistrationSelections, registrationIssueCount, restoreStandardIds } from '@/utils/registerStandardSelection'
+import { standardCode, isStandardSelected, toggleStandardId, buildRegistrationSelections, registrationIssueCount,
+  restoreStandardIds, isInspectionMode, registrationTables, registrationCatalog, registrationDraftMode } from '@/utils/registerStandardSelection'
 import { createLatestRequest } from '@/utils/latestRequest'
 import axios from 'axios'
 import { useRoute } from 'vue-router'
@@ -343,7 +254,6 @@ const aiRequests = createLatestRequest()
 const aiReferenceMessage = ref('')
 const aiReferenceMessageType = ref('info')
 const aiNoRelated = ref(false)
-const selectedStandardSnapshots = ref({})
 const imageFile = ref(null)
 const imageDraftAsset = ref(null)
 const issuePhotoUploadRef = ref(null)
@@ -376,7 +286,7 @@ let stationRequest
 let stationEdited = false
 const mobileRegistration = () => window.matchMedia('(max-width: 768px)').matches
 const stations = ref([])
-const standards = ref([])
+const catalog = ref([])
 const standardFields = ref([])
 const standardsLoading = ref(false)
 const standardLoadError = ref('')
@@ -390,7 +300,7 @@ let registerDraftReady = false
 let restoringRegisterDraft = false
 
 const form = ref({
-  mode: 'inspection',
+  mode: 'offline',
   stationId: '',
   hasIssue: 'yes',
   inspectionTableId: '',
@@ -550,31 +460,36 @@ const matchesNumericStandardSearch = (item, keyword) => {
   })
 }
 
-const selectedStandards = computed(() => form.value.standardIds.map(id => standards.value.find(item => standardCode(item) === id) || selectedStandardSnapshots.value[id]).filter(Boolean))
+const isInspection = computed(() => isInspectionMode(form.value.mode))
+const currentTables = computed(() => registrationTables(inspectionTables.value, form.value.mode))
+const standards = computed(() => registrationCatalog(catalog.value, inspectionTables.value, form.value.mode))
+const standardIndex = computed(() => new Map(standards.value.map(item => [standardCode(item), item])))
+const selectedStandards = computed(() => form.value.standardIds.map(id => standardIndex.value.get(id)).filter(Boolean))
+const scopedCandidates = items => (items || []).flatMap(item => {
+  const current = standardIndex.value.get(standardCode(item))
+  return current ? [{ ...current, reason: item.reason, confidence: item.confidence }] : []
+})
 const isSelected = standard => isStandardSelected(form.value.standardIds, standard)
 const expectedIssueCount = computed(() => registrationIssueCount(selectedStandards.value))
 
 const registrationModes = [
-  { value: 'inspection', label: '巡检登记' },
-  { value: 'highlight', label: '亮点登记' },
-  { value: 'panorama', label: '便利店全景登记' }
+  { value: 'offline', label: '现场巡检登记', hint: '线下检查表', icon: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0' },
+  { value: 'online', label: '视频巡检登记', hint: '线上检查表', icon: 'M3 4h18v13H3zM9 21h6m-3-4v4M10 8l5 2.5-5 2.5z' },
+  { value: 'highlight', label: '亮点登记', hint: '记录优秀做法', icon: 'm12 2 3 6.4 7 .9-5.1 5 .9 7-5.8-3.4-5.8 3.4.9-7-5.1-5 7-.9z' },
+  { value: 'panorama', label: '便利店全景登记', hint: '上传门店全景', icon: 'M3 5q9 3 18 0v14q-9-3-18 0zM3 16l5-5 4 4 3-2 6 5M15 10h.1' }
 ]
+const activeMode = computed(() => registrationModes.find(m => m.value === form.value.mode))
+const isVideo = computed(() => form.value.mode === 'online')
+const currentStation = computed(() => stations.value.find(s => String(s.id) === String(form.value.stationId)))
 const photoLabel = computed(() => form.value.mode === 'panorama' ? '便利店全景' : form.value.mode === 'highlight' ? '亮点' : '')
 const normalizedHasIssue = computed(() => {
-  if (form.value.mode !== 'inspection') return form.value.mode
+  if (!isInspection.value) return form.value.mode
   return String(form.value.hasIssue || 'yes').trim().toLowerCase()
 })
 
 const standardSourceModeLabel = computed(() => standardSourceMode.value === 'external' ? '外部规范库' : '内部规范库')
 
-const showIssueFields = computed(() => {
-  if (form.value.mode === 'panorama') return Boolean(form.value.stationId)
-  if (form.value.mode === 'highlight') return Boolean(form.value.stationId && form.value.inspectionTableId)
-  const hasIssueYes = String(form.value.hasIssue || 'yes').trim().toLowerCase() === 'yes'
-  const hasStation = Boolean(String(form.value.stationId || '').trim())
-  const hasStandard = selectedStandards.value.length > 0
-  return hasIssueYes && hasStation && hasStandard
-})
+const showIssueFields = computed(() => normalizedHasIssue.value !== 'no')
 
 const normalizeStandardDetailForRegister = (value) => {
   const lines = String(value || '')
@@ -606,13 +521,15 @@ const normalizeStandardDetailForRegister = (value) => {
 }
 
 const filteredStations = computed(() => {
+  if (form.value.stationId) return stations.value
   return stations.value.filter((item) => {
     return matchesSmartSearch([item.station_name, item.region, item.station_usernames], stationSearch.value)
   })
 })
 
 const filteredInspectionTables = computed(() => {
-  return inspectionTables.value.filter((item) => {
+  if (form.value.inspectionTableId) return currentTables.value
+  return currentTables.value.filter((item) => {
     return matchesSmartSearch([item.table_name, item.description], tableSearch.value)
   })
 })
@@ -679,7 +596,7 @@ const fetchStandards = async () => {
       params: { _ts: Date.now(), active_only: '1' }
     })
     standardFields.value = []
-    standards.value = (response.data?.items || []).map((item) => ({
+    catalog.value = (response.data?.items || []).map((item) => ({
       ...item,
       standard_id: String(item.standard_id || item.external_standard_id || ''),
       external_standard_id: item.external_standard_id || item.standard_id,
@@ -696,13 +613,7 @@ const fetchStandards = async () => {
   })
   const fields = response.data?.fields || []
   standardFields.value = fields
-  standards.value = (response.data?.items || []).map((item) => {
-    const linkedExternals = item.linked_externals || []
-    const linkedTableNames = [...new Set(
-      linkedExternals
-        .map((link) => String(link.inspection_table_name || '').trim())
-        .filter(Boolean)
-    )]
+  catalog.value = (response.data?.items || []).map((item) => {
     const detailText = buildInternalStandardDetailText(item, fields)
     return {
       ...item,
@@ -710,11 +621,7 @@ const fetchStandards = async () => {
       internal_standard_id: item.internal_standard_id,
       standard_detail_text: detailText,
       register_display_text: item.register_display_text || '',
-      inspection_table_id: '',
-      inspection_table_name: linkedTableNames.length
-        ? linkedTableNames.join('、')
-        : '未挂载外部检查表',
-      linked_externals: linkedExternals
+      inspection_table_id: ''
     }
   })
 }
@@ -736,11 +643,11 @@ const loadStandardCatalog = async () => {
     }
 
     await fetchStandards()
-    if (!standards.value.length) {
+    if (!catalog.value.length) {
       standardLoadError.value = `当前${standardSourceModeLabel.value}暂无可用规范，请联系管理员检查规范数据。`
     }
   } catch (error) {
-    standards.value = []
+    catalog.value = []
     standardFields.value = []
     standardLoadError.value = getRequestErrorMessage(error, '规范数据加载失败，请稍后重试。')
   } finally {
@@ -755,24 +662,22 @@ const reloadStandardCatalog = async () => {
   }
 }
 
-const openStationDropdown = () => {
+const openStationDropdown = (event) => {
   stationEdited = true
   cancelStationMatch()
-  if (form.value.stationId || stationSearch.value) {
-    form.value.stationId = ''
-    stationSearch.value = ''
-  }
+  if (form.value.stationId) event.target.select()
   stationDropdownVisible.value = true
 }
 
 const openStandardDropdown = async () => {
   standardDropdownVisible.value = true
-  if (!standardsLoading.value && (!standards.value.length || standardLoadError.value)) {
+  if (!standardsLoading.value && (!catalog.value.length || standardLoadError.value)) {
     await reloadStandardCatalog()
   }
 }
 
-const openTableDropdown = () => {
+const openTableDropdown = (event) => {
+  if (form.value.inspectionTableId) event.target.select()
   tableDropdownVisible.value = true
 }
 
@@ -802,11 +707,19 @@ const clearAiReferenceState = () => {
 }
 
 const clearSelectedStandard = () => {
-  form.value.inspectionTableId = ''
   form.value.standardIds = []
   standardSearch.value = ''
   standardDropdownVisible.value = false
-  selectedStandardSnapshots.value = {}
+}
+
+function switchRegistrationMode(mode) {
+  if (submitting.value || mode === form.value.mode) return
+  clearSelectedStandard()
+  form.value.inspectionTableId = ''
+  tableSearch.value = ''
+  tableDropdownVisible.value = false
+  if (mode === 'online') cancelStationMatch()
+  form.value.mode = mode
 }
 
 const setReferenceMode = (mode) => {
@@ -825,22 +738,20 @@ watch(
       clearImage()
     }
     clearSelectedStandard()
+    // The schedule shortcut preselects a checklist before the inspector chooses a result.
+    if (hasIssueValue !== 'no' || previousValue !== 'yes') {
+      form.value.inspectionTableId = ''
+      tableSearch.value = ''
+    }
+    tableDropdownVisible.value = false
     clearAiReferenceState()
     if (hasIssueValue !== 'yes') {
       referenceMode.value = 'manual'
       form.value.description = hasIssueValue === 'panorama' ? '便利店全景' : ''
-      if (hasIssueValue === 'panorama') {
-        form.value.inspectionTableId = ''
-        tableSearch.value = ''
-        tableDropdownVisible.value = false
-      }
       clearImage()
-      return
     }
-
-    tableSearch.value = ''
-    tableDropdownVisible.value = false
-  }
+  },
+  { flush: 'sync' }
 )
 
 function setStation(station) {
@@ -860,10 +771,9 @@ const selectStation = (station) => {
 }
 
 const selectStandard = async (standard) => {
-  if (submitting.value) return
+  if (submitting.value || !standardIndex.value.has(standardCode(standard))) return
   try {
     form.value.standardIds = toggleStandardId(form.value.standardIds, standard)
-    selectedStandardSnapshots.value[standardCode(standard)] = { ...standard }
   } catch (error) {
     showSubmitToast(error.message, 'error')
   }
@@ -896,9 +806,11 @@ const runHistoryStandardMatch = async () => {
   historyRecommendations.value = []
   historyMessage.value = '正在检索已审核问题的相似描述...'
   try {
-    const response = await axios.post('/api/inspection-standards/history-recommend', { description }, { signal: ticket.signal })
+    const response = await axios.post('/api/inspection-standards/history-recommend', {
+      description, checklist_mode: form.value.mode
+    }, { signal: ticket.signal })
     if (!ticket.isCurrent()) return
-    historyRecommendations.value = response.data?.items || []
+    historyRecommendations.value = scopedCandidates(response.data?.items)
     historyMessage.value = response.data?.message || '暂无相似规范，可继续手动搜索。'
   } catch (error) {
     if (!ticket.isCurrent()) return
@@ -923,13 +835,14 @@ const runAiStandardMatch = async () => {
     aiMatching.value = true
     const response = await axios.post('/api/inspection-standards/ai-recommend', {
       description,
+      checklist_mode: form.value.mode,
       standard_source_mode: standardSourceMode.value
     }, { signal: ticket.signal })
     if (!ticket.isCurrent()) return
-    aiRecommendations.value = response.data?.items || []
+    aiRecommendations.value = scopedCandidates(response.data?.items)
     aiRecommendationsGenerated.value = Boolean(response.data?.ai_generated)
     recommendationSource.value = response.data?.recommendation_source || ''
-    aiNoRelated.value = Boolean(response.data?.no_related)
+    aiNoRelated.value = Boolean(response.data?.no_related) || !aiRecommendations.value.length
 
     if (aiNoRelated.value) {
       aiReferenceMessage.value = response.data?.summary || 'AI未找到明确相关规范。'
@@ -940,7 +853,7 @@ const runAiStandardMatch = async () => {
     aiReferenceMessage.value = ['approved_history', 'ai_cache'].includes(recommendationSource.value)
       ? response.data.message
       : response.data?.ai_generated
-      ? `AI已生成${standardSourceModeLabel.value}候选规范，可多选适用于现场问题的规范。`
+      ? `AI已从${standardSourceModeLabel.value}推荐候选规范，请核对后选择。`
       : `${response.data?.message || 'AI暂不可用，已使用本地规则匹配。'}请人工确认候选规范。`
     aiReferenceMessageType.value = response.data?.ai_generated || recommendationSource.value === 'approved_history' ? 'success' : 'warning'
   } catch (error) {
@@ -996,7 +909,7 @@ function restoreLastStation() {
 }
 
 const applyDefaultStation = () => {
-  if (mobileRegistration()) locateStation()
+  if (mobileRegistration() && !isVideo.value) locateStation()
   else restoreLastStation()
 }
 
@@ -1007,24 +920,25 @@ const restoreRegisterDraft = async () => {
   restoringRegisterDraft = true
   try { await registerDraftManager.pause(async () => {
     const draftForm = draft.form || {}
+    const mode = registrationDraftMode(draftForm, inspectionTables.value, catalog.value)
+    const table = registrationTables(inspectionTables.value, mode).find(t => String(t.id) === String(draftForm.inspectionTableId))
+    const scoped = registrationCatalog(catalog.value, inspectionTables.value, mode)
     form.value = {
-      mode: registrationModes.some(m => m.value === draftForm.mode) ? draftForm.mode : draftForm.isHighlight ? 'highlight' : 'inspection',
+      mode,
       stationId: draftForm.stationId || '',
       hasIssue: draftForm.hasIssue === 'no' ? 'no' : 'yes',
-      inspectionTableId: String(draftForm.inspectionTableId || ''),
-      standardIds: restoreStandardIds(draftForm, standards.value),
+      inspectionTableId: String(table?.id || ''),
+      standardIds: restoreStandardIds(draftForm, scoped),
       description: draftForm.description || ''
     }
     stationSearch.value = draft.stationSearch || stations.value.find((item) => {
       return String(item.id) === String(form.value.stationId)
     })?.station_name || ''
-    tableSearch.value = draft.tableSearch || inspectionTables.value.find((item) => {
-      return String(item.id) === String(form.value.inspectionTableId)
-    })?.table_name || ''
+    tableSearch.value = table?.table_name || ''
     referenceMode.value = draft.referenceMode === 'ai' ? 'ai' : 'manual'
     standardSearch.value = draft.standardSearch || ''
 
-    if (form.value.mode === 'inspection' && form.value.hasIssue === 'yes' && draft.standardSourceMode && draft.standardSourceMode !== standardSourceMode.value) {
+    if (isInspection.value && form.value.hasIssue === 'yes' && draft.standardSourceMode && draft.standardSourceMode !== standardSourceMode.value) {
       clearSelectedStandard()
     }
 
@@ -1043,7 +957,12 @@ const restoreRegisterDraft = async () => {
   })
 
   } finally { restoringRegisterDraft = false }
-  showSubmitToast('已恢复上次未提交的登记草稿。', 'success')
+  const originalCount = draft.form?.standardIds?.length || (draft.form?.standardId ? 1 : 0)
+  if (form.value.standardIds.length < originalCount) {
+    showSubmitToast('草稿已恢复。已移除不适用的规范，请核对登记模式和已选规范。', 'info')
+  } else {
+    showSubmitToast('已恢复上次未提交的登记草稿。', 'success')
+  }
   return true
 }
 
@@ -1077,7 +996,7 @@ const resetForm = (preserveMessage = false, useDefaultStation = true) => {
   cancelStationMatch()
   stationEdited = false
   form.value = {
-    mode: 'inspection',
+    mode: isInspection.value ? form.value.mode : 'offline',
     stationId: '',
     hasIssue: 'yes',
     inspectionTableId: '',
@@ -1092,7 +1011,6 @@ const resetForm = (preserveMessage = false, useDefaultStation = true) => {
   standardDropdownVisible.value = false
   tableDropdownVisible.value = false
   clearAiReferenceState()
-  selectedStandardSnapshots.value = {}
   if (!preserveMessage) {
     submitMessage.value = ''
     submitMessageType.value = 'info'
@@ -1166,12 +1084,15 @@ const handleSubmit = async () => {
     }
     submitMessage.value = ''
 
-    if (!await stationLocationRef.value.confirm(stations.value.find(item => String(item.id) === String(form.value.stationId)))) return
+    if (form.value.mode !== 'online') {
+      if (!await stationLocationRef.value.confirm(stations.value.find(item => String(item.id) === String(form.value.stationId)))) return
+    }
 
     const formData = new FormData()
     formData.append('inspector_id', inspectorId)
     formData.append('station_id', String(form.value.stationId))
     formData.append('has_issue', hasIssueValue)
+    if (hasIssueValue === 'yes' || hasIssueValue === 'no') formData.append('checklist_mode', form.value.mode)
 
     if (hasIssueValue === 'yes') {
       formData.append('standards', JSON.stringify(registrationSelections))
@@ -1231,7 +1152,7 @@ watch(
 )
 
 watch(
-  [() => form.value.description, referenceMode, normalizedHasIssue, standardSourceMode],
+  [() => form.value.description, referenceMode, normalizedHasIssue, standardSourceMode, () => form.value.mode],
   ([description], [previousDescription]) => {
     historyRequests.cancel()
     aiRequests.cancel()
@@ -1260,9 +1181,10 @@ async function applyScheduleTask() {
   if (!route.query.schedule_task || !registerDraftReady) return
   const station = stations.value.find(item => String(item.id) === String(route.query.station_id))
   const table = inspectionTables.value.find(item => String(item.id) === String(route.query.inspection_table_id))
-  if (!station || !table) { showSubmitToast('任务站点或检查表不在当前登记权限范围，请联系管理员。', 'error'); return }
+  if (!station || !isInspectionMode(table?.checklist_mode)) { showSubmitToast('任务站点或检查表不在当前登记权限范围，请联系管理员。', 'error'); return }
   if (!isRegisterDraftEmpty(buildRegisterDraftData()) && !window.confirm('当前登记内容尚未提交，是否放弃并转到巡检任务站点？')) return
   resetForm(false, false)
+  form.value.mode = table.checklist_mode
   form.value.stationId = station.id; stationSearch.value = station.station_name
   form.value.inspectionTableId = String(table.id); tableSearch.value = table.table_name
   showSubmitToast(`已选择${station.station_name}，任务检查表为${table.table_name}。请按实际情况登记，有问题时引用对应规范。`, 'success')
@@ -1286,7 +1208,7 @@ onMounted(async () => {
     showSubmitToast(getRequestErrorMessage(stationResult.reason, '站点数据加载失败，请稍后重试。'), 'error')
   } else if (tableResult.status === 'rejected') {
     showSubmitToast(getRequestErrorMessage(tableResult.reason, '检查表数据加载失败，请稍后重试。'), 'error')
-  } else if (form.value.mode === 'inspection' && standardLoadError.value) {
+  } else if (isInspection.value && standardLoadError.value) {
     showSubmitToast(standardLoadError.value, 'error')
   }
 })
@@ -1309,862 +1231,212 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.register-fields { display: contents; }
-.standard-multi-option { display: flex; align-items: flex-start; gap: 12px; }
-.standard-multi-option.selected { background: #eff6ff; }
-.standard-check { flex: 0 0 24px; width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid #93c5fd; border-radius: 7px; color: #2563eb; font-weight: 700; }
-.standard-multi-option.selected .standard-check { background: #2563eb; color: white; }
-.selected-standards-panel { border: 1px solid #cbdcf0; border-radius: 18px; padding: 18px; background: #f6f9fd; min-width: 0; }
-.selected-standards-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.selected-standards-header strong { color: #1e40af; font-size: 16px; }
-.selected-standards-header p, .selected-standards-empty { margin: 8px 0; color: #64748b; font-size: 13px; line-height: 1.7; }
-.selected-standards-header .btn { flex-shrink: 0; }
-.selected-standard-item { padding: 14px; margin-top: 10px; border: 1px solid #dbe4ee; border-radius: 12px; background: white; }
-.selected-standard-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; overflow-wrap: anywhere; }
-.standard-remove { flex-shrink: 0; min-height: 36px; padding: 7px 12px; color: #b91c1c; border: 1px solid #fecaca; border-radius: 8px; background: #fff7f7; cursor: pointer; }
-.selected-standard-item summary { margin-top: 10px; color: #2563eb; font-size: 13px; cursor: pointer; padding: 6px 0; }
-.selected-standard-item pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; line-height: 1.7; color: #334155; }
-@media (max-width: 768px) {
-  .selected-standards-panel { padding: 12px; }
-  .selected-standards-header { flex-wrap: wrap; }
-  .selected-standard-item { padding: 10px; }
-  .standard-remove { min-height: 42px; }
-}
-.history-reference-panel { margin-top: 12px; padding: 16px; border: 1px solid #cbdedb; border-radius: 18px; background: #f5faf9; }
-.history-reference-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.history-reference-header strong { color: #115e59; }
-.history-reference-header p, .history-reference-message { color: #526777; font-size: 13px; line-height: 1.7; }
-.history-reference-panel .ai-recommendation-list { margin-top: 12px; }
-.history-reference-choice { display: block; margin-top: 10px; color: #0f766e; font-weight: 700; font-size: 13px; }
-.history-reference-panel .btn { white-space: normal; }
-.highlight-hint { padding: 12px 16px; border-radius: 12px; background: #eef7fb; color: #256080; line-height: 1.7; }
-.page-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.card-surface {
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #dbe4ee;
-  border-radius: 22px;
-  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.06);
-}
-
-.page-header {
-  padding: 24px 28px;
-}
-
-.page-kicker {
-  display: inline-flex;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 12px;
-  font-weight: 700;
-  margin-bottom: 14px;
-}
-
-.page-header h2 {
-  margin: 0;
-  font-size: 34px;
-  color: #0f172a;
-}
-
-.form-card {
-  padding: 24px;
-}
-
-.register-form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(260px, 1fr));
-  gap: 18px;
-}
-
-.form-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.station-label { display: flex; align-items: center; justify-content: space-between; }
-.station-locate, .station-match { display: none; }
-@media (max-width: 768px) {
-  .station-locate {
-    display: inline-flex; align-items: center; gap: 5px; min-height: 36px;
-    padding: 0 10px; color: #0f766e; background: #effbf8; border: 1px solid #a7e4d8;
-    border-radius: 10px; font-size: 13px; font-weight: 700;
-  }
-  .station-locate:disabled { opacity: .65; }
-  .station-locate svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-  .station-match { display: block; color: #466278; font-size: 12px; line-height: 1.5; }
-}
-
-.form-item-full {
-  grid-column: 1 / -1;
-}
-
-.form-item label {
+.register-page {
+  --ink: #13243c;
+  --muted: #536984;
+  --line: #dbe5ef;
+  --gap: 16px;
+  --pad: clamp(18px, 1.55vw, 28px);
+  color: var(--ink);
   font-size: 14px;
-  font-weight: 700;
-  color: #374151;
 }
-
-.form-item input,
-.form-item select,
-.form-item textarea {
-  width: 100%;
-  border: 1px solid #d1d5db;
-  border-radius: 12px;
-  padding: 0 14px;
-  font-size: 14px;
-  color: #111827;
+[data-mode="offline"] { --accent: #08776f; --tint: #e6f7f2; }
+[data-mode="online"] { --accent: #215bc2; --tint: #eaf2ff; }
+[data-mode="highlight"] { --accent: #995506; --tint: #fff4d8; }
+[data-mode="panorama"] { --accent: #7142ae; --tint: #f3ecff; }
+.register-page, fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+form, fieldset, .panel, .basics > *, .workspace > * { min-width: 0; }
+fieldset { margin: 0; padding: 0; border: 0; }
+.panel {
+  padding: var(--pad);
+  border-radius: 20px;
+  border: 1px solid var(--line);
   background: #fff;
+  box-shadow: 0 7px 24px #142a4709;
 }
-
-.form-item input,
-.form-item select {
-  height: 44px;
-}
-
-.form-item textarea {
-  min-height: 112px;
-  padding: 12px 14px;
-  resize: vertical;
-  line-height: 1.7;
-}
-
-.issue-toggle-group {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.issue-toggle-group.registration-modes {
-  grid-template-columns: 1fr 1fr 1.6fr;
-  gap: 6px;
-}
-
-.registration-modes .issue-toggle-btn {
-  padding-inline: 3px;
-  font-size: clamp(12px, 3.6vw, 14px);
-}
-
-.issue-toggle-btn {
-  height: 44px;
-  border: 1px solid #d1d5db;
-  border-radius: 12px;
-  background: #fff;
-  color: #374151;
-  font-size: 14px;
-  font-weight: 700;
+.line, footer { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.masthead { background: linear-gradient(110deg, #e4f8f0, #f8fbfe 54%, #eaf3ff); }
+.kicker { color: #107665; font-size: 12px; letter-spacing: .12em; font-weight: 700; }
+h2 { font-size: 24px; margin: 4px 0 0; }
+.created { text-align: right; color: var(--muted); font-size: 13px; }
+time { color: #244764; font-variant-numeric: tabular-nums; margin-left: 6px; }
+button, input, textarea { font: inherit; color: inherit; box-sizing: border-box; }
+button {
+  background: transparent;
+  border: 1px solid transparent;
   cursor: pointer;
-  transition: all 0.18s ease;
+  border-radius: 11px;
+  padding: 0;
+  font-weight: 700;
+  transition: background .16s, border-color .16s, box-shadow .16s;
 }
-
-.issue-toggle-btn:hover {
-  background: #f8fafc;
-}
-
-.issue-toggle-btn.active {
-  background: #eff6ff;
-  border-color: #93c5fd;
-  color: #1d4ed8;
-  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.08);
-}
-
-.reference-mode-panel {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.reference-mode-btn {
-  min-height: 84px;
-  padding: 14px 16px;
-  border: 1px solid #dbe4ee;
-  border-radius: 18px;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-  color: #334155;
+button:focus-visible, summary:focus-visible { outline: 3px solid #509bf1; outline-offset: 2px; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; flex: none; }
+.modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.modes button {
+  display: flex;
+  align-items: center;
   text-align: left;
-  cursor: pointer;
-  transition: all 0.18s ease;
+  gap: 12px;
+  padding: 15px;
+  color: var(--accent);
+  border-color: var(--line);
+  background: #ffffffed;
+  font-size: 16px;
 }
-
-.reference-mode-btn strong,
-.reference-mode-btn span {
+.modes svg:first-child { padding: 9px; width: 40px; height: 40px; box-sizing: border-box; background: var(--tint); border-radius: 12px; }
+.modes small { display: block; margin-top: 4px; font-size: 12px; font-weight: 500; }
+.modes button[aria-pressed="true"] { color: #fff; background: var(--accent); border-color: var(--accent); box-shadow: 0 5px 12px #0a315920; }
+.modes button[aria-pressed="true"] svg:first-child { background: #ffffff2b; }
+.modes button[aria-pressed="true"] small { color: #ffffffe6; }
+.check { margin-left: auto; width: 18px; }
+.basics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 18px; align-items: start; }
+.basics > p { align-self: center; }
+.basics .line, .basics > div > strong, .picker > label { display: flex; min-height: 24px; align-items: center; margin-bottom: 9px; }
+label, strong { font-weight: 750; font-size: 15px; }
+small, p { font-size: 13px; color: var(--muted); line-height: 1.6; }
+p { margin: 8px 0 0; }
+.region { font-size: 12px; font-weight: 600; color: var(--accent); margin-right: auto; }
+.locate { display: none; }
+input, textarea {
+  width: 100%;
+  background: #f8fafc;
+  border: 1px solid #ccd9e6;
+  border-radius: 11px;
+  padding: 10px 13px;
+  outline: none;
   display: block;
 }
-
-.reference-mode-btn strong {
-  font-size: 15px;
-  color: #0f172a;
-  margin-bottom: 6px;
-}
-
-.reference-mode-btn span {
-  font-size: 13px;
-  line-height: 1.7;
-  color: #64748b;
-}
-
-.reference-mode-btn:hover {
-  border-color: #bfdbfe;
-  transform: translateY(-1px);
-  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.08);
-}
-
-.reference-mode-btn.active {
-  border-color: #2563eb;
-  background:
-    radial-gradient(circle at top right, rgba(37, 99, 235, 0.14), transparent 38%),
-    linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
-  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.12), 0 14px 28px rgba(37, 99, 235, 0.12);
-}
-
-.reference-mode-btn-ai.active {
-  border-color: #0f766e;
-  background:
-    radial-gradient(circle at top right, rgba(20, 184, 166, 0.14), transparent 38%),
-    linear-gradient(180deg, #f0fdfa 0%, #ffffff 100%);
-  box-shadow: inset 0 0 0 1px rgba(20, 184, 166, 0.12), 0 14px 28px rgba(15, 118, 110, 0.12);
-}
-
-.ai-reference-card {
+input { height: 46px; }
+textarea { resize: vertical; min-height: 100px; margin-top: 12px; line-height: 1.65; }
+input:focus, textarea:focus { border-color: var(--accent); background: #fff; box-shadow: 0 0 0 3px var(--tint); }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.choices button {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 18px;
-  border: 1px solid #cdece6;
-  border-radius: 22px;
-  background:
-    radial-gradient(circle at top right, rgba(20, 184, 166, 0.12), transparent 36%),
-    linear-gradient(180deg, #f8fffd 0%, #ffffff 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86);
-}
-
-.ai-reference-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.ai-reference-kicker {
-  width: fit-content;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: #ccfbf1;
-  color: #0f766e;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  margin-bottom: 10px;
-}
-
-.ai-reference-header h3 {
-  margin: 0 0 8px;
-  color: #0f172a;
-  font-size: 20px;
-}
-
-.ai-reference-header p {
-  margin: 0;
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.8;
-}
-
-.ai-description-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ai-description-field label {
-  color: #0f766e;
-}
-
-.ai-reference-actions {
-  display: flex;
+  justify-content: center;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  min-height: 46px;
+  gap: 7px;
+  color: var(--muted);
+  border-color: var(--line);
 }
-
-.ai-matching-panel {
-  padding: 14px;
-  border: 1px solid #bfdbfe;
-  border-radius: 18px;
-  background: rgba(239, 246, 255, 0.84);
-}
-
-.ai-matching-title {
-  color: #1d4ed8;
-  font-size: 14px;
-  font-weight: 900;
-  margin-bottom: 4px;
-}
-
-.ai-matching-desc {
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.7;
-  margin-bottom: 12px;
-}
-
-.ai-progress-bar {
-  position: relative;
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #dbeafe;
-}
-
-.ai-progress-bar span {
+.problem { --tone: #b24712; --bg: #fff2e6; }
+.normal { --tone: #087354; --bg: #e4f8f0; }
+.manual { --tone: #245aaf; --bg: #eaf3ff; }
+.ai { --tone: #6942b2; --bg: #f2edff; }
+.choices [aria-pressed="true"] { color: var(--tone); border-color: var(--tone); background: var(--bg); box-shadow: inset 0 0 0 .5px var(--tone); }
+.picker { position: relative; }
+.options {
   position: absolute;
-  inset: 0;
-  width: 42%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #2563eb, #14b8a6);
-  animation: ai-progress-slide 1.18s ease-in-out infinite;
-}
-
-.ai-reference-message {
-  padding: 11px 13px;
-  border-radius: 14px;
-  font-size: 13px;
-  line-height: 1.7;
-  font-weight: 700;
-}
-
-.ai-reference-message.success {
-  color: #166534;
-  background: #ecfdf5;
-  border: 1px solid #bbf7d0;
-}
-
-.ai-reference-message.warning {
-  color: #92400e;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-}
-
-.ai-reference-message.error {
-  color: #b91c1c;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-}
-
-.ai-recommendation-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.ai-recommendation-card {
-  padding: 14px;
-  border: 1px solid #dbe4ee;
-  border-radius: 18px;
-  background: #ffffff;
-  text-align: left;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.ai-recommendation-card:hover {
-  border-color: #5eead4;
-  transform: translateY(-1px);
-  box-shadow: 0 12px 26px rgba(15, 118, 110, 0.12);
-}
-
-.ai-recommendation-card.selected {
-  border-color: #0f766e;
-  background: #f0fdfa;
-  box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.14);
-}
-
-.ai-recommendation-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.ai-recommendation-identity {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-.ai-recommendation-code {
-  display: inline-flex;
-  align-items: center;
-  min-height: 26px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: #e0f2fe;
-  color: #0369a1;
-  font-size: 12px;
-  font-weight: 900;
-}
-
-.ai-confidence {
-  flex: 0 0 auto;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 900;
-}
-
-.ai-confidence.level-高 {
-  background: #dcfce7;
-  color: #166534;
-}
-
-.ai-confidence.level-中 {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.ai-confidence.level-低 {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.ai-recommendation-title {
-  color: #0f172a;
-  font-size: 15px;
-  font-weight: 900;
-  line-height: 1.6;
-  margin-bottom: 4px;
-}
-
-.ai-recommendation-table {
-  color: #2563eb;
-  font-size: 13px;
-  font-weight: 800;
-  margin-bottom: 8px;
-}
-
-.ai-recommendation-reason {
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.ai-no-related {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 14px;
-  border: 1px dashed #cbd5e1;
-  border-radius: 16px;
-  background: #f8fafc;
-}
-
-.ai-no-related strong {
-  color: #0f172a;
-}
-
-.ai-no-related span {
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.form-item input[readonly],
-.form-item textarea[readonly] {
-  background: #f8fafc;
-  color: #475569;
-}
-
-.search-select {
-  position: relative;
-}
-
-.search-select-dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
+  top: 82px;
   left: 0;
   right: 0;
-  max-height: 220px;
-  overflow-y: auto;
-  background: #fff;
-  border: 1px solid #d1d5db;
+  z-index: 10;
+  background: white;
+  padding: 5px;
+  max-height: min(40vh, 340px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #d3e0ec;
   border-radius: 12px;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
-  z-index: 20;
-  padding: 8px;
+  box-shadow: 0 12px 26px #1638591c;
 }
-
-.search-select-dropdown-wide {
-  max-height: 260px;
+.options p { padding: 10px; margin: 0; }
+.options button, .candidate { width: 100%; text-align: left; padding: 10px; overflow-wrap: anywhere; }
+.options button { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.options small { font-weight: 400; }
+.options [aria-pressed="true"], .candidate[aria-pressed="true"] { background: var(--tint); color: var(--accent); }
+.workspace { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(330px, 1fr); gap: var(--gap); align-items: start; }
+.photos > .line { margin-bottom: 12px; }
+@media (min-width: 1081px) {
+  .photos.empty { display: flex; flex-direction: column; align-self: stretch; max-height: 480px; }
+  .photos.empty :deep(.inspection-photo-upload) { display: flex; flex-direction: column; flex: 1; }
+  .photos.empty :deep(.photo-dropzone) { flex: 1; justify-content: center; }
 }
-
-.search-select-option {
-  padding: 10px 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 14px;
-  line-height: 1.5;
+.ready, .success { color: #057157; }
+.reference-title { padding: 18px 0 12px; }
+.manual-search, .recommendation { margin-top: 12px; }
+.standards { position: static; margin-top: 6px; box-shadow: none; }
+.standards button { font-weight: 400; }
+.tick { flex: none; font-size: 18px; font-weight: bold; color: var(--accent); }
+.history, .match, .retry { flex: none; padding: 9px 14px; font-size: 13px; }
+.history, .retry { background: #e8f6f6; color: #0b686c; border-color: #b9dfde; }
+.match { color: white; background: #6742b2; }
+progress { width: 100%; accent-color: #6742b2; }
+.error { color: #b13725; margin-top: 10px; }
+.candidate { margin-top: 12px; border-color: var(--line); font-weight: 400; padding: 14px; }
+.candidate .line { margin-bottom: 6px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.candidate b { color: var(--accent); margin-left: auto; }
+.selected { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 15px; }
+article { padding: 12px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: #f8fbff; }
+article .line { align-items: start; }
+.remove { color: #b23628; font-size: 13px; flex: none; padding: 7px; }
+summary { color: #275ea8; padding-top: 8px; cursor: pointer; font-size: 13px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.7; }
+footer.panel { position: sticky; bottom: 8px; padding-block: 14px; background: #fffffff7; box-shadow: 0 -4px 22px #1027490c; z-index: 2; }
+footer div { color: var(--accent); margin-right: auto; }
+footer span { color: var(--muted); margin-left: 14px; }
+.send, .reset { min-height: 46px; padding: 0 22px; }
+.reset { color: var(--muted); border-color: #cbd9e6; }
+.send { background: var(--accent); color: white; min-width: 152px; }
+.registration-toast {
+  position: fixed; z-index: 10050; bottom: 105px; left: 50%; transform: translateX(-50%);
+  border-radius: 12px; background: #183452; color: white; font-size: 14px;
+  box-shadow: 0 6px 28px #0f172a24; padding: 14px 20px; width: max-content; max-width: 88vw;
 }
-
-.search-select-option:hover {
-  background: #eff6ff;
+.registration-toast.error { background: #b33e28; }
+.registration-toast.success { background: #087364; }
+@media (hover: hover) {
+  .modes button:hover { border-color: var(--accent); }
+  .choices button:hover { color: var(--tone); border-color: var(--tone); }
+  .options button:hover, .candidate:hover { border-color: var(--accent); }
+  .reset:hover, .history:hover { background: #edf4fa; }
+  .remove:hover { background: #fff0ef; }
+  .send:hover, .match:hover { filter: brightness(1.1); }
 }
-
-.search-select-empty {
-  padding: 12px;
-  color: #6b7280;
-  font-size: 14px;
+@media (max-width: 1240px) {
+  .modes button { padding: 12px 9px; gap: 8px; font-size: 14px; }
+  .modes svg:first-child { width: 32px; height: 32px; padding: 6px; }
 }
-
-.search-select-status {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 62px;
-  padding: 12px;
-  border-radius: 10px;
-  font-size: 14px;
-  text-align: center;
+@media (max-width: 1080px) {
+  .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
 }
-
-.standard-loading-state {
-  color: #1d4ed8;
-  background: #eff6ff;
+@media (max-width: 768px) {
+  .register-page { --pad: 15px; --gap: 12px; }
+  .panel { border-radius: 16px; }
+  h2 { font-size: 21px; }
+  .created { font-size: 12px; }
+  time { display: block; margin: 4px 0 0; }
+  .modes { margin-top: 14px; }
+  .modes button { font-size: 13px; line-height: 1.4; padding: 12px 8px; }
+  .modes small { display: none; }
+  .modes svg:first-child { width: 22px; height: 22px; padding: 0; background: transparent !important; }
+  .basics { grid-template-columns: minmax(0, 1fr); gap: 15px; }
+  .locate { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: #08776f; }
+  .locate svg, .choices svg { width: 17px; height: 17px; }
+  input, textarea { font-size: 16px; }
+  input::placeholder, textarea::placeholder { font-size: 14px; }
+  .choices button { font-size: 13px; gap: 5px; }
+  .options { position: static; margin-top: 5px; max-height: min(290px, 35dvh); box-shadow: none; }
+  .remove, .history, .match { min-height: 42px; }
+  .recommendation small { font-size: 12px; }
+  footer.panel { bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  footer div { display: none; }
+  .reset { padding-inline: 16px; }
+  .send { flex: 1; padding-inline: 5px; min-width: 0; }
 }
-
-.standard-loading-dot {
-  width: 9px;
-  height: 9px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: #2563eb;
-  box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.35);
-  animation: standard-loading-pulse 1.2s ease-out infinite;
+@media (max-width: 420px) {
+  .register-page { --pad: 12px; }
+  .modes button { gap: 5px; }
+  .check { width: 14px; }
+  .choices svg { display: none; }
+  .line { gap: 5px; flex-wrap: wrap; }
+  .recommendation { flex-wrap: nowrap; }
 }
-
-.standard-error-state {
-  flex-wrap: wrap;
-  color: #991b1b;
-  background: #fff1f2;
-}
-
-.standard-error-state button {
-  min-height: 34px;
-  padding: 6px 12px;
-  border: 1px solid #fecaca;
-  border-radius: 9px;
-  color: #991b1b;
-  background: #fff;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-@keyframes standard-loading-pulse {
-  70% {
-    box-shadow: 0 0 0 8px rgba(37, 99, 235, 0);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0);
-  }
-}
-
-.option-table-name {
-  color: #2563eb;
-  font-weight: 700;
-}
-
-.standard-detail-preview {
-  white-space: pre-line;
-  line-height: 1.65;
-}
-
-.form-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-
-.btn {
-  height: 42px;
-  padding: 0 18px;
-  border-radius: 10px;
-  border: 1px solid #d1d5db;
-  background: #fff;
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #fff;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-}
-
-.btn-secondary:hover:not(:disabled),
-.btn-light:hover:not(:disabled) {
-  background: #f8fafc;
-}
-
-.submit-toast {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(calc(100vw - 32px), 420px);
-  z-index: 5000;
-  font-size: 14px;
-  line-height: 1.7;
-  color: #2563eb;
-  background: rgba(239, 246, 255, 0.98);
-  border: 1px solid #bfdbfe;
-  border-radius: 14px;
-  padding: 12px 14px;
-  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.16);
-  backdrop-filter: blur(8px);
-  text-align: center;
-}
-
-.submit-toast.success {
-  color: #166534;
-  background: rgba(236, 253, 245, 0.98);
-  border-color: #bbf7d0;
-}
-
-.submit-toast.error {
-  color: #b91c1c;
-  background: rgba(254, 242, 242, 0.98);
-  border-color: #fecaca;
-}
-
-.toast-fade-enter-active,
-.toast-fade-leave-active {
-  transition: opacity 0.22s ease, transform 0.22s ease;
-}
-
-.toast-fade-enter-from,
-.toast-fade-leave-to {
-  opacity: 0;
-  transform: translate(-50%, calc(-50% + 12px));
-}
-
-@keyframes ai-progress-slide {
-  0% {
-    transform: translateX(-110%);
-  }
-
-  50% {
-    transform: translateX(80%);
-  }
-
-  100% {
-    transform: translateX(250%);
-  }
-}
-
-@media (max-width: 900px) {
-  .page-shell {
-    gap: 14px;
-  }
-
-  .page-header {
-    padding: 18px 16px;
-  }
-
-  .page-header h2 {
-    font-size: 28px;
-  }
-
-  .page-kicker {
-    margin-bottom: 10px;
-  }
-
-  .form-card {
-    padding: 14px;
-    border-radius: 18px;
-  }
-
-  .register-form {
-    gap: 16px;
-  }
-
-  .section-title,
-  .issue-section-title {
-    font-size: 16px;
-  }
-
-  .form-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .form-item label {
-    font-size: 13px;
-  }
-
-  .form-item input,
-  .form-item select {
-    height: 46px;
-    padding: 0 12px;
-    font-size: 15px;
-  }
-
-  .form-item textarea {
-    min-height: 108px;
-    padding: 12px;
-    font-size: 15px;
-  }
-
-  .issue-toggle-group {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .issue-toggle-btn {
-    height: 46px;
-    font-size: 15px;
-  }
-
-  .reference-mode-panel,
-  .ai-recommendation-list {
-    grid-template-columns: 1fr;
-  }
-
-  .reference-mode-btn {
-    min-height: auto;
-    padding: 13px 14px;
-  }
-
-  .ai-reference-card {
-    padding: 14px;
-    border-radius: 18px;
-  }
-
-  .ai-reference-header h3 {
-    font-size: 18px;
-  }
-
-  .ai-reference-actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .search-select-dropdown {
-    max-height: min(56vh, 320px);
-    border-radius: 16px;
-    padding: 6px;
-  }
-
-  .search-select-option {
-    padding: 11px 10px;
-  }
-
-  .option-main {
-    font-size: 14px;
-    line-height: 1.6;
-  }
-
-  .option-sub {
-    font-size: 12px;
-    line-height: 1.7;
-  }
-
-  .form-actions {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    position: static;
-    padding-top: 0;
-    background: transparent;
-  }
-
-  .btn {
-    width: 100%;
-    min-height: 46px;
-  }
-
-  .submit-toast {
-    width: min(calc(100vw - 24px), 420px);
-    top: 50%;
-    font-size: 13px;
-    line-height: 1.7;
-  }
-
-  .permission-card {
-    min-height: 220px;
-    padding: 24px 16px;
-  }
-}
-
-.permission-card {
-  min-height: 280px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 32px 20px;
-  border: 1px dashed #cbd5e1;
-  border-radius: 18px;
-  background: #f8fafc;
-}
-
-.permission-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #eff6ff;
-  color: #2563eb;
-  font-size: 28px;
-  font-weight: 800;
-  margin-bottom: 14px;
-}
-
-.permission-title {
-  font-size: 22px;
-  font-weight: 800;
-  color: #0f172a;
-  margin-bottom: 8px;
-}
-
-.permission-desc {
-  font-size: 14px;
-  line-height: 1.8;
-  color: #64748b;
-  max-width: 420px;
+@media (max-width: 360px) {
+  .modes button { flex-direction: column; }
+  .modes .check { display: none; }
 }
 </style>

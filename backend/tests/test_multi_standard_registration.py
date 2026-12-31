@@ -100,8 +100,8 @@ class RegistrationDatabaseTests(unittest.TestCase):
         self.cur = self.conn.cursor()
         self.cur.execute('''CREATE TEMP TABLE users(id integer, username text, role text, real_name text, station_id integer);
             CREATE TEMP TABLE stations(id integer, station_name text);
-            CREATE TEMP TABLE inspection_tables(id integer PRIMARY KEY, active_version_id integer, is_active boolean DEFAULT TRUE);
-            INSERT INTO inspection_tables VALUES (2,1),(4,1);
+            CREATE TEMP TABLE inspection_tables(id integer PRIMARY KEY, active_version_id integer, is_active boolean DEFAULT TRUE, checklist_mode text);
+            INSERT INTO inspection_tables VALUES (2,1,true,'offline'),(4,1,true,'online'),(6,1,false,'online');
             CREATE TEMP TABLE inspections(id serial PRIMARY KEY, station_id integer, inspector_id integer,
               checklist_version_id integer DEFAULT 1,
               inspection_table_id integer, batch_id integer, inspection_date date, inspector_completion_status text, inspector_completed_at timestamp);
@@ -155,6 +155,31 @@ class RegistrationDatabaseTests(unittest.TestCase):
         data = {'station_id': '1', 'inspector_id': '999', 'description': '同一处现场问题', 'photo': (image, 'photo.png'), **kwargs}
         if selections is not None: data['standards'] = json.dumps(selections)
         return self.client.post('/register', data=data)
+
+    def test_registration_rejects_wrong_mode_before_writing(self):
+        self.assertEqual(api.registration_table_ids(self.cur, 'online'), {4})
+        response = self.post([{'standard_id': '1'}, {'standard_id': '3'}], checklist_mode='offline')
+        self.assertEqual(response.status_code, 400, response.json)
+        self.assertIn('登记模式', response.json['error'])
+        response = self.post(has_issue='no', inspection_table_id='2', checklist_mode='online')
+        self.assertEqual(response.status_code, 400, response.json)
+        self.assertIn('登记模式', response.json['error'])
+        self.assertEqual(self.post([{'standard_id': '1'}], checklist_mode='other').status_code, 400)
+        self.cur.execute('SELECT * FROM inspections')
+        self.assertFalse(self.cur.fetchall())
+        response = self.post([{'standard_id': '3'}], checklist_mode='online')
+        self.assertEqual(response.status_code, 200, response.json)
+
+    def test_mixed_internal_links_register_only_the_requested_mode(self):
+        internal = {'internal_standard_id': 'CS1', 'content': '共同规范'}
+        links = [{'external_standard_id': 1, 'external_inspection_table_id': 2},
+                 {'external_standard_id': 3, 'external_inspection_table_id': 4}]
+        with patch.object(api, 'fetch_internal_standard_by_code', return_value=(internal, [], links)), \
+             patch.object(api, 'get_inspection_standard_usage_mode', return_value={'mode': 'internal'}):
+            response = self.post([{'internal_standard_id': 'CS1'}], checklist_mode='offline')
+            self.assertEqual(response.status_code, 200, response.json)
+            self.cur.execute('SELECT standard_id FROM issues')
+            self.assertEqual([row['standard_id'] for row in self.cur.fetchall()], [1])
 
     def test_batch_creates_independent_issues_files_and_correct_inspections(self):
         response = self.post([{'standard_id': '1'}, {'standard_id': '3'}, {'standard_id': '5'}, {'standard_id': '1'}])

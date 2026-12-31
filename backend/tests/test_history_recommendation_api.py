@@ -5,6 +5,21 @@ from standard_history import recommend_from_history
 
 
 class HistoryRecommendationTests(unittest.TestCase):
+    def test_scoped_catalog_before_ai_and_history(self):
+        cur = MagicMock()
+        cur.fetchall.return_value = [dict(id=1, internal_standard_id='CS1', content='共同规范'),
+                                     dict(id=2, internal_standard_id='CS2', content='仅视频')]
+        field = dict(external_inspection_table_id=1, external_standard_id=100, inspection_table_name='甲表')
+        video = dict(external_inspection_table_id=2, external_standard_id=200, inspection_table_name='乙表')
+        with patch.object(api, 'fetch_internal_standard_links', return_value={1: [field, video], 2: [video]}), \
+             patch.object(api, 'disabled_standard_ids', return_value=set()), \
+             patch.object(api, 'get_internal_standard_fields', return_value=[]):
+            catalog, items = api.build_inspection_standard_ai_catalog(cur, 'internal', {1})
+            self.assertEqual([row['standard_id'] for row in catalog], ['CS1'])
+            self.assertEqual(catalog[0]['inspection_table_name'], '甲表')
+            self.assertEqual(items[0]['linked_externals'], [field])
+            self.assertEqual(api.build_inspection_standard_ai_catalog(cur, 'internal', set()), ([], []))
+
     def test_high_similarity_only_and_result_cap(self):
         description = '二氧化碳灭火器没有称重记录'
         catalog = [dict(standard_id=str(i), detail_text=description) for i in range(9)]
