@@ -27,7 +27,7 @@ SPECIALIST_READ_ENDPOINTS = frozenset({
     "get_issues", "get_issue_filter_options", "get_issue_flow_history",
     "get_inspections", "get_inspection_filter_options", "get_inspection_issues",
     "get_inspection_tables", "highlights", "highlight_options", "store_panoramas",
-    "list_issue_appeals", "operations",
+    "list_issue_appeals", "operations", "my_workbench",
     "get_station_map", "get_station_map_issues", "get_event_feed",
     "get_inspection_table_originals", "get_inspection_table_fields", "get_external_standards",
     "get_inspection_table_standards", "expert_meta", "expert_question",

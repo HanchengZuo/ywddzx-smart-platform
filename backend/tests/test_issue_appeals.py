@@ -216,16 +216,22 @@ class AppealDatabaseTests(unittest.TestCase):
           acceptance_enabled_at=CURRENT_TIMESTAMP-interval '1 second',appeal_enabled_at=CURRENT_TIMESTAMP-interval '1 second',
           area_review_enabled_at=CURRENT_TIMESTAMP-interval '1 second',quality_review_enabled_at=CURRENT_TIMESTAMP-interval '1 second'
           WHERE id=1""")
-        self.cur.execute('SELECT i.id,i.station_id,i.inspection_id,s.region FROM issues i JOIN stations s ON s.id=i.station_id WHERE NOT EXISTS (SELECT 1 FROM inspection_issue_appeal_claims c WHERE c.issue_id=i.id) ORDER BY i.id DESC LIMIT 1')
+        # Keep the issue, its recorded checklist version and its standard together.
+        self.cur.execute('SELECT id,table_name,checklist_mode FROM inspection_tables')
+        eligible = [t['id'] for t in self.cur.fetchall()
+                    if appeal_table_allowed(core, t['table_name'], t['checklist_mode'])]
+        self.cur.execute("""SELECT i.id,i.station_id,i.inspection_id,s.region
+            FROM issues i JOIN stations s ON s.id=i.station_id
+            WHERE i.inspection_table_id=ANY(%s)
+              AND NOT EXISTS (SELECT 1 FROM inspection_issue_appeal_claims c WHERE c.issue_id=i.id)
+            ORDER BY i.id DESC LIMIT 1""", (eligible,))
         self.issue = self.cur.fetchone()
         if not self.issue:
-            self.skipTest('Needs one local issue')
+            self.skipTest('Needs one local issue on an appeal-eligible checklist')
         self.cur.execute('SELECT id FROM users ORDER BY id LIMIT 1')
         uid = self.cur.fetchone()['id']
-        self.cur.execute('SELECT id,table_name,checklist_mode FROM inspection_tables')
-        table = next(t for t in self.cur.fetchall() if appeal_table_allowed(core, t['table_name'], t['checklist_mode']))
         self.cur.execute("UPDATE inspections SET sign_status='已签名确认' WHERE id=%s", (self.issue['inspection_id'],))
-        self.cur.execute("UPDATE issues SET status='待整改',audit_status='approved',inspection_table_id=%s WHERE id=%s", (table['id'], self.issue['id']))
+        self.cur.execute("UPDATE issues SET status='待整改',audit_status='approved' WHERE id=%s", (self.issue['id'],))
         base = dict(id=uid, username='appeal-test', real_name='测试用户')
         self.users = {
             'station': dict(base, role='station_manager', station_id=self.issue['station_id']),

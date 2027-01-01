@@ -79,6 +79,7 @@
             <option value="">全部</option>
             <option value="completed">已确认完成</option>
             <option value="pending">待检查人确认</option>
+            <option v-if="['supervisor','supervisor_manager'].includes(currentRole)" value="mine_pending">待我确认</option>
           </select>
         </div>
         <div class="filter-item filter-item-signature" :data-filter-state="filterFieldState('signStatus')">
@@ -87,6 +88,7 @@
             <option value="">全部</option>
             <option value="signed">已验收（全部方式）</option>
             <option value="pending">待签名验收</option>
+            <option v-if="currentRole === 'station_manager'" value="ready_to_sign">可立即签名</option>
             <option value="automatic">系统超时自动验收</option>
             <option value="manual">人工签名验收</option>
           </select>
@@ -679,6 +681,8 @@ import { groupInspectionRecords } from '@/utils/inspectionRecordGroups'
 import { computed, ref, shallowRef, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import InspectionFilterSelect from '@/components/InspectionFilterSelect.vue'
 import axios from 'axios'
+import { useRoute } from 'vue-router'
+import { workbenchFilters } from '@/utils/workbenchFilters'
 import { useInspectionPageSize } from '@/composables/useInspectionPageSize'
 import SignaturePad from 'signature_pad'
 import DateRangePicker from '@/components/DateRangePicker.vue'
@@ -712,7 +716,8 @@ const filters = ref({
   inspector: [],
   result: '',
   signStatus: '',
-  completionStatus: ''
+  completionStatus: '',
+  ...workbenchFilters('records', useRoute().query)
 })
 
 const cloneRecordFilters = (source) => Object.fromEntries(

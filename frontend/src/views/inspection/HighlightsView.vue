@@ -107,6 +107,8 @@ import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
 import axios from 'axios'
+import { useRoute } from 'vue-router'
+import { workbenchFilters } from '@/utils/workbenchFilters'
 import { useInspectionPageSize } from '@/composables/useInspectionPageSize'
 import InspectionExportDialog from '@/components/InspectionExportDialog.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
@@ -190,7 +192,9 @@ async function removeHighlight() {
 }
 const labels = { pending: '待审核', approved: '已确认亮点', rejected: '审核未通过' }
 const emptyFilters = () => ({ id: '', month: '', description: '', manager: '', inspectors: [], region: [], station: [], checklistMode: '', table: [], status: '', date_from: '', date_to: '' })
-const draft = ref(emptyFilters()), applied = ref(emptyFilters()), rows = ref([]), options = ref({}), optionsError = ref('')
+const route = useRoute()
+const initialFilters = () => ({ ...emptyFilters(), ...(!panorama && workbenchFilters('highlights', route.query)) })
+const draft = ref(initialFilters()), applied = ref(initialFilters()), rows = ref([]), options = ref({}), optionsError = ref('')
 const optionsLoading = ref(false)
 const { pageSize: size, startWithPageSize } = useInspectionPageSize(panorama ? 'panoramas' : 'highlights')
 const page = ref(1), total = ref(0), loading = ref(false), message = ref(''), preview = ref(''), busy = ref(new Set())

@@ -1,6 +1,6 @@
 import { splitStandardIds, standardIdFilters, standardIdParams } from './standardIdFilters.js'
 export const emptyRectificationFilters = () => ({
-  id: '', region: '', station: '', inspectionTableName: '', standardId: '', internalStandardId: ''
+  id: '', region: '', station: '', inspectionTableName: '', standardId: '', internalStandardId: '', returns: ''
 })
 export const reviewFilterDefinitions = [
   ['id', '问题ID'], ['month', '检查月度'], ['dateRange', '检查时间范围'],

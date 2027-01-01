@@ -21,8 +21,10 @@ const routes = [
   { path: '/operations/insights', redirect: '/operations/overview' },
   {
     path: '/',
-    redirect: '/inspection/issues'
+    redirect: '/workbench'
   },
+  { path: '/workbench', component: () => import('../views/WorkbenchView.vue') },
+  { path: '/management/workbench', component: () => import('../views/management/WorkbenchManagementView.vue') },
   {
     path: '/login',
     component: EmptyRouteView,
@@ -209,6 +211,7 @@ const canAccessPath = (path, role, permissions) => {
   if (role === 'root') return true
   if (path === '/management/page-visibility') return hasPermission(role, permissions, 'manage_page_visibility')
   if (path === '/management/stations') return hasPermission(role, permissions, 'manage_stations')
+  if (path === '/management/workbench') return hasPermission(role, permissions, 'manage_workbench')
   if (path === '/management/checklists') return hasPermission(role, permissions, 'manage_checklists')
   if (path === '/management/internal-standards') return hasPermission(role, permissions, 'manage_internal_standards')
   if (path === '/management/auto-audit') return hasPermission(role, permissions, 'manage_auto_audit_rules')
@@ -260,7 +263,7 @@ const canAccessPath = (path, role, permissions) => {
 }
 
 const resolveFallbackPath = (role, permissions, isPathVisible = () => true) => {
-  const candidates = []
+  const candidates = ['/workbench']
   if (role === 'root') {
     candidates.push(
       '/inspection/station-map',

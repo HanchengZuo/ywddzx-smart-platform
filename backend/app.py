@@ -1175,6 +1175,13 @@ PERMISSION_CATALOG = [
         "defaults": {"root": True},
     },
     {
+        "key": "manage_workbench",
+        "name": "分配检查表职责",
+        "category": "工作台管理",
+        "description": "设置督导组管理人员工作台的巡检问题及亮点审核分工，不改变业务权限。",
+        "defaults": {"root": True},
+    },
+    {
         "key": "manage_inspection_schedule_calendar",
         "name": "配置与手动更新工作日历",
         "category": "巡检排班管理",
@@ -27569,10 +27576,8 @@ def append_issue_list_filter_clauses(where_clauses, params, filters, hide_inspec
         where_clauses.append(f"{audit_status_sql} <> 'pending'")
 
 
-def append_issue_list_status_filter(where_clauses, params, statuses, audit_status_sql):
-    if not statuses:
-        return
-    inspection_signed_sql = """
+# Older signed records can contain the signature but no sign_status.
+ISSUE_LIST_SIGNED_SQL = """
         (
             COALESCE(ins.sign_status, '') = '已签名确认'
             OR ins.station_manager_signed_at IS NOT NULL
@@ -27580,6 +27585,11 @@ def append_issue_list_status_filter(where_clauses, params, statuses, audit_statu
             OR NULLIF(TRIM(COALESCE(ins.station_manager_signed_name, '')), '') IS NOT NULL
         )
     """
+
+
+def append_issue_list_status_filter(where_clauses, params, statuses, audit_status_sql):
+    if not statuses:
+        return
     selected = set(statuses)
     branches = []
     before_audit = selected & {"待确认", "待审核"}
@@ -27597,7 +27607,7 @@ def append_issue_list_status_filter(where_clauses, params, statuses, audit_statu
         condition = f"{audit_status_sql} = 'approved' AND i.status = '待整改'"
         if len(signature_stages) == 1:
             negation = "NOT " if "待签名" in signature_stages else ""
-            condition += f" AND {negation}{inspection_signed_sql}"
+            condition += f" AND {negation}{ISSUE_LIST_SIGNED_SQL}"
         branches.append(condition)
     special_stages = before_audit | signature_stages | {"已销毁"}
     status_values = [status for status in statuses if status not in special_stages]
@@ -33723,6 +33733,11 @@ def get_inspections():
                 )
                 """
             )
+        for kind in (sign_filter, completion_filter):
+            if kind in ("ready_to_sign", "mine_pending"):
+                predicate, values = record_predicate(kind, user, INSPECTION_COMPLETION_DONE)
+                where_clauses.append(predicate)
+                params.extend(values)
         if sign_filter == "signed":
             where_clauses.append("COALESCE(ins.sign_status, '待签名确认') = '已签名确认'")
         elif sign_filter == "pending":
@@ -35036,6 +35051,8 @@ register_highlights(app, globals())
 store_panoramas.register(app, sys.modules[__name__])
 from operations_dashboard import register_operations
 register_operations(app, globals())
+from workbench import register_workbench, record_predicate
+register_workbench(app, globals())
 from scheduling_map import register_scheduling_map
 
 

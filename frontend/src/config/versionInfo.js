@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.7', date: '2027-01-01', title: '我的工作台与检查表职责分配',
+    summary: '登录后按角色汇总派工、确认、问题与亮点审核、签名、整改、复核及申诉。管理人员可按检查表分工，未分配时保留全部可见范围。系统管理员可只读预览不同角色的工作台。' },
   { version: 'v19.6', date: '2027-01-01', title: '巡检清单记忆与整改照片对比',
     summary: '六个巡检清单按账号记忆每页条数。人工相似规范分色显示匹配程度；问题照片与站点整改照片可并列或滑动对比。日期范围、搜索和多选筛选升级，支持快捷日期和拼音查找。' },
   { version: 'v19.5.1', date: '2027-01-01', title: '突出巡检规范候选的相关性',

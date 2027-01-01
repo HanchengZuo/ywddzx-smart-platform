@@ -149,6 +149,13 @@
         </button>
       </div>
 
+      <div class="menu-section">
+        <button class="nav-item" :class="{ active: isActive('/workbench'), collapsed: sidebarCollapsed }"
+          type="button" @click="go('/workbench')" :title="sidebarCollapsed ? '我的工作台' : ''">
+          <span class="nav-item-icon">台</span><span v-if="!sidebarCollapsed">我的工作台</span>
+        </button>
+      </div>
+
       <div v-if="visibleOperationsPages.length" class="menu-section">
         <div v-if="!sidebarCollapsed" class="menu-section-title">智能运营系统</div>
         <button v-for="page in visibleOperationsPages" :key="page.key" class="nav-item"
@@ -331,6 +338,11 @@
           @click="go('/management/users')" :title="sidebarCollapsed ? '用户数据管理' : ''">
           <span class="nav-item-icon">用</span>
           <span v-if="!sidebarCollapsed">用户数据管理</span>
+        </button>
+        <button v-if="canManageWorkbench" class="nav-item"
+          :class="{ active: isActive('/management/workbench'), collapsed: sidebarCollapsed }" type="button"
+          @click="go('/management/workbench')" :title="sidebarCollapsed ? '工作台管理' : ''">
+          <span class="nav-item-icon">责</span><span v-if="!sidebarCollapsed">工作台管理</span>
         </button>
         <button v-if="canManageStations" class="nav-item"
           :class="{ active: isActive('/management/stations'), collapsed: sidebarCollapsed }" type="button"
@@ -1029,6 +1041,7 @@ const canViewHelpDocuments = computed(() => isPageVisible('/help-documents'))
 const canViewNotifications = computed(() => true)
 const canViewCommonSection = computed(() => canViewHelpDocuments.value || canViewFeedback.value || canViewNotifications.value)
 const canManageUsers = computed(() => isRoot.value && isPageVisible('/management/users'))
+const canManageWorkbench = computed(() => hasPermissionKey('manage_workbench') && isPageVisible('/management/workbench'))
 const canManageSecurity = computed(() => hasPermissionKey('manage_security') && isPageVisible('/management/security'))
 const canManageStations = computed(() => hasPermissionKey('manage_stations') && isPageVisible('/management/stations'))
 const canManageChecklists = computed(() => hasPermissionKey('manage_checklists') && isPageVisible('/management/checklists'))
@@ -1044,6 +1057,7 @@ const canManageAiModels = computed(() => hasPermissionKey('manage_ai_models') &&
 const canManageWebPush = computed(() => hasPermissionKey('manage_web_push') && isPageVisible('/management/notifications'))
 const canManagePageVisibility = computed(() => hasPermissionKey('manage_page_visibility'))
 const canViewManagementSection = computed(() => (
+  canManageWorkbench.value ||
   canManageUsers.value ||
   canManageSecurity.value ||
   canManageStations.value ||
@@ -1847,7 +1861,7 @@ const isActive = (path) => route.path === path
 const resolveHomePath = (user) => {
   const role = user?.role || ''
   const permissions = user?.permissions || {}
-  const candidates = []
+  const candidates = ['/workbench']
   if (canAccessIssueQueue(role, permissions, 'rectification')) candidates.push(issueQueuePaths.rectification)
   operationsPages.forEach(page => { if (role === 'root' || permissions[page.permission]) candidates.push(page.path) })
   if (role === 'root' || permissions.view_station_map) candidates.push('/inspection/station-map')

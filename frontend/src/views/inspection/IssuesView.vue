@@ -866,6 +866,8 @@ import { buildFilterSummary } from '@/utils/filterSummary'
 import { computed, nextTick, ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue'
 import InspectionFilterSelect from '@/components/InspectionFilterSelect.vue'
 import axios from 'axios'
+import { useRoute } from 'vue-router'
+import { workbenchFilters } from '@/utils/workbenchFilters'
 import { useInspectionPageSize } from '@/composables/useInspectionPageSize'
 import InspectionPhotoUpload from '@/components/InspectionPhotoUpload.vue'
 import {
@@ -916,7 +918,7 @@ const cloneIssueFilters = (source) => Object.fromEntries(
   Object.entries(source).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value])
 )
 
-const filters = ref(createDefaultIssueFilters())
+const filters = ref({ ...createDefaultIssueFilters(), ...workbenchFilters('issues', useRoute().query) })
 const appliedFilters = ref(cloneIssueFilters(filters.value))
 
 const filterSummaryFields = computed(() => buildFilterSummary(

@@ -163,6 +163,12 @@ export const PAGE_VISIBILITY_GROUPS = [
         description: '管理用户、角色权限、生日信息和账号数据。'
       },
       {
+        key: '/management/workbench',
+        path: '/management/workbench',
+        title: '工作台管理',
+        description: '分配管理人员的巡检问题与亮点审核提醒范围。'
+      },
+      {
         key: '/management/stations',
         path: '/management/stations',
         title: '站点数据管理',

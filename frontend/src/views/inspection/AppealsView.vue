@@ -319,9 +319,9 @@ const route = useRoute(),
 const items = ref([]),
   total = ref(0),
   page = ref(1),
-  archive = ref(false),
+  archive = ref(route.query.stage === 'ended'),
   keyword = ref('')
-const stage = ref('area_pending')
+const stage = ref(['quality_pending', 'ended'].includes(route.query.stage) ? route.query.stage : 'area_pending')
 const tabs = [
   {
     key: 'area_pending',

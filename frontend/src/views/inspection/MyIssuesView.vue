@@ -112,6 +112,9 @@
       </div>
 
       <div v-if="currentRole === 'station_manager'" class="filter-grid">
+        <label class="filter-item"><span>退回情况</span>
+          <select v-model="filters.returns"><option value="">全部待整改</option><option value="returned">仅退回重办</option></select>
+        </label>
         <div class="filter-item" :data-filter-state="filterFieldState('region')">
           <label>站点所属地</label>
           <InspectionFilterSelect v-model="filters.region" label="站点所属地" :options="regionOptions" />
@@ -826,6 +829,7 @@ const returnedRectificationCount = computed(() => returnNotices.value.reduce((to
 const columnSettingsRef = ref(null)
 
 const filters = ref(currentRole.value === 'station_manager' ? emptyRectificationFilters() : emptyReviewFilters())
+if (props.queue === 'rectification' && route.query.work === 'returned') filters.value.returns = 'returned'
 const notificationIssueId = ref('')
 const isReviewQueue = computed(() => currentRole.value !== 'station_manager')
 const appliedFilters = ref(JSON.parse(JSON.stringify(filters.value)))
@@ -933,7 +937,8 @@ const myIssueColumnVisibility = ref(loadMyIssueColumnVisibility())
 const filteredData = computed(() => {
   if (isReviewQueue.value) return issues.value
   const ids = standardIdSelections(filters.value)
-  return issues.value.filter(item => matchesMyIssue(item, filters.value, ids))
+  return issues.value.filter(item => (!filters.value.returns || isReturnedForRectification(item)) &&
+    matchesMyIssue(item, filters.value, ids))
 })
 const resultTotal = computed(() => isReviewQueue.value ? serverTotal.value : filteredData.value.length)
 
@@ -972,7 +977,7 @@ const reviewMultiOptions = computed(() => ({
 
 
 const filterSummaryFields = computed(() => buildFilterSummary(
-  currentRole.value === 'station_manager' ? [['region', '站点所属地'], ['station', '站点名称'], ['inspectionTableName', '检查表'], ...queueIdFilters] : visibleReviewFilterDefinitions.value,
+  currentRole.value === 'station_manager' ? [['returns', '退回情况'], ['region', '站点所属地'], ['station', '站点名称'], ['inspectionTableName', '检查表'], ...queueIdFilters] : visibleReviewFilterDefinitions.value,
   filters.value, isReviewQueue.value ? appliedFilters.value : filters.value
 ))
 const filterFieldState = (key) => filterSummaryFields.value.find((item) => item.key === key)?.state || 'empty'
@@ -1682,7 +1687,7 @@ const updateResponsiveState = () => {
   if (!nextIsMobile) cancelReviewLocation()
   isMobileView.value = nextIsMobile
   if (nextIsMobile && tableFullscreen.value) exitTableFullscreen()
-  if (nextIsMobile) {
+  if (nextIsMobile && !['review', 'rectify', 'returned'].includes(route.query.work)) {
     restoreMobileStationFilter()
   }
 }
@@ -1698,7 +1703,7 @@ onMounted(() => {
   startWithPageSize(() => {
     initialized = true
     fetchMyIssues()
-    locateReviewStation()
+    if (route.query.work !== 'review') locateReviewStation()
   })
   fetchReviewOptions()
 })
