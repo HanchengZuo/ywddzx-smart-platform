@@ -33,6 +33,24 @@ test('adaptive workspace spacing responds to both width and height without scali
   assert.match(responsive.toString(),/flex-basis: 100%/)
 })
 
+test('desktop header gives the title remaining space instead of wrapping the controls at 90% zoom',()=>{
+  const {descriptor}=parse(source('src/App.vue'))
+  const app=postcss.parse(descriptor.styles.map(s=>s.content).join('\n'))
+  const header=app.nodes.find(node=>node.selector==='.header')
+  assert.match(header.toString(),/container:\s*platform-header\s*\/\s*inline-size/)
+  assert.ok(app.nodes.some(node=>node.name==='container'&&node.params.startsWith('platform-header')
+    &&node.nodes.some(child=>child.selector==='.server-resource-card')))
+
+  // A fixed title basis can send the whole toolbar to a second line before flex-shrink runs.
+  const title=app.nodes.find(node=>node.selector==='.header-left-block')
+  assert.match(title.toString(),/flex:\s*1 1 0;/)
+  for(const sheet of [app,responsive]){
+    sheet.walkRules(/\.header-left-block$/,rule=>{
+      rule.walkDecls(/^flex(-basis)?$/,decl=>assert.doesNotMatch(decl.value,/\dpx/))
+    })
+  }
+})
+
 test('workspace overrides cannot shrink report documents or teleported editors',()=>{
   responsive.walkRules(rule=>{
     for(const selector of rule.selectors){

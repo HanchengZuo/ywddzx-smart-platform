@@ -22,7 +22,6 @@
   .layout .nav-item { min-height: 40px; padding-block: 7px; margin-bottom: 3px; }
 
   .layout .header { padding: 10px var(--workspace-padding); gap: 10px 14px; }
-  .layout .header-left-block { flex: 1 1 220px; }
   .layout .header-title { font-size: clamp(19px, 1.5vw, 22px); }
   .layout .header-user-area { gap: 8px; }
   .layout .content { padding: var(--workspace-padding); }

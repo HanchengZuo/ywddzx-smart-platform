@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.7.1', date: '2027-01-02', title: '修复桌面顶栏缩放错位',
+    summary: '顶栏根据侧栏和页面留白后的实际可用宽度调整布局，避免浏览器缩放至 90% 时今日安排、通知和账号操作整体换行。' },
   { version: 'v19.7', date: '2027-01-01', title: '我的工作台与检查表职责分配',
     summary: '登录后按角色汇总派工、确认、问题与亮点审核、签名、整改、复核及申诉。管理人员可按检查表分工，未分配时保留全部可见范围。系统管理员可只读预览不同角色的工作台。' },
   { version: 'v19.6', date: '2027-01-01', title: '巡检清单记忆与整改照片对比',

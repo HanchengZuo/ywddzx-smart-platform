@@ -3838,7 +3838,8 @@ textarea:focus {
   display: flex;
   align-items: center;
   min-width: 0;
-  flex: 1 1 320px;
+  /* Reserve only the actions' intrinsic width before flex line breaking. */
+  flex: 1 1 0;
 }
 
 .sidebar-collapsed-layout .sidebar {
@@ -3855,6 +3856,7 @@ textarea:focus {
 }
 
 .header {
+  container: platform-header / inline-size;
   position: relative;
   z-index: 900;
   min-height: 76px;
@@ -5045,21 +5047,20 @@ textarea:focus {
     font-size: 21px;
   }
 
-  .header-left-block {
-    flex-basis: 268px;
-  }
-
   .header-desc {
     font-size: 12px;
   }
+}
 
+/* Measure the space left after the sidebar and header padding, not browser zoom. */
+@container platform-header (max-width: 1500px) {
   .header-user-area {
     gap: 8px;
   }
 
   .header-user-area .task-banner {
     flex-shrink: 0;
-    max-width: 156px;
+    max-width: clamp(156px, 12.5cqi, 170px);
     padding: 7px 9px;
     gap: 8px;
   }
@@ -5099,6 +5100,10 @@ textarea:focus {
     font-size: 13px;
   }
 
+  .task-banner ~ .header-user-card .header-user-text {
+    max-width: 100px;
+  }
+
   .header-user-role {
     font-size: 11px;
   }
@@ -5107,7 +5112,9 @@ textarea:focus {
     gap: 7px;
     padding: 6px 9px;
   }
+}
 
+@container platform-header (max-width: 1320px) {
   .server-resource-card {
     width: 256px;
   }
@@ -5122,6 +5129,29 @@ textarea:focus {
 
   .server-resource-online {
     padding-left: 7px;
+  }
+}
+
+@container platform-header (max-width: 1200px) {
+  .header-user-area .task-icon,
+  .header-account-switch-button > span {
+    display: none;
+  }
+
+  .header-user-area .task-banner {
+    max-width: 120px;
+  }
+
+  .header-user-text {
+    max-width: 140px;
+  }
+
+  .server-resource-card {
+    width: 216px;
+  }
+
+  .server-resource-metrics {
+    grid-template-columns: 38px 38px 40px;
   }
 }
 
