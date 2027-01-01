@@ -147,23 +147,38 @@
                 <p v-if="aiNoRelated">请补充描述后重新匹配，或切换到人工引用规范。</p>
               </template>
               <button v-for="candidate in referenceMode === 'ai' ? aiRecommendations : historyRecommendations"
-                :key="getStandardIdentity(candidate)" type="button" class="candidate" :aria-pressed="isSelected(candidate)"
+                :key="getStandardIdentity(candidate)" type="button" class="candidate" :class="{ 'ai-candidate': candidate.relevance }"
+                :aria-pressed="isSelected(candidate)"
                 @click="referenceMode === 'ai' ? selectRecommendedStandard(candidate) : selectStandard(candidate)">
                 <span class="line">
-                  <AiContentBadge v-if="referenceMode === 'ai'"
-                    :generated="aiRecommendationsGenerated"
-                    :ai-label="recommendationSource === 'ai_cache' ? 'AI历史推荐' : 'AI推荐'"
-                    :fallback-label="recommendationSource === 'approved_history' ? '历史审核推荐' : '规则匹配'" compact />
+                  <template v-if="candidate.relevance">
+                    <span class="relevance" :data-level="candidate.relevance.level">
+                      <span v-if="candidate.relevance.level" class="relevance-meter" aria-hidden="true">
+                        <span v-for="n in 3" :key="n" :class="{ filled: n <= candidate.relevance.level }"></span>
+                      </span>
+                      {{ candidate.relevance.label }}
+                    </span>
+                    <AiContentBadge
+                      :generated="aiRecommendationsGenerated"
+                      :ai-label="recommendationSource === 'ai_cache' ? 'AI历史推荐' : 'AI推荐'"
+                      :fallback-label="recommendationSource === 'approved_history' ? '历史审核推荐' : '规则匹配'" compact />
+                  </template>
                   <template v-else-if="candidate.match">
                     <span class="match-score">{{ matchLabel(candidate.match) }}</span>
                     <small>问题 #{{ candidate.match.issue_id }}</small>
                   </template>
-                  <small v-if="!candidate.match && candidate.confidence">{{ candidate.confidence }}相关</small>
-                  <b>{{ isSelected(candidate) ? '已选 · 点击移除' : '+ 添加此规范' }}</b>
+                  <b v-if="candidate.relevance" class="candidate-action">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path :d="isSelected(candidate) ? 'm4 12 5 5L20 6' : 'M5 12h14M12 5v14'" />
+                    </svg>
+                    <span v-if="isSelected(candidate)">已选 · 移除</span>
+                    <span v-else>添加<span class="action-object">此规范</span></span>
+                  </b>
+                  <b v-else>{{ isSelected(candidate) ? '已选 · 点击移除' : '+ 添加此规范' }}</b>
                 </span>
                 <span v-if="candidate.match" class="match-description">{{ candidate.match.description }}</span>
                 <RegisterStandardSummary :standard="candidate" />
-                <small v-if="candidate.reason">{{ candidate.reason }}</small>
+                <span v-if="candidate.reason" class="candidate-reason"><strong>匹配依据</strong>{{ candidate.reason }}</span>
               </button>
               <div class="selected">
                 <div class="line">
@@ -217,6 +232,7 @@
 import { standardNumber } from '../../utils/standardNumber.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import RegisterStandardSummary from '@/components/RegisterStandardSummary.vue'
+import { getCandidateRelevance } from '@/utils/registerStandardPresentation'
 import InspectionPhotoUpload from '@/components/InspectionPhotoUpload.vue'
 import RegistrationDuplicateDialog from '@/components/RegistrationDuplicateDialog.vue'
 import StationLocationReminder from '@/components/StationLocationReminder.vue'
@@ -864,7 +880,9 @@ const runAiStandardMatch = async () => {
       standard_source_mode: standardSourceMode.value
     }, { signal: ticket.signal })
     if (!ticket.isCurrent()) return
-    aiRecommendations.value = scopedCandidates(response.data?.items)
+    aiRecommendations.value = scopedCandidates(response.data?.items).map(candidate => ({
+      ...candidate, relevance: getCandidateRelevance(candidate.confidence),
+    }))
     aiRecommendationsGenerated.value = Boolean(response.data?.ai_generated)
     recommendationSource.value = response.data?.recommendation_source || ''
     aiNoRelated.value = Boolean(response.data?.no_related) || !aiRecommendations.value.length
@@ -1408,6 +1426,52 @@ progress { width: 100%; accent-color: #6742b2; }
 .candidate { margin-top: 12px; border-color: var(--line); font-weight: 400; padding: 14px; }
 .candidate .line { margin-bottom: 6px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .candidate b { color: var(--accent); margin-left: auto; }
+.ai-candidate { container-type: inline-size; }
+.ai-candidate[aria-pressed="true"] { border-color: var(--accent); }
+.ai-candidate .line { justify-content: flex-start; gap: 8px; margin-bottom: 10px; }
+.relevance {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid #c3cedb;
+  border-radius: 8px;
+  background: #edf2f8;
+  color: #354860;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.relevance[data-level="3"] { background: #056850; border-color: #056850; color: #fff; }
+.relevance[data-level="2"] { background: #ffefc8; border-color: #e9bd64; color: #814300; }
+.relevance-meter { display: inline-flex; gap: 2px; align-items: end; }
+.relevance-meter span { width: 4px; height: 6px; border-radius: 1px; background: currentColor; opacity: .23; }
+.relevance-meter span:nth-child(2) { height: 10px; }
+.relevance-meter span:nth-child(3) { height: 14px; }
+.relevance-meter .filled { opacity: 1; }
+.candidate-action { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.candidate-action svg { width: 16px; height: 16px; stroke-width: 2.5; }
+.candidate-reason {
+  display: block;
+  margin-top: 10px;
+  border-top: 1px dashed #bdcfdf;
+  padding-top: 9px;
+  color: #354860;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.candidate-reason strong { margin-right: 8px; font-size: inherit; color: #61429b; }
+@container (max-width: 320px) {
+  .ai-candidate .line { column-gap: 6px; }
+  .relevance { padding-inline: 7px; gap: 5px; }
+  .candidate-action .action-object { display: none; }
+}
+@container (max-width: 265px) {
+  .ai-candidate .line { display: grid; grid-template-columns: 1fr auto; }
+  .relevance { justify-self: start; }
+  .ai-candidate .line :deep(.ai-content-badge) { grid-row: 2; grid-column: 1 / -1; }
+}
 .match-score { color: var(--accent); background: var(--tint); border-radius: 6px; padding: 4px 8px; font-weight: 700; }
 .match-description { display: block; margin: 8px 0; line-height: 1.6; }
 .past-references { margin-top: 12px; border: 1px solid #eed8ab; background: #fffaf0; color: #844b12; padding: 14px; border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; }

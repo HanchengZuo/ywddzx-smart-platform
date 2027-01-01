@@ -1,7 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getRegisterStandardPreview, getRegisterStandardLabel } from '../src/utils/registerStandardPresentation.js'
+import { getCandidateRelevance, getRegisterStandardPreview, getRegisterStandardLabel } from '../src/utils/registerStandardPresentation.js'
 import { createLatestRequest } from '../src/utils/latestRequest.js'
+
+test('recommendation labels and signal levels agree without inventing a confidence score', () => {
+  for (const [grade, level] of [['高', 3], ['中', 2], ['低', 1]]) {
+    for (const value of [grade, ' ' + grade + '相关 ', grade + '相关性']) {
+      assert.deepEqual(getCandidateRelevance(value), { label: grade + '相关', level })
+    }
+  }
+  for (const missing of [undefined, null, '', '不确定']) {
+    assert.deepEqual(getCandidateRelevance(missing), { label: '相关性未标注', level: 0 })
+  }
+})
 
 test('candidate display uses only register-visible fields and table', () => {
   const standard = { standard_id: '1000', inspection_table_name: '计量检查表',

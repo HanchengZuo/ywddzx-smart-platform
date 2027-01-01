@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.5.1', date: '2027-01-01', title: '突出巡检规范候选的相关性',
+    summary: 'AI 引用规范用分级色标、粗体文字和三格信号条区分高、中、低相关。匹配依据独立展示，手机窄屏优先保留完整的相关性标签和选择操作。' },
   { version: 'v19.5', date: '2026-12-31', title: '记住登记偏好，优化历史相似规范检索',
     summary: '按账号记住登记模式和规范引用方式，手机默认现场，今日安排按任务类型打开。人工检索覆盖当前巡检类型下可见的未销毁问题，优先匹配原文，展示来源问题及相似度，不调用 AI。' },
   { version: 'v19.4', date: '2026-12-31', title: '现场与视频巡检分开登记',
