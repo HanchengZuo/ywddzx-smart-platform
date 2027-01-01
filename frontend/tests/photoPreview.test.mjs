@@ -2,7 +2,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
-import { issuePhotoGallery, lockPhotoPreviewScroll, screenshotGallery } from '../src/utils/photoPreview.js'
+import { issuePhotoGallery, lockPhotoPreviewScroll, rectificationPair, screenshotGallery } from '../src/utils/photoPreview.js'
+
+test('compare only before/after photos visible for the same issue, never review photos or feedback', () => {
+  const row = { issue_photo: 'a', rectification_photo: 'b', review_photo: 'c' }
+  const gallery = hidden => issuePhotoGallery(row, path => path, key => key !== hidden)
+  assert.deepEqual(rectificationPair(gallery()).map(image => image.src), ['a', 'b'])
+  assert.equal(rectificationPair(gallery('issue_photo')), null)
+  assert.equal(rectificationPair(gallery('rectification_photo')), null)
+  assert.equal(rectificationPair(screenshotGallery(['a', 'b'], path => path)), null)
+})
 
 test('only visible photo columns for a single issue enter the viewer', () => {
   const resolve = path => '/storage/' + path

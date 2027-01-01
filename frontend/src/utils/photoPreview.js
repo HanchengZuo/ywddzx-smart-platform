@@ -14,6 +14,11 @@ export function issuePhotoGallery(item, resolveImage, visible = () => true, revi
     .filter((image) => image.src)
 }
 
+export function rectificationPair(images) {
+  const [before, after] = photoColumns.map(({ label }) => images.find(image => image.alt === label))
+  return before?.src && after?.src ? [before, after] : null
+}
+
 export function screenshotGallery(shots, resolveUrl) {
   return shots.map((shot, i) => ({ src: resolveUrl(shot), alt: `反馈截图 ${i + 1}` }))
 }

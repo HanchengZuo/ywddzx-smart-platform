@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.6', date: '2027-01-01', title: '巡检清单记忆与整改照片对比',
+    summary: '六个巡检清单按账号记忆每页条数。人工相似规范分色显示匹配程度；问题照片与站点整改照片可并列或滑动对比。日期范围、搜索和多选筛选升级，支持快捷日期和拼音查找。' },
   { version: 'v19.5.1', date: '2027-01-01', title: '突出巡检规范候选的相关性',
     summary: 'AI 引用规范用分级色标、粗体文字和三格信号条区分高、中、低相关。匹配依据独立展示，手机窄屏优先保留完整的相关性标签和选择操作。' },
   { version: 'v19.5', date: '2026-12-31', title: '记住登记偏好，优化历史相似规范检索',

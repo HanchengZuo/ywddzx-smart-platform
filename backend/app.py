@@ -25676,6 +25676,42 @@ def set_standard_library_view_mode():
         close_db_resources(cur, conn)
 
 
+@app.route('/api/inspection-page-sizes', methods=['GET', 'PUT'])
+def inspection_page_sizes():
+    conn = cur = None
+    try:
+        user_id = get_current_request_user()['id']
+        conn = get_db_connection()
+        cur = conn.cursor()
+        if request.method != 'PUT':
+            cur.execute('SELECT list_key, page_size FROM inspection_page_sizes WHERE user_id = %s', (user_id,))
+            return jsonify(sizes={r['list_key']: r['page_size'] for r in cur.fetchall()})
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {'list_key', 'page_size'}:
+            return jsonify(error='请指定清单和每页条数。'), 400
+        key, size = data['list_key'], data['page_size']
+        queues = ('issues', 'review', 'rectification')
+        if key in (*queues, 'highlights', 'panoramas', 'records'):
+            allowed = (20, 50, 100)
+        elif key in tuple(f'{queue}-mobile' for queue in queues):
+            allowed = (5, 10, 20)
+        else:
+            return jsonify(error='未知的巡检清单。'), 400
+        if type(size) is not int or size not in allowed:
+            return jsonify(error='每页条数不在可选范围内。'), 400
+        cur.execute("""
+            INSERT INTO inspection_page_sizes (user_id, list_key, page_size) VALUES (%s, %s, %s)
+            ON CONFLICT (user_id, list_key) DO UPDATE SET page_size = EXCLUDED.page_size
+        """, (user_id, key, size))
+        conn.commit()
+        return jsonify(success=True)
+    except PermissionError as exc:
+        return jsonify(error=str(exc)), 401
+    finally:
+        close_db_resources(cur, conn)
+
+
 @app.patch('/api/inspection-register/preferences')
 def save_registration_preferences():
     conn = cur = None

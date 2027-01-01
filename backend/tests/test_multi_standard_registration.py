@@ -156,6 +156,32 @@ class RegistrationDatabaseTests(unittest.TestCase):
         if selections is not None: data['standards'] = json.dumps(selections)
         return self.client.post('/register', data=data)
 
+    def test_inspection_page_size_account_menu_and_viewport_isolation(self):
+        from importlib import import_module
+        migration = import_module('migrations.versions.20270101_001_inspection_page_sizes')
+        self.cur.execute('ALTER TABLE users ADD PRIMARY KEY (id); INSERT INTO users(id) VALUES(8)')
+        with patch.object(migration.op, 'execute', side_effect=lambda sql: self.cur.execute(
+                sql.replace('CREATE TABLE', 'CREATE TEMP TABLE'))):
+            migration.upgrade()
+
+        def request_as(user_id, **payload):
+            with api.app.test_request_context(method='PUT' if payload else 'GET', json=payload):
+                g.current_user = {'id': user_id, 'role': 'supervisor'}
+                response = api.app.make_response(api.inspection_page_sizes())
+                return response.status_code if payload else response.json['sizes']
+
+        sizes = {'highlights': 50, 'panoramas': 100, 'records': 20, 'review': 50,
+                 'review-mobile': 5, 'rectification': 100, 'issues': 20, 'issues-mobile': 10}
+        for key, size in sizes.items():
+            self.assertEqual(request_as(7, list_key=key, page_size=size), 200)
+        self.assertEqual(request_as(8), {})
+        self.assertEqual(request_as(8, list_key='issues', page_size=50), 200)
+        self.assertEqual(request_as(7, list_key='issues', page_size=100), 200)
+        for key, size in [('issues-mobile', 50), ('records', 5), ('other', 20), ('review', '50')]:
+            self.assertEqual(request_as(7, list_key=key, page_size=size), 400)
+        self.assertEqual(request_as(7), dict(sizes, issues=100))
+        self.assertEqual(request_as(8), {'issues': 50})
+
     def test_preference_updates_are_partial_and_scoped_to_the_authenticated_account(self):
         from importlib import import_module
         migration = import_module('migrations.versions.20261231_001_registration_preferences')

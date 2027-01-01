@@ -129,7 +129,7 @@
                   <strong>历史引用 · 仅供参考</strong>
                   <p>以下规范已停用或未关联当前可用规范，不能直接引用。</p>
                   <div v-for="match in unavailableMatches" :key="match.issue_id">
-                    <b>{{ matchLabel(match) }} · 问题 #{{ match.issue_id }}</b>
+                    <b><span class="relevance" :data-level="getHistoryRelevance(match).level" :data-exact="match.exact">{{ getHistoryRelevance(match).label }}</span> · 问题 #{{ match.issue_id }}</b>
                     <span>外部规范 ID：{{ standardNumber(match.external_id) || '未记录' }}</span>
                     <p>{{ match.description }}</p>
                   </div>
@@ -147,34 +147,28 @@
                 <p v-if="aiNoRelated">请补充描述后重新匹配，或切换到人工引用规范。</p>
               </template>
               <button v-for="candidate in referenceMode === 'ai' ? aiRecommendations : historyRecommendations"
-                :key="getStandardIdentity(candidate)" type="button" class="candidate" :class="{ 'ai-candidate': candidate.relevance }"
+                :key="getStandardIdentity(candidate)" type="button" class="candidate"
                 :aria-pressed="isSelected(candidate)"
                 @click="referenceMode === 'ai' ? selectRecommendedStandard(candidate) : selectStandard(candidate)">
                 <span class="line">
-                  <template v-if="candidate.relevance">
-                    <span class="relevance" :data-level="candidate.relevance.level">
-                      <span v-if="candidate.relevance.level" class="relevance-meter" aria-hidden="true">
-                        <span v-for="n in 3" :key="n" :class="{ filled: n <= candidate.relevance.level }"></span>
-                      </span>
-                      {{ candidate.relevance.label }}
+                  <span class="relevance" :data-exact="candidate.relevance.exact" :data-level="candidate.relevance.level">
+                    <span v-if="candidate.relevance.level" class="relevance-meter" aria-hidden="true">
+                      <span v-for="n in 3" :key="n" :class="{ filled: n <= candidate.relevance.level }"></span>
                     </span>
-                    <AiContentBadge
-                      :generated="aiRecommendationsGenerated"
-                      :ai-label="recommendationSource === 'ai_cache' ? 'AI历史推荐' : 'AI推荐'"
-                      :fallback-label="recommendationSource === 'approved_history' ? '历史审核推荐' : '规则匹配'" compact />
-                  </template>
-                  <template v-else-if="candidate.match">
-                    <span class="match-score">{{ matchLabel(candidate.match) }}</span>
-                    <small>问题 #{{ candidate.match.issue_id }}</small>
-                  </template>
-                  <b v-if="candidate.relevance" class="candidate-action">
+                    {{ candidate.relevance.label }}
+                  </span>
+                  <small v-if="candidate.match">问题 #{{ candidate.match.issue_id }}</small>
+                  <AiContentBadge v-else
+                    :generated="aiRecommendationsGenerated"
+                    :ai-label="recommendationSource === 'ai_cache' ? 'AI历史推荐' : 'AI推荐'"
+                    :fallback-label="recommendationSource === 'approved_history' ? '历史审核推荐' : '规则匹配'" compact />
+                  <b class="candidate-action">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <path :d="isSelected(candidate) ? 'm4 12 5 5L20 6' : 'M5 12h14M12 5v14'" />
                     </svg>
                     <span v-if="isSelected(candidate)">已选 · 移除</span>
                     <span v-else>添加<span class="action-object">此规范</span></span>
                   </b>
-                  <b v-else>{{ isSelected(candidate) ? '已选 · 点击移除' : '+ 添加此规范' }}</b>
                 </span>
                 <span v-if="candidate.match" class="match-description">{{ candidate.match.description }}</span>
                 <RegisterStandardSummary :standard="candidate" />
@@ -232,7 +226,7 @@
 import { standardNumber } from '../../utils/standardNumber.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import RegisterStandardSummary from '@/components/RegisterStandardSummary.vue'
-import { getCandidateRelevance } from '@/utils/registerStandardPresentation'
+import { getCandidateRelevance, getHistoryRelevance } from '@/utils/registerStandardPresentation'
 import InspectionPhotoUpload from '@/components/InspectionPhotoUpload.vue'
 import RegistrationDuplicateDialog from '@/components/RegistrationDuplicateDialog.vue'
 import StationLocationReminder from '@/components/StationLocationReminder.vue'
@@ -279,7 +273,6 @@ const recommendationSource = ref('')
 const historyMatching = ref(false)
 const historyRecommendations = ref([])
 const unavailableMatches = ref([])
-const matchLabel = match => match.exact ? '描述一致' : '相似度 ' + match.similarity + '%'
 const historyMessage = ref('')
 const historyRequests = createLatestRequest()
 const aiRequests = createLatestRequest()
@@ -850,7 +843,9 @@ const runHistoryStandardMatch = async () => {
       description, checklist_mode: form.value.mode
     }, { signal: ticket.signal })
     if (!ticket.isCurrent()) return
-    historyRecommendations.value = scopedCandidates(response.data?.items)
+    historyRecommendations.value = scopedCandidates(response.data?.items).map(candidate => ({
+      ...candidate, relevance: getHistoryRelevance(candidate.match),
+    }))
     unavailableMatches.value = response.data?.unavailable || []
     historyMessage.value = response.data?.message || '暂无相似规范，可继续手动搜索。'
   } catch (error) {
@@ -1426,9 +1421,9 @@ progress { width: 100%; accent-color: #6742b2; }
 .candidate { margin-top: 12px; border-color: var(--line); font-weight: 400; padding: 14px; }
 .candidate .line { margin-bottom: 6px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .candidate b { color: var(--accent); margin-left: auto; }
-.ai-candidate { container-type: inline-size; }
-.ai-candidate[aria-pressed="true"] { border-color: var(--accent); }
-.ai-candidate .line { justify-content: flex-start; gap: 8px; margin-bottom: 10px; }
+.candidate { container-type: inline-size; }
+.candidate[aria-pressed="true"] { border-color: var(--accent); }
+.candidate .line { justify-content: flex-start; gap: 8px; margin-bottom: 10px; }
 .relevance {
   display: inline-flex;
   align-items: center;
@@ -1445,6 +1440,8 @@ progress { width: 100%; accent-color: #6742b2; }
 }
 .relevance[data-level="3"] { background: #056850; border-color: #056850; color: #fff; }
 .relevance[data-level="2"] { background: #ffefc8; border-color: #e9bd64; color: #814300; }
+.relevance[data-exact="true"] { background: #2157bb; border-color: #2157bb; color: #fff; }
+.relevance[data-level="1"] { background: #e6efff; border-color: #adc6ef; color: #294b87; }
 .relevance-meter { display: inline-flex; gap: 2px; align-items: end; }
 .relevance-meter span { width: 4px; height: 6px; border-radius: 1px; background: currentColor; opacity: .23; }
 .relevance-meter span:nth-child(2) { height: 10px; }
@@ -1463,20 +1460,19 @@ progress { width: 100%; accent-color: #6742b2; }
 }
 .candidate-reason strong { margin-right: 8px; font-size: inherit; color: #61429b; }
 @container (max-width: 320px) {
-  .ai-candidate .line { column-gap: 6px; }
+  .candidate .line { column-gap: 6px; }
   .relevance { padding-inline: 7px; gap: 5px; }
   .candidate-action .action-object { display: none; }
 }
 @container (max-width: 265px) {
-  .ai-candidate .line { display: grid; grid-template-columns: 1fr auto; }
+  .candidate .line { display: grid; grid-template-columns: 1fr auto; }
   .relevance { justify-self: start; }
-  .ai-candidate .line :deep(.ai-content-badge) { grid-row: 2; grid-column: 1 / -1; }
+  .candidate .line small, .candidate .line :deep(.ai-content-badge) { grid-row: 2; grid-column: 1 / -1; }
 }
-.match-score { color: var(--accent); background: var(--tint); border-radius: 6px; padding: 4px 8px; font-weight: 700; }
 .match-description { display: block; margin: 8px 0; line-height: 1.6; }
 .past-references { margin-top: 12px; border: 1px solid #eed8ab; background: #fffaf0; color: #844b12; padding: 14px; border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; }
 .past-references div { margin-top: 10px; border-top: 1px solid #f2e6cf; padding-top: 10px; }
-.past-references span { display: inline-block; margin-left: 10px; }
+.past-references div > span { display: inline-block; margin-left: 10px; }
 .selected { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 15px; }
 article { padding: 12px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: #f8fbff; }
 article .line { align-items: start; }

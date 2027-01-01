@@ -1,5 +1,14 @@
 import { standardNumber } from './standardNumber.js'
 
+export function getHistoryRelevance(match) {
+  if (match?.exact) return { label: '描述一致', level: 3, exact: true }
+  const score = Number(match?.similarity)
+  if (match?.similarity == null || !Number.isFinite(score) || score < 0 || score > 100) {
+    return { label: '相似度未知', level: 0 }
+  }
+  return { label: '相似度 ' + score + '%', level: score >= 80 ? 3 : score >= 65 ? 2 : 1 }
+}
+
 export function getCandidateRelevance(confidence) {
   const grade = String(confidence ?? '').trim().replace(/相关性?$/, '')
   switch (grade) {

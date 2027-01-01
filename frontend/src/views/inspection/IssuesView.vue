@@ -232,82 +232,23 @@
 
         <div class="filter-item" :data-filter-state="filterFieldState('region')">
           <label>站点所属地</label>
-          <div class="search-select multi-search-select" ref="regionSelectRef">
-            <div class="multi-select-control" @click="focusMultiFilterInput('region')">
-              <div class="multi-selected-values">
-                <span v-for="value in filters.region" :key="`region-${value}`" class="multi-selected-chip">
-                  {{ value }}
-                  <button type="button" @click.stop="removeMultiFilterValue('region', value)">×</button>
-                </span>
-                <input ref="regionFilterInputRef" v-model="filterSearch.region" type="text"
-                  :placeholder="filters.region.length ? '继续搜索所属地' : '搜索并多选所属地'"
-                  @focus="openFilterDropdown('region')" @input="openFilterDropdown('region')" />
-              </div>
-              <span v-if="filters.region.length" class="multi-selected-count">已选 {{ filters.region.length }}</span>
-            </div>
-            <div v-if="dropdownVisible.region" class="search-select-dropdown">
-              <button v-for="option in filteredRegionOptions" :key="option" type="button"
-                class="search-select-option multi-select-option"
-                :class="{ selected: isMultiFilterSelected('region', option) }"
-                @mousedown.prevent @click="toggleMultiFilter('region', option)">
-                <span class="multi-option-check">{{ isMultiFilterSelected('region', option) ? '✓' : '' }}</span>
-                <div class="option-main">{{ option }}</div>
-              </button>
-              <div v-if="issueFilterOptionsLoading && !issueFilterOptionsLoaded" class="search-select-empty option-loading">正在加载所属地...</div>
-              <button v-else-if="issueFilterOptionsError && !issueFilterOptionsLoaded" class="search-select-retry" type="button"
-                @mousedown.prevent @click.stop="fetchIssueFilterOptions({ force: true })">筛选项加载失败，点击重试</button>
-              <div v-else-if="filteredRegionOptions.length === 0" class="search-select-empty">无匹配站点所属地</div>
-            </div>
-          </div>
+          <InspectionFilterSelect v-model="filters.region" multiple label="站点所属地" :options="regionOptions"
+            :loading="issueFilterOptionsLoading && !issueFilterOptionsLoaded" :error="issueFilterOptionsError"
+            @open="ensureFilterOptions" @retry="fetchIssueFilterOptions({ force: true }).catch(() => {})" />
         </div>
 
         <div class="filter-item" :data-filter-state="filterFieldState('station')">
           <label>站点名称</label>
-          <div class="search-select multi-search-select" ref="stationSelectRef">
-            <div class="multi-select-control" @click="focusMultiFilterInput('station')">
-              <div class="multi-selected-values">
-                <span v-for="value in filters.station" :key="`station-${value}`" class="multi-selected-chip">
-                  {{ value }}
-                  <button type="button" @click.stop="removeMultiFilterValue('station', value)">×</button>
-                </span>
-                <input ref="stationFilterInputRef" v-model="filterSearch.station" type="text"
-                  :placeholder="filters.station.length ? '继续搜索站点' : '搜索并多选站点'"
-                  @focus="openFilterDropdown('station')" @input="openFilterDropdown('station')" />
-              </div>
-              <span v-if="filters.station.length" class="multi-selected-count">已选 {{ filters.station.length }}</span>
-            </div>
-            <div v-if="dropdownVisible.station" class="search-select-dropdown">
-              <button v-for="option in filteredStationOptions" :key="option" type="button"
-                class="search-select-option multi-select-option"
-                :class="{ selected: isMultiFilterSelected('station', option) }"
-                @mousedown.prevent @click="toggleMultiFilter('station', option)">
-                <span class="multi-option-check">{{ isMultiFilterSelected('station', option) ? '✓' : '' }}</span>
-                <div class="option-main">{{ option }}</div>
-              </button>
-              <div v-if="issueFilterOptionsLoading && !issueFilterOptionsLoaded" class="search-select-empty option-loading">正在加载站点...</div>
-              <button v-else-if="issueFilterOptionsError && !issueFilterOptionsLoaded" class="search-select-retry" type="button"
-                @mousedown.prevent @click.stop="fetchIssueFilterOptions({ force: true })">筛选项加载失败，点击重试</button>
-              <div v-else-if="filteredStationOptions.length === 0" class="search-select-empty">无匹配站点名称</div>
-            </div>
-          </div>
+          <InspectionFilterSelect v-model="filters.station" multiple label="站点名称" :options="stationOptions"
+            :loading="issueFilterOptionsLoading && !issueFilterOptionsLoaded" :error="issueFilterOptionsError"
+            @open="ensureFilterOptions" @retry="fetchIssueFilterOptions({ force: true }).catch(() => {})" />
         </div>
 
         <div class="filter-item" :data-filter-state="filterFieldState('stationManager')">
           <label>站点负责人</label>
-          <div class="search-select" ref="stationManagerSelectRef">
-            <input v-model="filters.stationManager" placeholder="搜索或选择站点负责人"
-              @focus="openFilterDropdown('stationManager')" @input="openFilterDropdown('stationManager')" />
-            <div v-if="dropdownVisible.stationManager" class="search-select-dropdown">
-              <div v-for="option in filteredStationManagerOptions" :key="option" class="search-select-option"
-                @click="selectFilterOption('stationManager', option)">
-                <div class="option-main">{{ option }}</div>
-              </div>
-              <div v-if="issueFilterOptionsLoading && !issueFilterOptionsLoaded" class="search-select-empty option-loading">正在加载负责人...</div>
-              <button v-else-if="issueFilterOptionsError && !issueFilterOptionsLoaded" class="search-select-retry" type="button"
-                @mousedown.prevent @click.stop="fetchIssueFilterOptions({ force: true })">筛选项加载失败，点击重试</button>
-              <div v-else-if="filteredStationManagerOptions.length === 0" class="search-select-empty">无匹配站点负责人</div>
-            </div>
-          </div>
+          <InspectionFilterSelect v-model="filters.stationManager" label="站点负责人" :options="stationManagerOptions"
+            :loading="issueFilterOptionsLoading && !issueFilterOptionsLoaded" :error="issueFilterOptionsError"
+            @open="ensureFilterOptions" @retry="fetchIssueFilterOptions({ force: true }).catch(() => {})" />
         </div>
 
         <div class="filter-item" :data-filter-state="filterFieldState('checklistMode')">
@@ -321,33 +262,9 @@
 
         <div v-if="!hideInspectorContactInfo" class="filter-item inspector-filter" :data-filter-state="filterFieldState('inspector')">
           <label>检查人员</label>
-          <div class="search-select multi-search-select" ref="inspectorSelectRef">
-            <div class="multi-select-control" @click="focusMultiFilterInput('inspector')">
-              <div class="multi-selected-values">
-                <span v-for="value in filters.inspector" :key="`inspector-${value}`" class="multi-selected-chip">
-                  {{ value }}
-                  <button type="button" @click.stop="removeMultiFilterValue('inspector', value)">×</button>
-                </span>
-                <input ref="inspectorFilterInputRef" v-model="filterSearch.inspector" type="text"
-                  :placeholder="filters.inspector.length ? '继续搜索检查人员' : '搜索并多选检查人员'"
-                  @focus="openFilterDropdown('inspector')" @input="openFilterDropdown('inspector')" />
-              </div>
-              <span v-if="filters.inspector.length" class="multi-selected-count">已选 {{ filters.inspector.length }}</span>
-            </div>
-            <div v-if="dropdownVisible.inspector" class="search-select-dropdown">
-              <button v-for="option in filteredInspectorOptions" :key="option" type="button"
-                class="search-select-option multi-select-option"
-                :class="{ selected: isMultiFilterSelected('inspector', option) }"
-                @mousedown.prevent @click="toggleMultiFilter('inspector', option)">
-                <span class="multi-option-check">{{ isMultiFilterSelected('inspector', option) ? '✓' : '' }}</span>
-                <div class="option-main">{{ option }}</div>
-              </button>
-              <div v-if="issueFilterOptionsLoading && !issueFilterOptionsLoaded" class="search-select-empty option-loading">正在加载检查人员...</div>
-              <button v-else-if="issueFilterOptionsError && !issueFilterOptionsLoaded" class="search-select-retry" type="button"
-                @mousedown.prevent @click.stop="fetchIssueFilterOptions({ force: true })">筛选项加载失败，点击重试</button>
-              <div v-else-if="filteredInspectorOptions.length === 0" class="search-select-empty">无匹配检查人员</div>
-            </div>
-          </div>
+          <InspectionFilterSelect v-model="filters.inspector" multiple label="检查人员" :options="inspectorOptions"
+            :loading="issueFilterOptionsLoading && !issueFilterOptionsLoaded" :error="issueFilterOptionsError"
+            @open="ensureFilterOptions" @retry="fetchIssueFilterOptions({ force: true }).catch(() => {})" />
         </div>
 
         <div v-for="[key, label] in standardIdFilters" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
@@ -361,33 +278,9 @@
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('standardTags')">
           <label>规范标签</label>
-          <div class="search-select multi-search-select" ref="standardTagsSelectRef">
-            <div class="multi-select-control" @click="focusMultiFilterInput('standardTags')">
-              <div class="multi-selected-values">
-                <span v-for="value in filters.standardTags" :key="`standard-tag-${value}`" class="multi-selected-chip">
-                  {{ value }}
-                  <button type="button" @click.stop="removeMultiFilterValue('standardTags', value)">×</button>
-                </span>
-                <input ref="standardTagsFilterInputRef" v-model="filterSearch.standardTags" type="text"
-                  :placeholder="filters.standardTags.length ? '继续搜索标签' : '搜索并多选规范标签'"
-                  @focus="openFilterDropdown('standardTags')" @input="openFilterDropdown('standardTags')" />
-              </div>
-              <span v-if="filters.standardTags.length" class="multi-selected-count">已选 {{ filters.standardTags.length }}</span>
-            </div>
-            <div v-if="dropdownVisible.standardTags" class="search-select-dropdown">
-              <button v-for="option in filteredStandardTagOptions" :key="option" type="button"
-                class="search-select-option multi-select-option"
-                :class="{ selected: isMultiFilterSelected('standardTags', option) }"
-                @mousedown.prevent @click="toggleMultiFilter('standardTags', option)">
-                <span class="multi-option-check">{{ isMultiFilterSelected('standardTags', option) ? '✓' : '' }}</span>
-                <div class="option-main">{{ option }}</div>
-              </button>
-              <div v-if="issueFilterOptionsLoading && !issueFilterOptionsLoaded" class="search-select-empty option-loading">正在加载规范标签...</div>
-              <button v-else-if="issueFilterOptionsError && !issueFilterOptionsLoaded" class="search-select-retry" type="button"
-                @mousedown.prevent @click.stop="fetchIssueFilterOptions({ force: true })">筛选项加载失败，点击重试</button>
-              <div v-else-if="filteredStandardTagOptions.length === 0" class="search-select-empty">无匹配规范标签</div>
-            </div>
-          </div>
+          <InspectionFilterSelect v-model="filters.standardTags" multiple label="规范标签" :options="standardTagOptions"
+            :loading="issueFilterOptionsLoading && !issueFilterOptionsLoaded" :error="issueFilterOptionsError"
+            @open="ensureFilterOptions" @retry="fetchIssueFilterOptions({ force: true }).catch(() => {})" />
         </div>
         <div class="filter-item" :data-filter-state="filterFieldState('issueDescription')">
           <label>问题描述</label>
@@ -971,7 +864,9 @@ import { issuePhotoGallery } from '@/utils/photoPreview'
 import TableHorizontalNavigator from '@/components/TableHorizontalNavigator.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
 import { computed, nextTick, ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue'
+import InspectionFilterSelect from '@/components/InspectionFilterSelect.vue'
 import axios from 'axios'
+import { useInspectionPageSize } from '@/composables/useInspectionPageSize'
 import InspectionPhotoUpload from '@/components/InspectionPhotoUpload.vue'
 import {
   buildOptimisticAuditIssue,
@@ -1070,43 +965,16 @@ let issueFilterOptionsRequest = null
 let issueFilterOptionsAbortController = null
 let issueFetchSequence = 0
 let suppressNextIssuePageFetch = false
-const regionSelectRef = ref(null)
-const stationSelectRef = ref(null)
-const stationManagerSelectRef = ref(null)
-const inspectorSelectRef = ref(null)
-const inspectionTableSelectRef = ref(null)
-const standardTagsSelectRef = ref(null)
-const regionFilterInputRef = ref(null)
-const stationFilterInputRef = ref(null)
-const inspectorFilterInputRef = ref(null)
-const inspectionTableFilterInputRef = ref(null)
-const standardTagsFilterInputRef = ref(null)
 const editStandardSelectRef = ref(null)
 const tableCardRef = ref(null)
 const tableScrollRef = ref(null)
 const fullscreenOverlayHostRef = ref(null)
 const columnSettingsRef = ref(null)
 
-const dropdownVisible = ref({
-  region: false,
-  station: false,
-  stationManager: false,
-  inspector: false,
-  inspectionTableName: false,
-  standardTags: false
-})
-const filterSearch = ref({
-  region: '',
-  station: '',
-  inspector: '',
-  inspectionTableName: '',
-  standardTags: ''
-})
-
 const isMobileView = ref(window.matchMedia?.('(max-width: 768px)').matches ?? false)
 const showMobileFilters = ref(false)
 const page = ref(1)
-const pageSize = ref(isMobileView.value ? 5 : 20)
+const { pageSize, pageSizeOptions, startWithPageSize, pageSizeReady } = useInspectionPageSize('issues', isMobileView)
 const pageJumpInput = ref('')
 const listImagesReady = ref(false)
 let listImagesReadyTimer = null
@@ -1301,16 +1169,6 @@ const uniqueSortedOptions = (values) => {
   return [...new Set(values.map((item) => String(item || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
 }
 
-const filterOptionByKeyword = (options, keyword) => {
-  const normalized = normalizedKeyword(keyword)
-  return options.filter((item) => !normalized || normalizedKeyword(item).includes(normalized))
-}
-
-const getMultiFilterValues = (key) => {
-  const value = filters.value[key]
-  return Array.isArray(value) ? value : []
-}
-
 const filteredData = computed(() => list.value)
 
 const regionOptions = computed(() => uniqueSortedOptions(issueFilterOptions.value.regions))
@@ -1320,12 +1178,6 @@ const inspectorOptions = computed(() => uniqueSortedOptions(issueFilterOptions.v
 const inspectionTableOptions = computed(() => uniqueSortedOptions(issueFilterOptions.value.inspectionTables))
 const standardTagOptions = computed(() => uniqueSortedOptions(issueFilterOptions.value.standardTags))
 
-const filteredRegionOptions = computed(() => filterOptionByKeyword(regionOptions.value, filterSearch.value.region))
-const filteredStationOptions = computed(() => filterOptionByKeyword(stationOptions.value, filterSearch.value.station))
-const filteredStationManagerOptions = computed(() => filterOptionByKeyword(stationManagerOptions.value, filters.value.stationManager))
-const filteredInspectorOptions = computed(() => filterOptionByKeyword(inspectorOptions.value, filterSearch.value.inspector))
-const filteredStandardTagOptions = computed(() => filterOptionByKeyword(standardTagOptions.value, filterSearch.value.standardTags))
-
 const activeFilterCount = computed(() => filterSummaryFields.value.filter((item) => item.value).length)
 
 const issueFilterDraftDirty = computed(() => (
@@ -1333,7 +1185,6 @@ const issueFilterDraftDirty = computed(() => (
 ))
 
 
-const pageSizeOptions = computed(() => isMobileView.value ? [5, 10, 20] : [20, 50, 100])
 
 const totalPage = computed(() => Math.max(1, Math.ceil(totalRecords.value / pageSize.value)))
 
@@ -1644,6 +1495,7 @@ const filteredEditStandards = computed(() => {
 })
 
 watch(pageSize, () => {
+  if (!pageSizeReady.value) return
   if (page.value !== 1) {
     suppressNextIssuePageFetch = true
     page.value = 1
@@ -1810,7 +1662,6 @@ const startIssueFilter = async () => {
     suppressNextIssuePageFetch = true
     page.value = 1
   }
-  closeAllDropdowns()
   showMobileFilters.value = false
   await fetchIssues()
 }
@@ -1922,14 +1773,6 @@ const inspectorUserLabel = (item = {}) => {
 
 const resetFilters = () => {
   filters.value = createDefaultIssueFilters()
-  filterSearch.value = {
-    region: '',
-    station: '',
-    inspector: '',
-    inspectionTableName: '',
-    standardTags: ''
-  }
-  closeAllDropdowns()
   if (isMobileView.value) showMobileFilters.value = true
   showActionMessage('筛选条件已重置为当月，点击“开始筛选”后生效。', 'success')
 }
@@ -1954,14 +1797,6 @@ const filterMyTodayIssues = async () => {
     dateTo: formatLocalDate(),
     inspector: [inspector],
   }
-  filterSearch.value = {
-    region: '',
-    station: '',
-    inspector: '',
-    inspectionTableName: '',
-    standardTags: ''
-  }
-  closeAllDropdowns()
   showMobileFilters.value = false
   await startIssueFilter()
   showActionMessage('已筛选我今天检查的问题。', 'success')
@@ -2404,78 +2239,13 @@ const closeIssueFlowHistory = () => {
   }
 }
 
-const openFilterDropdown = (key) => {
-  dropdownVisible.value[key] = true
+const ensureFilterOptions = () => {
   if (!issueFilterOptionsLoaded.value && !issueFilterOptionsLoading.value) {
     fetchIssueFilterOptions().catch(() => {})
   }
 }
 
-const selectFilterOption = (key, value) => {
-  filters.value[key] = value
-  dropdownVisible.value[key] = false
-}
-
-const isMultiFilterSelected = (key, value) => {
-  return getMultiFilterValues(key).includes(value)
-}
-
-const toggleMultiFilter = (key, value) => {
-  const current = getMultiFilterValues(key)
-  filters.value[key] = current.includes(value)
-    ? current.filter((item) => item !== value)
-    : [...current, value]
-  filterSearch.value[key] = ''
-  dropdownVisible.value[key] = true
-}
-
-const removeMultiFilterValue = (key, value) => {
-  filters.value[key] = getMultiFilterValues(key).filter((item) => item !== value)
-}
-
-const focusMultiFilterInput = async (key) => {
-  openFilterDropdown(key)
-  await nextTick()
-  const refMap = {
-    region: regionFilterInputRef,
-    station: stationFilterInputRef,
-    inspector: inspectorFilterInputRef,
-    inspectionTableName: inspectionTableFilterInputRef,
-    standardTags: standardTagsFilterInputRef
-  }
-  refMap[key]?.value?.focus()
-}
-
-const closeAllDropdowns = () => {
-  dropdownVisible.value = {
-    region: false,
-    station: false,
-    stationManager: false,
-    inspector: false,
-    inspectionTableName: false,
-    standardTags: false
-  }
-}
-
 const handleClickOutside = (event) => {
-  if (regionSelectRef.value && !regionSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.region = false
-  }
-  if (stationSelectRef.value && !stationSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.station = false
-  }
-  if (stationManagerSelectRef.value && !stationManagerSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.stationManager = false
-  }
-  if (inspectorSelectRef.value && !inspectorSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.inspector = false
-  }
-  if (inspectionTableSelectRef.value && !inspectionTableSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.inspectionTableName = false
-  }
-  if (standardTagsSelectRef.value && !standardTagsSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.standardTags = false
-  }
   if (editStandardSelectRef.value && !editStandardSelectRef.value.contains(event.target)) {
     editStandardDropdownVisible.value = false
   }
@@ -2504,7 +2274,6 @@ const updateResponsiveState = () => {
   }
   if (nextIsMobile === isMobileView.value) return
   isMobileView.value = nextIsMobile
-  pageSize.value = nextIsMobile ? 5 : 20
 }
 
 const handleTableFullscreenKey = (event) => {
@@ -2519,7 +2288,7 @@ onMounted(() => {
   updateResponsiveState()
   window.addEventListener('resize', updateResponsiveState)
   document.addEventListener('fullscreenchange', handleTableFullscreenChange)
-  fetchIssues()
+  startWithPageSize(fetchIssues)
 })
 
 onBeforeUnmount(() => {
@@ -2665,86 +2434,6 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-.multi-search-select .multi-select-control {
-  min-height: 42px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid #d1d5db;
-  border-radius: 10px;
-  padding: 5px 8px;
-  background: #fff;
-  cursor: text;
-  box-sizing: border-box;
-}
-
-.multi-search-select .multi-select-control:focus-within {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
-}
-
-.multi-selected-values {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.multi-selected-values input {
-  flex: 1;
-  min-width: 96px;
-  height: 28px;
-  border: 0;
-  border-radius: 0;
-  padding: 0 4px;
-  box-shadow: none;
-  background: transparent;
-}
-
-.multi-selected-values input:focus {
-  outline: none;
-  box-shadow: none;
-}
-
-.multi-selected-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 4px 7px;
-  border-radius: 999px;
-  background: #e0f2fe;
-  color: #075985;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.multi-selected-chip button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(7, 89, 133, 0.12);
-  color: #075985;
-  cursor: pointer;
-}
-
-.multi-selected-count {
-  flex: 0 0 auto;
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 800;
-}
-
 .search-select-dropdown {
   position: absolute;
   top: calc(100% + 6px);
@@ -2778,58 +2467,10 @@ onBeforeUnmount(() => {
   background: #f8fafc;
 }
 
-.multi-select-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.multi-select-option.selected {
-  background: #eff6ff;
-}
-
-.multi-option-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 900;
-  background: #fff;
-}
-
-.multi-select-option.selected .multi-option-check {
-  border-color: #2563eb;
-  background: #dbeafe;
-}
-
 .search-select-empty {
   padding: 12px;
   color: #64748b;
   font-size: 13px;
-}
-
-.option-loading {
-  color: #2563eb;
-}
-
-.search-select-retry {
-  width: 100%;
-  padding: 12px;
-  border: none;
-  background: #fff7ed;
-  color: #c2410c;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.search-select-retry:hover {
-  background: #ffedd5;
 }
 
 .option-main {
@@ -2852,18 +2493,6 @@ onBeforeUnmount(() => {
   padding: 0 12px;
   font-size: 14px;
   box-sizing: border-box;
-}
-
-.filter-item .multi-selected-values input {
-  width: auto;
-  flex: 1;
-  min-width: 96px;
-  height: 28px;
-  border: 0;
-  border-radius: 0;
-  padding: 0 4px;
-  background: transparent;
-  box-shadow: none;
 }
 
 .filter-actions {

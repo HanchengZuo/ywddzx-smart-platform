@@ -1,60 +1,112 @@
 <template>
-  <div ref="root" class="search-select" :class="{ 'multi-search-select': multiple }" @focusout="closeOutside">
-    <div v-if="multiple" class="multi-select-control" @click="input?.focus()">
-      <div class="multi-selected-values">
-        <span v-for="value in modelValue" :key="value" class="multi-selected-chip">{{ value }}<button type="button" :aria-label="`移除${value}`" @click.stop="choose(value)">×</button></span>
-        <input ref="input" v-model="search" :aria-label="label" :placeholder="modelValue.length ? `继续搜索${label}` : `搜索并多选${label}`" :aria-expanded="open" @focus="open = true" @input="open = true" @keydown.esc.stop="open = false" />
-      </div>
-      <span v-if="modelValue.length" class="multi-selected-count">已选 {{ modelValue.length }}</span>
-    </div>
-    <input v-else ref="input" :value="modelValue" :aria-label="label" :placeholder="`搜索或选择${label}`" :aria-expanded="open" @input="emit('update:modelValue', $event.target.value); open = true" @focus="open = true" @keydown.esc.stop="open = false" />
-    <div v-if="open" class="search-select-dropdown">
-      <button v-for="option in visibleOptions" :key="option" type="button" class="search-select-option" :class="{ 'multi-select-option': multiple, selected: multiple && modelValue.includes(option) }" @mousedown.prevent @click="choose(option)">
-        <span v-if="multiple" class="multi-option-check">{{ modelValue.includes(option) ? '✓' : '' }}</span><span class="option-main">{{ option }}</span>
-      </button>
-      <div v-if="loading" class="search-select-empty option-loading">正在加载{{ label }}...</div>
-      <button v-else-if="error" type="button" class="search-select-retry" @mousedown.prevent @click="emit('retry')">筛选项加载失败，点击重试</button>
-      <div v-else-if="!visibleOptions.length" class="search-select-empty">无匹配{{ label }}</div>
-    </div>
+  <div class="inspection-select">
+    <ElSelect v-if="multiple" :id="id" ref="select" :model-value="modelValue" multiple filterable clearable
+      collapse-tags collapse-tags-tooltip :reserve-keyword="false" :aria-label="label"
+      :placeholder="placeholder || '搜索并多选' + label" :loading="loading" loading-text="正在加载…"
+      :filter-method="filter" popper-class="inspection-options" no-match-text="无匹配选项" no-data-text="暂无选项"
+      @visible-change="toggle" @update:model-value="emit('update:modelValue', $event)">
+      <template v-if="groups">
+        <ElOptionGroup v-for="group in visibleGroups" :key="group.label" :label="group.label">
+          <ElOption v-for="option in group.options" :key="option.value" :label="option.value" :value="option.value">
+            {{ option.label }}
+          </ElOption>
+        </ElOptionGroup>
+      </template>
+      <template v-else>
+        <ElOption v-for="value in matches" :key="value" :label="value" :value="value" />
+      </template>
+      <template #footer>
+        <div class="options-footer">
+          <button type="button" :disabled="!modelValue.length" @click="emit('update:modelValue', [])">清空</button>
+          <span>已选 {{ modelValue.length }} 项</span>
+          <button type="button" @click="select.blur()">完成</button>
+        </div>
+      </template>
+    </ElSelect>
+    <ElAutocomplete v-else ref="autocomplete" :model-value="modelValue" clearable :aria-label="label"
+      :placeholder="placeholder || '搜索或选择' + label" :fetch-suggestions="suggest" :debounce="100"
+      popper-class="inspection-options" @focus="focused = true; emit('open')" @blur="focused = false"
+      @select="emit('select', $event.value)"
+      @update:model-value="emit('update:modelValue', $event)" />
+    <button v-if="error" type="button" class="retry" @click="emit('retry')">筛选项加载失败，点击重试</button>
   </div>
 </template>
+
 <script setup>
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { ElAutocomplete, ElSelect, ElOption, ElOptionGroup } from 'element-plus'
+import 'element-plus/es/components/autocomplete/style/css'
+import 'element-plus/es/components/select/style/css'
 import { pinyin } from 'pinyin-pro'
-const props = defineProps({ modelValue: { type: [Array, String], required: true }, options: { type: Array, default: () => [] }, multiple: Boolean, label: { type: String, required: true }, loading: Boolean, error: String })
-const emit = defineEmits(['update:modelValue', 'retry'])
-const search = ref(''), open = ref(false), input = ref(null), root = ref(null)
-const indexedOptions = computed(() => props.options.map(value => ({ value, search: `${value} ${pinyin(value, { toneType: 'none', separator: '' })} ${pinyin(value, { pattern: 'first', toneType: 'none', separator: '' })}`.toLowerCase() })))
-const visibleOptions = computed(() => {
-  const query = String(props.multiple ? search.value : props.modelValue).trim().toLowerCase()
-  return indexedOptions.value.filter(option => option.search.includes(query)).map(option => option.value)
+
+const props = defineProps({
+  modelValue: { type: [Array, String], required: true },
+  options: { type: Array, default: () => [] },
+  groups: Array,
+  multiple: Boolean,
+  label: { type: String, required: true },
+  placeholder: String,
+  id: String,
+  loading: Boolean,
+  error: String,
 })
-function choose(value) {
-  if (props.multiple) emit('update:modelValue', props.modelValue.includes(value) ? props.modelValue.filter(item => item !== value) : [...props.modelValue, value])
-  else { emit('update:modelValue', value); open.value = false }
+const emit = defineEmits(['update:modelValue', 'retry', 'open', 'select'])
+const query = ref('')
+const autocomplete = ref(null)
+const focused = ref(false)
+const select = ref(null)
+const normalize = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu, '')
+function index(value) {
+  const options = { toneType: 'none', separator: '', nonZh: 'consecutive' }
+  return [value, pinyin(value, options), pinyin(value, { ...options, pattern: 'first' })].map(normalize)
 }
-function closeOutside(event) { if (!root.value?.contains(event.relatedTarget)) open.value = false }
-function pointerOutside(event) { if (!root.value?.contains(event.target)) open.value = false }
-onMounted(() => document.addEventListener('pointerdown', pointerOutside))
-onBeforeUnmount(() => document.removeEventListener('pointerdown', pointerOutside))
+const indexed = computed(() => props.options.map(value => ({ value, terms: index(value) })))
+const matches = computed(() => query.value
+  ? indexed.value.filter(row => row.terms.some(term => term.includes(query.value))).map(row => row.value)
+  : props.options)
+const visibleGroups = computed(() => {
+  if (!query.value) return props.groups
+  return props.groups.map(group => ({
+    ...group,
+    options: group.options.filter(option => index(group.label + ' ' + option.label).some(term => term.includes(query.value))),
+  })).filter(group => group.options.length)
+})
+
+function filter(value) { query.value = normalize(value) }
+function toggle(open) {
+  filter('')
+  if (open) emit('open')
+}
+function suggest(value, done) {
+  filter(value)
+  done(matches.value.map(value => ({ value })))
+}
+watch(() => props.options, () => {
+  if (focused.value) autocomplete.value?.getData(props.modelValue)
+}, { flush: 'post' })
 </script>
+
 <style scoped>
-.search-select { position:relative; min-width:0; }
-.search-select input { width:100%; height:42px; box-sizing:border-box; border:1px solid #d1d5db; border-radius:10px; padding:0 12px; font-size:14px; }
-.multi-select-control { min-height:42px; width:100%; display:flex; align-items:center; gap:8px; border:1px solid #d1d5db; border-radius:10px; padding:5px 8px; background:#fff; cursor:text; box-sizing:border-box; }
-.multi-select-control:focus-within { border-color:#2563eb; box-shadow:0 0 0 3px rgba(37,99,235,.12); }
-.multi-selected-values { flex:1; display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0; }
-.multi-selected-values input { flex:1; min-width:96px; width:auto; height:28px; border:0; border-radius:0; padding:0 4px; background:transparent; outline:none; }
-.multi-selected-chip { display:inline-flex; align-items:center; gap:4px; max-width:100%; padding:4px 7px; border-radius:999px; background:#e0f2fe; color:#075985; font-size:12px; font-weight:800; overflow-wrap:anywhere; }
-.multi-selected-chip button { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:16px; height:16px; border:0; border-radius:50%; background:rgba(7,89,133,.12); color:#075985; cursor:pointer; }
-.multi-selected-count { flex:0 0 auto; padding:3px 7px; border-radius:999px; background:#f1f5f9; color:#475569; font-size:12px; font-weight:800; }
-.search-select-dropdown { position:absolute; top:calc(100% + 6px); left:0; right:0; max-height:240px; overflow-y:auto; background:#fff; border:1px solid #dbe4ee; border-radius:14px; box-shadow:0 14px 30px rgba(15,23,42,.12); z-index:200; }
-.search-select-option { width:100%; display:block; padding:10px 12px; border:0; cursor:pointer; border-bottom:1px solid #eef2f7; background:#fff; text-align:left; }
-.search-select-option:last-child { border-bottom:none; }.search-select-option:hover { background:#f8fafc; }
-.multi-select-option { display:flex; align-items:center; gap:8px; }.multi-select-option.selected { background:#eff6ff; }
-.multi-option-check { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:18px; height:18px; border-radius:6px; border:1px solid #cbd5e1; color:#2563eb; font-size:12px; font-weight:900; background:#fff; }
-.selected .multi-option-check { border-color:#2563eb; background:#dbeafe; }
-.search-select-empty { padding:12px; color:#64748b; font-size:13px; }.option-loading { color:#2563eb; }.option-main { font-size:14px; color:#0f172a; }
-.search-select-retry { width:100%; padding:12px; border:0; background:#fff7ed; color:#c2410c; font-size:13px; text-align:left; cursor:pointer; }
-@media(max-width:768px) { .search-select input { font-size:16px; height:46px; }.multi-selected-values input { height:28px; }.multi-select-control { min-height:46px; } }
+.inspection-select {
+  min-width: 0; width: 100%; --el-color-primary: #087f82; --el-border-radius-base: 11px;
+  --el-border-color: #cbd9e7; --el-text-color-regular: #193953; --el-text-color-placeholder: #78899e;
+}
+.inspection-select :deep(.el-select__wrapper), .inspection-select :deep(.el-input__wrapper) {
+  min-height: 44px; box-sizing: border-box; padding-inline: 12px;
+}
+.inspection-select :deep(.el-autocomplete) { width: 100%; }
+.inspection-select :deep(.el-tag) { background: #e8f4f8; color: #115f74; font-weight: 600; }
+.retry { padding: 6px; border: 0; background: transparent; color: #a63f22; cursor: pointer; }
+.options-footer { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #526882; }
+.options-footer button { color: #07676b; background: #e8f6f6; padding: 7px 13px; border-radius: 8px; border: 0; cursor: pointer; font-weight: 600; }
+.options-footer button:disabled { color: #78899e; background: #f2f5f8; }
+:global(.inspection-options.el-popper) { --el-color-primary: #087f82; max-width: calc(100vw - 20px); border-radius: 12px; }
+:global(.inspection-options .el-select-dropdown__item), :global(.inspection-options .el-autocomplete-suggestion li) {
+  min-height: 38px; height: auto; line-height: 1.5; padding-block: 9px; white-space: normal; overflow-wrap: anywhere;
+}
+:global(.inspection-options .el-select-group__title) { color: #224764; background: #f1f6fb; font-weight: 700; white-space: normal; }
+@media (max-width: 768px) {
+  .inspection-select :deep(input) { font-size: 16px; }
+  .inspection-select :deep(.el-select__wrapper), .inspection-select :deep(.el-input__wrapper) { min-height: 46px; }
+}
 </style>

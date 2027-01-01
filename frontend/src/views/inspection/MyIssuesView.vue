@@ -114,32 +114,12 @@
       <div v-if="currentRole === 'station_manager'" class="filter-grid">
         <div class="filter-item" :data-filter-state="filterFieldState('region')">
           <label>站点所属地</label>
-          <div class="search-select" ref="regionSelectRef">
-            <input v-model="filters.region" placeholder="搜索或选择站点所属地" @focus="openFilterDropdown('region')"
-              @input="openFilterDropdown('region')" />
-            <div v-if="dropdownVisible.region" class="search-select-dropdown">
-              <div v-for="option in filteredRegionOptions" :key="option" class="search-select-option"
-                @click="selectFilterOption('region', option)">
-                <div class="option-main">{{ option }}</div>
-              </div>
-              <div v-if="filteredRegionOptions.length === 0" class="search-select-empty">无匹配站点所属地</div>
-            </div>
-          </div>
+          <InspectionFilterSelect v-model="filters.region" label="站点所属地" :options="regionOptions" />
         </div>
 
         <div class="filter-item" :data-filter-state="filterFieldState('station')">
           <label>站点名称</label>
-          <div class="search-select" ref="stationSelectRef">
-            <input v-model="filters.station" placeholder="搜索或选择站点名称" @focus="openFilterDropdown('station')"
-              @input="openFilterDropdown('station')" />
-            <div v-if="dropdownVisible.station" class="search-select-dropdown">
-              <div v-for="option in filteredStationOptions" :key="option" class="search-select-option"
-                @click="selectFilterOption('station', option)">
-                <div class="option-main">{{ option }}</div>
-              </div>
-              <div v-if="filteredStationOptions.length === 0" class="search-select-empty">无匹配站点名称</div>
-            </div>
-          </div>
+          <InspectionFilterSelect v-model="filters.station" label="站点名称" :options="stationOptions" @select="rememberMobileStationFilter" />
         </div>
 
         <div class="filter-item" :data-filter-state="filterFieldState('inspectionTableName')">
@@ -155,9 +135,7 @@
       <div v-else class="filter-grid">
         <div v-for="[key, label] in visibleReviewFilterDefinitions" :key="key" class="filter-item" :data-filter-key="key" :data-filter-state="filterFieldState(key)">
           <label :for="isQueueId(key) ? 'queue-' + key : undefined">{{ label }}</label>
-          <div v-if="key === 'dateRange'" class="review-date-range">
-            <input v-model="filters.dateFrom" type="date" aria-label="开始日期" /><span>至</span><input v-model="filters.dateTo" type="date" aria-label="结束日期" />
-          </div>
+          <DateRangePicker v-if="key === 'dateRange'" v-model:date-from="filters.dateFrom" v-model:date-to="filters.dateTo" aria-label="检查时间范围" />
           <ChecklistModeFilter v-else-if="key === 'checklistMode'" v-model="filters.checklistMode" @clear-tables="filters.inspectionTableName = []" />
           <ChecklistVersionSelect v-else-if="key === 'inspectionTableName'" v-model="filters[key]" :mode="filters.checklistMode" :options="inspectionTableOptions" />
           <select v-else-if="key === 'rectificationResult'" v-model="filters.rectificationResult" aria-label="站点整改结果">
@@ -166,7 +144,7 @@
             <option value="站级无法整改">站级无法整改</option>
           </select>
           <template v-else-if="isMobileReview && key === 'station'">
-            <FilterMultiSelect v-model="filters.station" :options="stationOptions" placeholder="搜索并多选站点名称"
+            <InspectionFilterSelect multiple label="站点名称" v-model="filters.station" :options="stationOptions" placeholder="搜索并多选站点名称"
               @focusin="cancelReviewLocation" />
             <div v-if="!notificationIssueId" class="review-station-location">
               <span role="status">{{ reviewLocationHint }}</span>
@@ -175,7 +153,7 @@
               </InspectionButton>
             </div>
           </template>
-          <FilterMultiSelect v-else-if="reviewMultiOptions[key]" v-model="filters[key]" :options="reviewMultiOptions[key]" :placeholder="isMobileReview ? '搜索并多选' + label : undefined" />
+          <InspectionFilterSelect v-else-if="reviewMultiOptions[key]" multiple :label="label" v-model="filters[key]" :options="reviewMultiOptions[key]" :placeholder="isMobileReview ? '搜索并多选' + label : undefined" />
           <template v-else-if="key === 'keyword'">
             <input id="review-keyword" v-model="filters.keyword" type="search" placeholder="搜索规范详情、问题描述、整改说明等" maxlength="1000" enterkeyhint="search" aria-label="关键词搜索" aria-describedby="review-keyword-hint" @keydown.enter.prevent="!$event.isComposing && !loading && applyFilters()" />
             <small id="review-keyword-hint" class="queue-hint">多个关键词用空格分隔，可跨字段匹配。</small>
@@ -282,7 +260,7 @@
               <span>问题照片</span>
             </button>
 
-            <button v-if="isReviewQueue && item.rectification_photo" class="mobile-image-btn"
+            <button v-if="item.rectification_photo" class="mobile-image-btn"
               type="button" @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片', item)">
               <img :src="resolveImage(item.rectification_photo)" class="mobile-thumb" alt="整改照片" />
               <span>整改照片</span>
@@ -603,7 +581,7 @@
             <span>整改结果：{{ rectificationResultLabel(actionDrawer.item.rectification_result) }} · {{ actionDrawer.item.rectification_at || '时间未记录' }}</span>
             <span>整改说明：{{ actionDrawer.item.rectification_note || '未填写' }}</span>
             <button v-if="actionDrawer.item.rectification_photo" class="drawer-photo-trigger" type="button"
-              @click="preview(resolveImage(actionDrawer.item.rectification_photo), '整改照片')">
+              @click="preview(resolveImage(actionDrawer.item.rectification_photo), '整改照片', actionDrawer.item)">
               <img :src="resolveImage(actionDrawer.item.rectification_photo)" class="drawer-preview-thumb" alt="整改照片，点击放大" />
             </button>
           </div>
@@ -643,7 +621,7 @@
             <div v-if="shouldShowRectificationPhotoUpload" class="form-item">
               <label for="rectification-photo-upload">整改照片 <span class="required-field-tag">必填</span></label>
               <button v-if="actionForm.rectificationPhotoPreview && !actionForm.rectificationPhotoFile"
-                type="button" class="drawer-photo-trigger" @click="preview(actionForm.rectificationPhotoPreview, '整改照片')">
+                type="button" class="drawer-photo-trigger" @click="preview(actionForm.rectificationPhotoPreview, '整改照片', actionDrawer.item)">
                 <img :src="actionForm.rectificationPhotoPreview" alt="当前整改照片" class="drawer-preview-thumb" />
               </button>
               <InspectionPhotoUpload v-model="actionForm.rectificationPhotoFile" id-prefix="rectification-photo"
@@ -740,7 +718,7 @@ import InspectionPhotoPreview from '../../components/InspectionPhotoPreview.vue'
 import { issuePhotoGallery } from '@/utils/photoPreview'
 import WorkflowDeadline from '../../components/WorkflowDeadline.vue'
 import { isUnableRectification, rectificationResultLabel, isReviewReturned, reviewOptionsFor, reviewOptionLabel, reviewAllowsPhoto, rectificationDraftFor, rectificationReturnKind, rectificationReturnNotices } from '../../utils/issueWorkflow'
-import FilterMultiSelect from '../../components/FilterMultiSelect.vue'
+import DateRangePicker from '@/components/DateRangePicker.vue'
 import {
   reviewFilterDefinitions, mobileReviewFilterDefinitions, mobileReviewFilters, emptyReviewFilters,
   matchesMyIssue, reviewRequestParams, emptyRectificationFilters, standardIdSelections
@@ -753,7 +731,9 @@ import { buildFilterSummary } from '@/utils/filterSummary'
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { captureIssueListPosition, restoreIssueListPosition } from '@/utils/myIssueViewport'
 import { createTableFullscreen } from '@/utils/tableFullscreen'
+import InspectionFilterSelect from '@/components/InspectionFilterSelect.vue'
 import axios from 'axios'
+import { useInspectionPageSize } from '@/composables/useInspectionPageSize'
 import IssueStandardIds from '@/components/IssueStandardIds.vue'
 import IssueStandardDialog from '@/components/IssueStandardDialog.vue'
 
@@ -843,16 +823,7 @@ const issueStatusLabel = (item) => item?.appeal_rejected ? '申诉驳回 · 待�
 const issueStatusClass = (item) => isReturnedForRectification(item) ? 'status-tag returned' : statusClass(item?.status)
 const returnNotices = computed(() => rectificationReturnNotices(issues.value))
 const returnedRectificationCount = computed(() => returnNotices.value.reduce((total, notice) => total + notice.count, 0))
-const regionSelectRef = ref(null)
-const stationSelectRef = ref(null)
-const inspectionTableSelectRef = ref(null)
 const columnSettingsRef = ref(null)
-
-const dropdownVisible = ref({
-  region: false,
-  station: false,
-  inspectionTableName: false
-})
 
 const filters = ref(currentRole.value === 'station_manager' ? emptyRectificationFilters() : emptyReviewFilters())
 const notificationIssueId = ref('')
@@ -998,8 +969,6 @@ const reviewMultiOptions = computed(() => ({
   region: regionOptions.value, station: stationOptions.value, inspectionTableName: inspectionTableOptions.value,
   inspector: uniqueSortedOptions(isReviewQueue.value ? serverOptions.value.inspectors || [] : issues.value.map(item => item.inspector))
 }))
-const filteredRegionOptions = computed(() => filterOptionByKeyword(regionOptions.value, filters.value.region))
-const filteredStationOptions = computed(() => filterOptionByKeyword(stationOptions.value, filters.value.station))
 
 
 const filterSummaryFields = computed(() => buildFilterSummary(
@@ -1010,10 +979,9 @@ const filterFieldState = (key) => filterSummaryFields.value.find((item) => item.
 
 const activeFilterCount = computed(() => filterSummaryFields.value.filter((item) => item.value).length)
 
-const pageSizeOptions = computed(() => isMobileView.value ? [5, 10, 20] : [20, 50, 100])
+const { pageSize, pageSizeOptions, startWithPageSize } = useInspectionPageSize(props.queue, isMobileView)
 
 const page = ref(1)
-const pageSize = ref(20)
 
 const totalPage = computed(() => Math.max(1, Math.ceil(resultTotal.value / pageSize.value)))
 
@@ -1056,16 +1024,11 @@ watch(totalPage, (value) => {
   }
 })
 
-const normalizedKeyword = (value) => String(value || '').trim().toLowerCase()
 
 const uniqueSortedOptions = (values) => {
   return [...new Set(values.map((item) => String(item || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
 }
 
-const filterOptionByKeyword = (options, keyword) => {
-  const normalized = normalizedKeyword(keyword)
-  return options.filter((item) => !normalized || normalizedKeyword(item).includes(normalized))
-}
 
 const saveMyIssueColumnVisibility = () => {
   localStorage.setItem(MY_ISSUES_COLUMNS_STORAGE_KEY, JSON.stringify(myIssueColumnVisibility.value))
@@ -1193,7 +1156,6 @@ const resetFilters = () => {
   if (isMobileView.value) {
     localStorage.removeItem(getMobileStationStorageKey())
   }
-  closeAllDropdowns()
 }
 
 const prevPage = () => {
@@ -1217,7 +1179,7 @@ const previewState = ref({
 })
 
 const preview = (url, title, item = null) => {
-  const visible = isMobileView.value ? (key) => key === 'issue_photo' || isReviewQueue.value : isMyIssueColumnVisible
+  const visible = isMobileView.value ? (key) => key !== 'review_photo' || isReviewQueue.value : isMyIssueColumnVisible
   previewState.value = {
     visible: true,
     url,
@@ -1237,36 +1199,7 @@ const closePreview = () => {
 const standardDialog = ref(null)
 const openStandardDetail = (item, card) => standardDialog.value.open(item, card)
 
-const openFilterDropdown = (key) => {
-  dropdownVisible.value[key] = true
-}
-
-const selectFilterOption = (key, value) => {
-  filters.value[key] = value
-  dropdownVisible.value[key] = false
-  if (key === 'station') {
-    rememberMobileStationFilter(value)
-  }
-}
-
-const closeAllDropdowns = () => {
-  dropdownVisible.value = {
-    region: false,
-    station: false,
-    inspectionTableName: false
-  }
-}
-
 const handleClickOutside = (event) => {
-  if (regionSelectRef.value && !regionSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.region = false
-  }
-  if (stationSelectRef.value && !stationSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.station = false
-  }
-  if (inspectionTableSelectRef.value && !inspectionTableSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.inspectionTableName = false
-  }
   if (columnSettingsRef.value && !columnSettingsRef.value.contains(event.target)) {
     columnSettingsOpen.value = false
   }
@@ -1749,7 +1682,6 @@ const updateResponsiveState = () => {
   if (!nextIsMobile) cancelReviewLocation()
   isMobileView.value = nextIsMobile
   if (nextIsMobile && tableFullscreen.value) exitTableFullscreen()
-  pageSize.value = nextIsMobile ? 5 : 20
   if (nextIsMobile) {
     restoreMobileStationFilter()
   }
@@ -1763,10 +1695,12 @@ onMounted(() => {
   focusNotifiedReview(route.query.issue_id)
   window.addEventListener('resize', updateResponsiveState)
   appliedFilters.value = JSON.parse(JSON.stringify(filters.value))
-  initialized = true
-  fetchMyIssues()
+  startWithPageSize(() => {
+    initialized = true
+    fetchMyIssues()
+    locateReviewStation()
+  })
   fetchReviewOptions()
-  locateReviewStation()
 })
 
 onBeforeUnmount(() => {
@@ -1853,8 +1787,6 @@ onBeforeUnmount(() => {
 .queue-progress .empty-state-orb { flex: 0 0 30px; width: 30px; height: 30px; margin: 0; }
 .queue-progress p { margin: 4px 0 0; color: #64748b; font-size: 13px; }
 .action-stack { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-.review-date-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.review-date-range input { flex: 1 1 120px; min-width: 0; width: 100%; }
 
 /* --- Consistent page shell and card styles --- */
 .page-shell {
@@ -1963,53 +1895,6 @@ onBeforeUnmount(() => {
 .filter-item-wide {
   grid-column: span 2;
   min-width: 0;
-}
-
-.search-select {
-  position: relative;
-}
-
-.search-select input {
-  width: 100%;
-}
-
-.search-select-dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  max-height: 240px;
-  overflow-y: auto;
-  background: #fff;
-  border: 1px solid #dbe4ee;
-  border-radius: 14px;
-  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.12);
-  z-index: 200;
-}
-
-.search-select-option {
-  padding: 10px 12px;
-  cursor: pointer;
-  border-bottom: 1px solid #eef2f7;
-}
-
-.search-select-option:last-child {
-  border-bottom: none;
-}
-
-.search-select-option:hover {
-  background: #f8fafc;
-}
-
-.search-select-empty {
-  padding: 12px;
-  color: #64748b;
-  font-size: 13px;
-}
-
-.option-main {
-  font-size: 14px;
-  color: #0f172a;
 }
 
 .filter-item label,

@@ -59,18 +59,16 @@ test('mobile reset clears visible fields only; desktop and station-manager reset
   for (const [mobile, role] of [[true, 'supervisor'], [false, 'supervisor'], [false, 'station_manager']]) {
     const initial = { ...emptyReviewFilters(), id: '18', standardId: '100', internalStandardId: 'CS2', station: ['杨思'], checklistMode: 'offline', inspectionTableName: ['现场表'], keyword: '接地' }
     const filters = { value: initial }
-    let closed = 0
     let removed = 0
     action('resetFilters', 'prevPage', {
       filters, isMobileReview: { value: mobile }, currentRole: { value: role },
       isMobileView: { value: mobile }, emptyReviewFilters, emptyRectificationFilters,
-      closeAllDropdowns: () => closed++, getMobileStationStorageKey: () => 'station-filter',
+      getMobileStationStorageKey: () => 'station-filter',
       localStorage: { removeItem: key => { assert.equal(key, 'station-filter'); removed++ } },
     })
     const expected = mobile ? emptyReviewFilters()
       : role === 'station_manager' ? emptyRectificationFilters() : emptyReviewFilters()
     assert.deepEqual(plain(filters.value), expected)
-    assert.equal(closed, 1)
     assert.equal(removed, mobile ? 1 : 0)
   }
 })

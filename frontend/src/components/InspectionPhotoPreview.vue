@@ -2,6 +2,7 @@
   <Teleport :to="teleportTarget">
     <div class="photo-viewer-host" @keydown.esc.stop.prevent="hide" @click.stop>
       <div ref="container" @error.capture="showLoadError"></div>
+      <PhotoComparison v-if="pair" :images="pair" />
       <span v-if="failed" class="photo-viewer-error" role="alert">图片加载失败，请关闭后重试。</span>
     </div>
   </Teleport>
@@ -10,7 +11,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useViewer } from 'v-viewer'
-import { lockPhotoPreviewScroll } from '@/utils/photoPreview'
+import { lockPhotoPreviewScroll, rectificationPair } from '@/utils/photoPreview'
+import PhotoComparison from './PhotoComparison.vue'
 
 const props = defineProps({
   url: { type: String, required: true },
@@ -29,6 +31,7 @@ const images = computed(() =>
     ? props.images
     : [{ src: props.url, alt: props.title }],
 )
+const pair = computed(() => rectificationPair(images.value))
 const labels = {
   mix: '关闭图片预览',
   prev: '上一张',
@@ -60,6 +63,7 @@ const { show, hide, destroy } = useViewer({
   images,
   options: () => ({
     container: container.value,
+    focus: !pair.value,
     title: (image) => image.alt,
     navbar: images.value.length > 1,
     navigation: images.value.length > 1,

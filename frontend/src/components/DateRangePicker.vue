@@ -1,318 +1,131 @@
 <template>
-  <div ref="pickerRef" class="date-range-picker">
-    <div
-      class="date-range-trigger"
-      :class="{ active: hasValue, open: panelOpen }"
-      role="button"
-      tabindex="0"
-      :aria-label="ariaLabel"
-      @click="togglePanel"
-      @keydown.enter.prevent="togglePanel"
-      @keydown.space.prevent="togglePanel"
-    >
-      <span :class="{ placeholder: !hasValue }">{{ displayText }}</span>
-      <button
-        v-if="hasValue"
-        class="date-range-clear"
-        type="button"
-        aria-label="清空日期范围"
-        @click.stop="clearRange"
-      >
-        ×
-      </button>
-    </div>
-
-    <div v-if="panelOpen" class="date-range-panel">
-      <div class="date-range-panel-head">
-        <strong>选择日期范围</strong>
-        <span>开始和结束日期都可自由选择</span>
-      </div>
-
-      <div class="date-range-fields">
-        <label>
-          <span>开始日期</span>
-          <input v-model="draftFrom" type="date" />
-        </label>
-        <label>
-          <span>结束日期</span>
-          <input v-model="draftTo" type="date" />
-        </label>
-      </div>
-
-      <div class="date-range-actions">
-        <button class="secondary" type="button" @click="clearRange">清空</button>
-        <button class="primary" type="button" @click="applyRange">确定</button>
-      </div>
-    </div>
+  <div class="date-range-picker">
+    <ElConfigProvider :locale="zhCn">
+      <ElPopover v-model:visible="open" trigger="click" placement="bottom-start" :persistent="false"
+        width="min(348px, calc(100vw - 24px))" popper-class="inspection-calendar" @before-enter="begin">
+        <template #reference>
+          <button type="button" class="date-range-trigger" :class="{ filled: hasValue }" :aria-expanded="open"
+            :aria-label="ariaLabel + '：' + displayText" @keydown.esc="open = false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>
+            </svg>
+            <span>{{ displayText }}</span>
+          </button>
+        </template>
+        <div class="calendar-body" @keydown.esc.stop="open = false">
+          <div class="shortcuts">
+            <button v-for="(name, index) in ['今天', '近7天', '本月', '上月']" :key="name" type="button"
+              @click="shortcut(index)">{{ name }}</button>
+          </div>
+          <div class="boundaries">
+            <div v-for="(name, index) in ['开始日期', '结束日期']" :key="name" :class="{ active: end === index }">
+              <button type="button" :aria-pressed="end === index" :aria-label="name + (draft[index] || '不限')"
+                @click="end = index">{{ draft[index] || name }}</button>
+              <button v-if="draft[index]" type="button" :aria-label="'清空' + name" @click="draft[index] = ''; end = index">×</button>
+            </div>
+          </div>
+          <ElDatePickerPanel :key="end" type="date" :model-value="draft[end] || null" value-format="YYYY-MM-DD"
+            :default-value="startMonth" :cell-class-name="highlight" @update:model-value="choose" />
+          <footer>
+            <button type="button" @click="apply('', '')">清空</button>
+            <button type="button" @click="open = false">取消</button>
+            <button class="confirm" type="button" @click="apply(...draft)">确定</button>
+          </footer>
+        </div>
+      </ElPopover>
+    </ElConfigProvider>
+    <button v-if="hasValue" type="button" class="clear" aria-label="清空日期范围" @click="apply('', '')">×</button>
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import { ElConfigProvider, ElDatePickerPanel, ElPopover } from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import 'element-plus/es/components/date-picker/style/css'
+import 'element-plus/es/components/popover/style/css'
 
 const props = defineProps({
-  dateFrom: {
-    type: String,
-    default: ''
-  },
-  dateTo: {
-    type: String,
-    default: ''
-  },
-  placeholder: {
-    type: String,
-    default: '选择日期范围'
-  },
-  ariaLabel: {
-    type: String,
-    default: '选择日期范围'
-  }
+  dateFrom: { type: String, default: '' },
+  dateTo: { type: String, default: '' },
+  placeholder: { type: String, default: '选择日期范围' },
+  ariaLabel: { type: String, default: '选择日期范围' },
 })
-
 const emit = defineEmits(['update:dateFrom', 'update:dateTo', 'change'])
-
-const pickerRef = ref(null)
-const panelOpen = ref(false)
-const draftFrom = ref(props.dateFrom)
-const draftTo = ref(props.dateTo)
-
+const open = ref(false)
+const draft = ref(['', ''])
+const end = ref(0)
 const hasValue = computed(() => Boolean(props.dateFrom || props.dateTo))
 const displayText = computed(() => {
-  if (props.dateFrom && props.dateTo) {
-    return props.dateFrom === props.dateTo
-      ? props.dateFrom
-      : `${props.dateFrom} 至 ${props.dateTo}`
-  }
-  if (props.dateFrom) return `${props.dateFrom} 起`
-  if (props.dateTo) return `截至 ${props.dateTo}`
-  return props.placeholder
+  const { dateFrom: a, dateTo: b } = props
+  if (a && b) return a === b ? a : a + ' 至 ' + b
+  return a ? a + ' 起' : b ? '截至 ' + b : props.placeholder
+})
+const startMonth = computed(() => {
+  const value = draft.value[0] || draft.value[1]
+  return value ? new Date(value + 'T00:00:00') : new Date()
 })
 
-const syncDraft = () => {
-  draftFrom.value = props.dateFrom
-  draftTo.value = props.dateTo
+function begin() {
+  draft.value = [props.dateFrom, props.dateTo]
+  end.value = 0
 }
-
-watch(
-  () => [props.dateFrom, props.dateTo],
-  syncDraft
-)
-
-const togglePanel = () => {
-  syncDraft()
-  panelOpen.value = !panelOpen.value
+function localDate(date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-')
 }
-
-const closePanel = () => {
-  panelOpen.value = false
+function highlight(date) {
+  const day = localDate(date)
+  const [a, b] = draft.value
+  if (day === a || day === b) return 'endpoint'
+  return a && b && ((a < day && day < b) || (b < day && day < a)) ? 'between' : ''
 }
-
-const emitRange = (dateFrom, dateTo) => {
+function choose(value) {
+  draft.value[end.value] = value || ''
+  end.value = 1 - end.value
+}
+function shortcut(index) {
+  const now = new Date()
+  const year = now.getFullYear(), month = now.getMonth()
+  const from = [now, new Date(year, month, now.getDate() - 6), new Date(year, month, 1), new Date(year, month - 1, 1)][index]
+  const to = index === 3 ? new Date(year, month, 0) : now
+  apply(localDate(from), localDate(to))
+}
+function apply(a, b) {
+  const [dateFrom, dateTo] = a && b && a > b ? [b, a] : [a, b]
   emit('update:dateFrom', dateFrom)
   emit('update:dateTo', dateTo)
   emit('change', { dateFrom, dateTo })
+  open.value = false
 }
-
-const applyRange = () => {
-  let nextFrom = String(draftFrom.value || '').trim()
-  let nextTo = String(draftTo.value || '').trim()
-  if (nextFrom && nextTo && nextFrom > nextTo) {
-    ;[nextFrom, nextTo] = [nextTo, nextFrom]
-  }
-  emitRange(nextFrom, nextTo)
-  closePanel()
-}
-
-const clearRange = () => {
-  draftFrom.value = ''
-  draftTo.value = ''
-  emitRange('', '')
-  closePanel()
-}
-
-const handleDocumentClick = (event) => {
-  if (!panelOpen.value) return
-  if (pickerRef.value?.contains(event.target)) return
-  closePanel()
-}
-
-const handleKeydown = (event) => {
-  if (event.key === 'Escape') closePanel()
-}
-
-onMounted(() => {
-  document.addEventListener('click', handleDocumentClick)
-  document.addEventListener('keydown', handleKeydown)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', handleDocumentClick)
-  document.removeEventListener('keydown', handleKeydown)
-})
 </script>
 
 <style scoped>
-.date-range-picker {
-  position: relative;
-  width: 100%;
-  min-width: 0;
+.date-range-picker { position: relative; min-width: 0; width: 100%; }
+.date-range-picker button, .calendar-body button { border: 0; background: transparent; font: inherit; cursor: pointer; color: inherit; }
+.date-range-picker .date-range-trigger {
+  display: flex; align-items: center; justify-content: flex-start; text-align: left; gap: 7px;
+  width: 100%; min-height: 44px; padding: 8px 11px; color: #78899e;
+  background: white; border: 1px solid #cbd9e7; border-radius: 11px; font-size: 14px;
 }
-
-.date-range-trigger {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 42px;
-  gap: 10px;
-  border: 1px solid var(--date-range-border, #d1d5db);
-  border-radius: var(--date-range-radius, 10px);
-  padding: 0 12px;
-  background: #fff;
-  color: #0f172a;
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-  box-sizing: border-box;
-  color-scheme: light;
-}
-
-.date-range-trigger.open,
-.date-range-trigger:focus-visible {
-  outline: none;
-  border-color: var(--date-range-focus, #2563eb);
-  box-shadow: 0 0 0 4px var(--date-range-focus-shadow, rgba(37, 99, 235, 0.12));
-}
-
-.date-range-trigger span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 800;
-}
-
-.date-range-trigger .placeholder {
-  color: #9ca3af;
-  font-weight: 600;
-}
-
-.date-range-clear {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: 999px;
-  background: #e2e8f0;
-  color: #475569;
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.date-range-panel {
-  position: absolute;
-  z-index: 80;
-  top: calc(100% + 8px);
-  left: 0;
-  width: min(360px, 92vw);
-  padding: 14px;
-  border: 1px solid #dbe4ee;
-  border-radius: 18px;
-  background: #fff;
-  box-shadow: 0 22px 46px rgba(15, 23, 42, 0.18);
-}
-
-.date-range-panel-head strong,
-.date-range-panel-head span {
-  display: block;
-}
-
-.date-range-panel-head strong {
-  color: #0f172a;
-  font-size: 15px;
-  font-weight: 900;
-}
-
-.date-range-panel-head span {
-  margin-top: 4px;
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.date-range-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.date-range-fields label span {
-  display: block;
-  margin-bottom: 6px;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.date-range-fields input {
-  width: 100%;
-  min-height: 40px;
-  border: 1px solid #cbd5e1;
-  border-radius: 12px;
-  padding: 0 10px;
-  background: #f8fafc;
-  color: #0f172a;
-  font: inherit;
-  font-size: 13px;
-  box-sizing: border-box;
-  color-scheme: light;
-}
-
-.date-range-fields input:focus {
-  outline: none;
-  border-color: #2563eb;
-  background: #fff;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
-}
-
-.date-range-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.date-range-actions button {
-  min-width: 72px;
-  height: 36px;
-  border: none;
-  border-radius: 12px;
-  font-size: 13px;
-  font-weight: 900;
-  cursor: pointer;
-}
-
-.date-range-actions .secondary {
-  background: #f1f5f9;
-  color: #475569;
-}
-
-.date-range-actions .primary {
-  background: #0f172a;
-  color: #fff;
-}
-
-@media (max-width: 520px) {
-  .date-range-panel {
-    width: min(330px, calc(100vw - 36px));
-  }
-
-  .date-range-fields {
-    grid-template-columns: 1fr;
-  }
-}
+.date-range-trigger:hover, .date-range-trigger[aria-expanded="true"] { border-color: #158f91; }
+.date-range-trigger svg { width: 16px; flex: none; fill: none; stroke: #47718b; stroke-width: 1.7; }
+.date-range-picker .filled { color: #183950; padding-right: 30px; font-weight: 600; }
+.date-range-picker .clear { position: absolute; top: 50%; transform: translateY(-50%); right: 2px; width: 30px; height: 36px; color: #63768c; }
+.calendar-body { --el-color-primary: #087e80; color: #23455f; font-size: 14px; }
+.calendar-body :deep(.el-date-picker) { width: 100%; border: 0; box-shadow: none; }
+.calendar-body :deep(.el-picker-panel__content) { width: auto; margin: 0; }
+.calendar-body :deep(.el-date-table .between) { background: #e5f6f6; }
+.calendar-body :deep(.el-date-table .endpoint .el-date-table-cell__text) { background: #087e80; color: white; }
+.shortcuts, .boundaries, .calendar-body footer, .boundaries div { display: flex; gap: 6px; }
+.calendar-body button { padding: 0 6px; min-height: 36px; border-radius: 8px; }
+.shortcuts button, .boundaries div { flex: 1; background: #f1f6fb; border-radius: 8px; }
+.boundaries { margin-top: 8px; }
+.boundaries div { gap: 0; background: white; border: 1px solid #cbd9e7; }
+.boundaries button:first-child { flex: 1; font-size: 13px; font-weight: 600; }
+.boundaries .active, .shortcuts button:hover { border-color: #087e80; color: #006367; background: #e7f7f6; }
+.calendar-body footer { border-top: 1px solid #e2ebf2; padding-top: 8px; margin-top: 6px; }
+.calendar-body footer button { padding-inline: 14px; }
+.calendar-body footer button:first-child { margin-right: auto; }
+.calendar-body .confirm { background: #087e80; color: white; }
+:global(.inspection-calendar.el-popper) { max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
 </style>

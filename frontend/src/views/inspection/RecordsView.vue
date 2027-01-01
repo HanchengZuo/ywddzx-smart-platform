@@ -55,63 +55,15 @@
         </div>
         <div class="filter-item filter-item-station" :data-filter-state="filterFieldState('station')">
           <label>站点</label>
-          <div class="search-select multi-search-select" ref="stationSelectRef">
-            <div class="multi-select-control" @click="focusMultiFilterInput('station')">
-              <div class="multi-selected-values">
-                <span v-for="value in filters.station" :key="`station-${value}`" class="multi-selected-chip">
-                  {{ value }}
-                  <button type="button" @click.stop="removeMultiFilterValue('station', value)">×</button>
-                </span>
-                <input ref="stationFilterInputRef" v-model="filterSearch.station" type="text"
-                  :placeholder="filters.station.length ? '继续搜索站点' : '搜索并多选站点'"
-                  @focus="openFilterDropdown('station')" @input="openFilterDropdown('station')" />
-              </div>
-              <span v-if="filters.station.length" class="multi-selected-count">已选 {{ filters.station.length }}</span>
-            </div>
-            <div v-if="dropdownVisible.station" class="search-select-dropdown">
-              <button v-for="option in filteredStationOptions" :key="option" type="button"
-                class="search-select-option multi-select-option"
-                :class="{ selected: isMultiFilterSelected('station', option) }"
-                @mousedown.prevent @click="toggleMultiFilter('station', option)">
-                <span class="multi-option-check">{{ isMultiFilterSelected('station', option) ? '✓' : '' }}</span>
-                <div class="option-main">{{ option }}</div>
-              </button>
-              <div v-if="filterOptionsLoading && !filterOptionsLoaded" class="search-select-empty option-loading">正在加载站点...</div>
-              <button v-else-if="filterOptionsError && !filterOptionsLoaded" class="search-select-retry" type="button"
-                @mousedown.prevent @click.stop="fetchInspectionFilterOptions({ force: true })">筛选项加载失败，点击重试</button>
-              <div v-else-if="filteredStationOptions.length === 0" class="search-select-empty">无匹配站点</div>
-            </div>
-          </div>
+          <InspectionFilterSelect v-model="filters.station" multiple label="站点名称" :options="stationOptions"
+            :loading="filterOptionsLoading && !filterOptionsLoaded" :error="filterOptionsError"
+            @open="ensureFilterOptions" @retry="fetchInspectionFilterOptions({ force: true }).catch(() => {})" />
         </div>
         <div v-if="!hideInspectorContactInfo" class="filter-item filter-item-inspector" :data-filter-state="filterFieldState('inspector')">
           <label>检查人</label>
-          <div class="search-select multi-search-select" ref="inspectorSelectRef">
-            <div class="multi-select-control" @click="focusMultiFilterInput('inspector')">
-              <div class="multi-selected-values">
-                <span v-for="value in filters.inspector" :key="`inspector-${value}`" class="multi-selected-chip">
-                  {{ value }}
-                  <button type="button" @click.stop="removeMultiFilterValue('inspector', value)">×</button>
-                </span>
-                <input ref="inspectorFilterInputRef" v-model="filterSearch.inspector" type="text"
-                  :placeholder="filters.inspector.length ? '继续搜索检查人' : '搜索并多选检查人'"
-                  @focus="openFilterDropdown('inspector')" @input="openFilterDropdown('inspector')" />
-              </div>
-              <span v-if="filters.inspector.length" class="multi-selected-count">已选 {{ filters.inspector.length }}</span>
-            </div>
-            <div v-if="dropdownVisible.inspector" class="search-select-dropdown">
-              <button v-for="option in filteredInspectorOptions" :key="option" type="button"
-                class="search-select-option multi-select-option"
-                :class="{ selected: isMultiFilterSelected('inspector', option) }"
-                @mousedown.prevent @click="toggleMultiFilter('inspector', option)">
-                <span class="multi-option-check">{{ isMultiFilterSelected('inspector', option) ? '✓' : '' }}</span>
-                <div class="option-main">{{ option }}</div>
-              </button>
-              <div v-if="filterOptionsLoading && !filterOptionsLoaded" class="search-select-empty option-loading">正在加载检查人...</div>
-              <button v-else-if="filterOptionsError && !filterOptionsLoaded" class="search-select-retry" type="button"
-                @mousedown.prevent @click.stop="fetchInspectionFilterOptions({ force: true })">筛选项加载失败，点击重试</button>
-              <div v-else-if="filteredInspectorOptions.length === 0" class="search-select-empty">无匹配检查人</div>
-            </div>
-          </div>
+          <InspectionFilterSelect v-model="filters.inspector" multiple label="检查人员" :options="inspectorOptions"
+            :loading="filterOptionsLoading && !filterOptionsLoaded" :error="filterOptionsError"
+            @open="ensureFilterOptions" @retry="fetchInspectionFilterOptions({ force: true }).catch(() => {})" />
         </div>
         <div class="filter-item filter-item-result" :data-filter-state="filterFieldState('result')">
           <label>检查结果</label>
@@ -725,9 +677,10 @@ import { issuePhotoGallery } from '@/utils/photoPreview'
 import { buildFilterSummary } from '@/utils/filterSummary'
 import { groupInspectionRecords } from '@/utils/inspectionRecordGroups'
 import { computed, ref, shallowRef, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import InspectionFilterSelect from '@/components/InspectionFilterSelect.vue'
 import axios from 'axios'
+import { useInspectionPageSize } from '@/composables/useInspectionPageSize'
 import SignaturePad from 'signature_pad'
-import { pinyin } from 'pinyin-pro'
 import DateRangePicker from '@/components/DateRangePicker.vue'
 
 const formatLocalDate = (value = new Date()) => {
@@ -786,25 +739,6 @@ const filterSummaryFields = computed(() => buildFilterSummary(
 ))
 const filterFieldState = (key) => filterSummaryFields.value.find((item) => item.key === key)?.state || 'empty'
 
-
-const stationSelectRef = ref(null)
-const inspectionTableSelectRef = ref(null)
-const inspectorSelectRef = ref(null)
-const stationFilterInputRef = ref(null)
-const inspectionTableFilterInputRef = ref(null)
-const inspectorFilterInputRef = ref(null)
-
-const filterSearch = ref({
-  station: '',
-  inspectionTableName: '',
-  inspector: ''
-})
-
-const dropdownVisible = ref({
-  station: false,
-  inspectionTableName: false,
-  inspector: false
-})
 
 const list = shallowRef([])
 const totalRecords = ref(0)
@@ -874,7 +808,7 @@ const signatureDialog = ref({
 
 const loading = ref(false)
 const page = ref(1)
-const pageSize = ref(inspectionPageSizes[0])
+const { pageSize, startWithPageSize, pageSizeReady } = useInspectionPageSize('records')
 const pageJumpInput = ref('')
 const recordImagesReady = ref(false)
 let recordImagesReadyTimer = null
@@ -884,74 +818,15 @@ let filterOptionsRequest = null
 let filterOptionsAbortController = null
 let suppressNextPageFetch = false
 
-const normalizedKeyword = (value) => String(value || '').trim().toLowerCase()
-
-const normalizeSearchToken = (value) => {
-  return String(value || '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{Letter}\p{Number}]+/gu, '')
-}
-
-const toPinyinText = (value, options = {}) => {
-  const text = String(value || '').trim()
-  if (!text) return ''
-  try {
-    return pinyin(text, {
-      toneType: 'none',
-      nonZh: 'consecutive',
-      ...options
-    })
-  } catch {
-    return ''
-  }
-}
-
-const buildSearchVariants = (value) => {
-  const source = String(value || '').trim()
-  if (!source) return []
-
-  return [
-    source,
-    toPinyinText(source),
-    toPinyinText(source, { pattern: 'first' })
-  ].map(normalizeSearchToken).filter(Boolean)
-}
-
-const matchesSmartSearch = (values, keyword) => {
-  const needle = normalizeSearchToken(keyword)
-  if (!needle) return true
-
-  return values.some((value) => {
-    const variants = buildSearchVariants(value)
-    return variants.some((variant) => variant.includes(needle))
-  })
-}
-
 const uniqueSortedOptions = (values) => {
   return [...new Set(values.map((item) => String(item || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
 }
-
-const filterOptionByKeyword = (options, keyword) => {
-  const normalized = normalizedKeyword(keyword)
-  return options.filter((item) => !normalized || normalizedKeyword(item).includes(normalized))
-}
-
-const filterStationOptionByKeyword = (options, keyword) => {
-  return options.filter((item) => matchesSmartSearch([item], keyword))
-}
-
-const getMultiFilterValues = (key) => Array.isArray(filters.value[key]) ? filters.value[key] : []
 
 const filteredData = computed(() => list.value)
 
 const stationOptions = computed(() => uniqueSortedOptions(filterOptions.value.stations))
 const inspectionTableOptions = computed(() => uniqueSortedOptions(filterOptions.value.inspectionTables))
 const inspectorOptions = computed(() => uniqueSortedOptions(filterOptions.value.inspectors))
-
-const filteredStationOptions = computed(() => filterStationOptionByKeyword(stationOptions.value, filterSearch.value.station))
-const filteredInspectionTableOptions = computed(() => filterOptionByKeyword(inspectionTableOptions.value, filterSearch.value.inspectionTableName))
-const filteredInspectorOptions = computed(() => filterStationOptionByKeyword(inspectorOptions.value, filterSearch.value.inspector))
 
 const activeFilterCount = computed(() => filterSummaryFields.value.filter((item) => item.value).length)
 
@@ -1853,6 +1728,7 @@ const scheduleFetchInspections = () => {
 }
 
 watch(pageSize, () => {
+  if (!pageSizeReady.value) return
   if (page.value !== 1) {
     suppressNextPageFetch = true
     page.value = 1
@@ -2013,7 +1889,6 @@ const startInspectionFilter = async () => {
     suppressNextPageFetch = true
     page.value = 1
   }
-  closeAllDropdowns()
   showMobileFilters.value = false
   await fetchInspections()
 }
@@ -2032,12 +1907,6 @@ const resetFilters = () => {
     signStatus: '',
     completionStatus: ''
   }
-  filterSearch.value = {
-    station: '',
-    inspectionTableName: '',
-    inspector: ''
-  }
-  closeAllDropdowns()
   if (isMobileView.value) showMobileFilters.value = true
   showActionMessage('筛选条件已重置为当月，点击“开始筛选”后生效。', 'success')
 }
@@ -2060,12 +1929,6 @@ const filterMyTodayRecords = async () => {
     signStatus: '',
     completionStatus: ''
   }
-  filterSearch.value = {
-    station: '',
-    inspectionTableName: '',
-    inspector: ''
-  }
-  closeAllDropdowns()
   showMobileFilters.value = false
   await startInspectionFilter()
   showActionMessage('已筛选我今天的巡检记录。', 'success')
@@ -2101,58 +1964,9 @@ const jumpToInputPage = () => {
   pageJumpInput.value = ''
 }
 
-const openFilterDropdown = (key) => {
-  dropdownVisible.value[key] = true
+const ensureFilterOptions = () => {
   if (!filterOptionsLoaded.value && !filterOptionsLoading.value) {
     fetchInspectionFilterOptions().catch(() => {})
-  }
-}
-
-const isMultiFilterSelected = (key, value) => {
-  return getMultiFilterValues(key).includes(value)
-}
-
-const toggleMultiFilter = (key, value) => {
-  const selected = getMultiFilterValues(key)
-  filters.value[key] = selected.includes(value)
-    ? selected.filter((item) => item !== value)
-    : [...selected, value]
-  filterSearch.value[key] = ''
-  dropdownVisible.value[key] = true
-}
-
-const removeMultiFilterValue = (key, value) => {
-  filters.value[key] = getMultiFilterValues(key).filter((item) => item !== value)
-}
-
-const focusMultiFilterInput = async (key) => {
-  openFilterDropdown(key)
-  await nextTick()
-  const refMap = {
-    station: stationFilterInputRef,
-    inspectionTableName: inspectionTableFilterInputRef,
-    inspector: inspectorFilterInputRef
-  }
-  refMap[key]?.value?.focus()
-}
-
-const closeAllDropdowns = () => {
-  dropdownVisible.value = {
-    station: false,
-    inspectionTableName: false,
-    inspector: false
-  }
-}
-
-const handleClickOutside = (event) => {
-  if (stationSelectRef.value && !stationSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.station = false
-  }
-  if (inspectionTableSelectRef.value && !inspectionTableSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.inspectionTableName = false
-  }
-  if (inspectorSelectRef.value && !inspectorSelectRef.value.contains(event.target)) {
-    dropdownVisible.value.inspector = false
   }
 }
 
@@ -2167,14 +1981,12 @@ const handleVisualViewportChange = () => {
 }
 
 onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
   window.addEventListener('resize', handleViewportResize)
   visualViewportRef.value?.addEventListener('resize', handleVisualViewportChange)
-  fetchInspections()
+  startWithPageSize(fetchInspections)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('click', handleClickOutside)
   window.removeEventListener('resize', handleViewportResize)
   visualViewportRef.value?.removeEventListener('resize', handleVisualViewportChange)
   if (actionMessageTimer) {
@@ -2348,189 +2160,6 @@ onBeforeUnmount(() => {
   color: #374151;
 }
 
-.search-select {
-  position: relative;
-}
-
-.multi-search-select {
-  min-width: 0;
-}
-
-.search-select input {
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.multi-select-control {
-  min-height: 42px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border: 1px solid #d1d5db;
-  border-radius: 12px;
-  padding: 5px 8px;
-  background: #fff;
-  box-sizing: border-box;
-  cursor: text;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.multi-select-control:focus-within {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
-}
-
-.multi-selected-values {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.multi-selected-values input {
-  flex: 1 1 110px;
-  min-width: 88px;
-  height: 30px;
-  border: none;
-  outline: none;
-  padding: 0 4px;
-  background: transparent;
-  font-size: 14px;
-  color: #0f172a;
-}
-
-.multi-selected-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 4px 7px;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.multi-selected-chip button {
-  width: 16px;
-  height: 16px;
-  border: none;
-  border-radius: 999px;
-  background: rgba(37, 99, 235, 0.12);
-  color: #1d4ed8;
-  font-weight: 900;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-}
-
-.multi-selected-count {
-  flex: 0 0 auto;
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.search-select-dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  max-height: 240px;
-  overflow-y: auto;
-  background: #fff;
-  border: 1px solid #dbe4ee;
-  border-radius: 14px;
-  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.12);
-  z-index: 200;
-}
-
-.search-select-option {
-  padding: 10px 12px;
-  cursor: pointer;
-  border-bottom: 1px solid #eef2f7;
-}
-
-.multi-select-option {
-  width: 100%;
-  border-top: none;
-  border-left: none;
-  border-right: none;
-  background: #fff;
-  text-align: left;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.multi-select-option.selected {
-  background: #eff6ff;
-}
-
-.multi-option-check {
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  border: 1px solid #bfdbfe;
-  background: #fff;
-  color: #1d4ed8;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 900;
-  flex: 0 0 auto;
-}
-
-.search-select-option:last-child {
-  border-bottom: none;
-}
-
-.search-select-option:hover {
-  background: #f8fafc;
-}
-
-.search-select-empty {
-  padding: 12px;
-  color: #64748b;
-  font-size: 13px;
-}
-
-.option-loading {
-  color: #2563eb;
-}
-
-.search-select-retry {
-  width: 100%;
-  padding: 12px;
-  border: none;
-  background: #fff7ed;
-  color: #c2410c;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.search-select-retry:hover {
-  background: #ffedd5;
-}
-
-.option-main {
-  font-size: 14px;
-  color: #0f172a;
-}
-
 .filter-item input,
 .filter-item select {
   width: 100%;
@@ -2543,15 +2172,6 @@ onBeforeUnmount(() => {
   font-size: 14px;
   box-sizing: border-box;
   color-scheme: light;
-}
-
-.filter-item .multi-selected-values input {
-  height: 30px;
-  border: none;
-  border-radius: 0;
-  padding: 0 4px;
-  background: transparent;
-  box-shadow: none;
 }
 
 .filter-item select {
@@ -4155,11 +3775,6 @@ onBeforeUnmount(() => {
     padding: 0 12px;
   }
 
-  .filter-item .multi-selected-values input {
-    height: 32px;
-    padding: 0 4px;
-  }
-
   .filter-item-date input,
   .filter-item-date :deep(.date-range-trigger),
   .filter-item-result select,
@@ -4229,13 +3844,6 @@ onBeforeUnmount(() => {
       inset 0 0 0 1px rgba(255, 255, 255, 0.7);
   }
 
-  .filter-item-date :deep(.date-range-panel) {
-    left: 0;
-    width: min(100%, calc(100vw - 56px));
-    max-width: 100%;
-    box-sizing: border-box;
-  }
-
   .filter-item-date input::-webkit-date-and-time-value {
     text-align: left;
   }
@@ -4256,19 +3864,6 @@ onBeforeUnmount(() => {
     border-radius: 15px;
     border-color: #dbe4ee;
     background: #fff;
-  }
-
-  .filter-item-station .multi-selected-values input,
-  .filter-item-table .multi-selected-values input,
-  .filter-item-inspector .multi-selected-values input {
-    border: none;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .search-select-dropdown {
-    max-height: 210px;
-    border-radius: 16px;
   }
 
   .filter-actions,

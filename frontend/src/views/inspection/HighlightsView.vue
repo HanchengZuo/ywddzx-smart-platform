@@ -107,6 +107,7 @@ import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
 import axios from 'axios'
+import { useInspectionPageSize } from '@/composables/useInspectionPageSize'
 import InspectionExportDialog from '@/components/InspectionExportDialog.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
 import DateRangePicker from '@/components/DateRangePicker.vue'
@@ -191,7 +192,8 @@ const labels = { pending: '待审核', approved: '已确认亮点', rejected: '�
 const emptyFilters = () => ({ id: '', month: '', description: '', manager: '', inspectors: [], region: [], station: [], checklistMode: '', table: [], status: '', date_from: '', date_to: '' })
 const draft = ref(emptyFilters()), applied = ref(emptyFilters()), rows = ref([]), options = ref({}), optionsError = ref('')
 const optionsLoading = ref(false)
-const page = ref(1), size = ref(inspectionPageSizes[0]), total = ref(0), loading = ref(false), message = ref(''), preview = ref(''), busy = ref(new Set())
+const { pageSize: size, startWithPageSize } = useInspectionPageSize(panorama ? 'panoramas' : 'highlights')
+const page = ref(1), total = ref(0), loading = ref(false), message = ref(''), preview = ref(''), busy = ref(new Set())
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(applied.value))
 const pages = computed(() => Math.max(1, Math.ceil(total.value / size.value)))
 const pageJump = ref('')
@@ -302,7 +304,7 @@ async function audit(row, action) {
   finally { busy.value.delete(row.id) }
 }
 function keydown(event) { if (event.key === 'Escape') { if (preview.value) preview.value = ''; else if (editing.value) closeEdit(); else if (deletion.value && !saving.value) deletion.value = null; else if (columnSettingsOpen.value) columnSettingsOpen.value = false; else if (tableFullscreen.value) exitFullscreen() } }
-onMounted(() => { load(); loadOptions(); document.addEventListener('keydown', keydown); document.addEventListener('fullscreenchange', fullscreenChanged); document.addEventListener('click',outsideClick) })
+onMounted(() => { startWithPageSize(load); loadOptions(); document.addEventListener('keydown', keydown); document.addEventListener('fullscreenchange', fullscreenChanged); document.addEventListener('click',outsideClick) })
 onBeforeUnmount(() => { controller?.abort(); sequence++; if (tableFullscreen.value) exitFullscreen(); document.removeEventListener('keydown', keydown); document.removeEventListener('fullscreenchange', fullscreenChanged); document.removeEventListener('click',outsideClick) })
 </script>
 
