@@ -197,7 +197,10 @@
           <footer class="card-footer">
             <span class="muted"
               >当前问题状态 <strong>{{ item.issue_status }}</strong></span
-            ><InspectionButton kind="primary"
+            >
+            <InspectionButton v-if="!archive || expanded.has(item.id)" kind="history" compact
+              @click="progressId = item.issue_id">问题处理进度</InspectionButton>
+            <InspectionButton kind="primary"
               v-if="item.can_decide"
               class="primary"
               :disabled="
@@ -226,6 +229,7 @@
       </div>
     </nav>
     <Teleport to="body">
+      <IssueProgressDialog v-if="progressId" :issue-id="progressId" :resolve-photo="imageUrl" @close="progressId = null" />
       <div v-if="selected" class="overlay" @click.self="!saving && (selected = null)">
         <form
           ref="decisionDialog"
@@ -301,6 +305,7 @@
 
 <script setup>
 import InspectionButton from '@/components/InspectionButton.vue'
+import IssueProgressDialog from '@/components/IssueProgressDialog.vue'
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
@@ -308,6 +313,7 @@ import AppealProgress from '../../components/AppealProgress.vue'
 import WorkflowDeadline from '../../components/WorkflowDeadline.vue'
 import InspectionPhotoPreview from '../../components/InspectionPhotoPreview.vue'
 import FilterSummary from '../../components/FilterSummary.vue'
+const progressId = ref(null)
 const expiredReviews = ref(new Set())
 const reviewDeadlineKey = (item) => `${item.id}:${item.review_deadline_ms}`
 const reviewDeadlineHint = (item, expired = false) => {

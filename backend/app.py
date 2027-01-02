@@ -721,9 +721,10 @@ def build_server_resource_snapshot():
     }
 
 # === Permission constants ===
-from issue_appeals import APPEAL_LABELS, register_issue_appeals, appeal_notification_counts
+from issue_appeals import APPEAL_LABELS, register_issue_appeals, appeal_notification_counts, appeal_table_allowed
 from root_authenticator import authenticate as authenticate_root_totp, eligible as root_totp_eligible, register_root_authenticator
 from issue_flow_presentation import present_flow_rows, flow_event_presentation
+import issue_progress
 from quality_deadlines import register_quality_deadlines
 import non_oil_review
 
@@ -6809,6 +6810,17 @@ def display_issue_status(issue):
     return status
 
 
+def issue_progress_for(issue, status, user):
+    pair = (normalize_checklist_scope_name(issue.get('inspection_table_name')),
+            normalize_checklist_mode(issue.get('progress_mode') or issue.get('checklist_mode')))
+    department = next((role for role, pairs in ROLE_DEFAULT_CHECKLIST_SCOPES.items() if pair in pairs), None)
+    progress = issue_progress.project(issue, status, department,
+                                      issue.get('progress_record_completion') == INSPECTION_COMPLETION_DONE)
+    if should_hide_pending_audit_flow_for_user(user) and progress['stage'] in ('record_confirm', 'record_audit'):
+        return {'stage': 'record_wait', 'owner': ''}
+    return progress
+
+
 def normalize_issue_row_for_response(
     row,
     user=None,
@@ -6896,6 +6908,10 @@ def normalize_issue_row_for_response(
     data["can_mark_excellent_issue"] = bool(can_explicit_audit and data["audit_status"] != "rejected")
     if "status" in data:
         data["status"] = display_issue_status(data)
+        data["progress"] = issue_progress_for(data, data["status"], user)
+        for key in tuple(data):
+            if key.startswith("progress_"):
+                data.pop(key)
     if hide_inspector_contact_info:
         for key in ("inspector", "inspector_name", "inspector_username", "inspector_phone"):
             if key in data:
@@ -6959,7 +6975,8 @@ def fetch_issue_row_for_response(
             ins.station_manager_signed_name,
             ins.station_manager_signature_path,
             TO_CHAR(ins.station_manager_signed_at, 'YYYY-MM-DD HH24:MI') AS station_manager_signed_at,
-            """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
+            """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status,
+            """ + issue_progress.PROGRESS_COLUMNS + """
         FROM issues i
         JOIN inspections ins ON i.inspection_id = ins.id
         JOIN stations s ON i.station_id = s.id
@@ -27788,7 +27805,8 @@ def get_issues():
                     ins.station_manager_signed_name,
                     ins.station_manager_signature_path,
                     TO_CHAR(ins.station_manager_signed_at, 'YYYY-MM-DD HH24:MI') AS station_manager_signed_at,
-                    """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
+                    """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status,
+                    """ + issue_progress.PROGRESS_COLUMNS + """
                 FROM issues i
                 JOIN inspections ins ON i.inspection_id = ins.id
                 JOIN stations s ON i.station_id = s.id
@@ -34318,7 +34336,8 @@ def get_inspection_issues(inspection_id):
                 ins.station_manager_signed_name,
                 ins.station_manager_signature_path,
                 TO_CHAR(ins.station_manager_signed_at, 'YYYY-MM-DD HH24:MI') AS station_manager_signed_at,
-                """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status
+                """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status,
+                """ + issue_progress.PROGRESS_COLUMNS + """
             FROM issues i
             JOIN inspections ins ON i.inspection_id = ins.id
             JOIN inspection_tables t ON i.inspection_table_id = t.id
@@ -34353,7 +34372,7 @@ def get_inspection_issues(inspection_id):
 
 
 def can_user_view_issue_flow_history(cur, user, issue):
-    if is_area_specialist(user.get("role")) and issue.get("audit_status") in (None, "pending"):
+    if should_hide_pending_audit_flow_for_user(user) and is_issue_audit_pending(issue):
         return False
     area_review = (user.get("role") in non_oil_review.AREA_REVIEW_ROLES
                    and issue.get("status") == "待复核" and issue.get("audit_status") == "approved")
@@ -34465,6 +34484,16 @@ def get_issue_flow_history(issue_id):
                 i.quality_review_handoff_id,
                 i.non_oil_review_stage,
                 i.audit_status,
+                i.audit_source,
+                i.review_result,
+                ins.quality_accept_source,
+                ins.sign_status AS inspection_sign_status,
+                ins.station_manager_signed_at,
+                ins.station_manager_signed_name,
+                ins.station_manager_signature_path,
+                """ + ISSUE_COMPLETION_SQL + """ AS inspection_completion_status,
+                """ + issue_progress.PROGRESS_COLUMNS + """,
+                t.checklist_mode,
                 COALESCE(i.inspector_id, ins.inspector_id) AS inspector_id,
                 s.region AS station_region,
                 s.station_name,
@@ -34551,6 +34580,10 @@ def get_issue_flow_history(issue_id):
         if any(row["action_type"] == "issue_created" for row in history_rows):
             events = []
         events.extend(serialize_issue_flow_history_event(row) for row in history_rows)
+        status = display_issue_status(issue)
+        progress = issue_progress_for(issue, status, user)
+        issue_progress.enrich_detail(cur, issue, progress, events,
+                                     appeal_table_allowed(sys.modules[__name__], issue['inspection_table_name'], issue['checklist_mode']))
         return jsonify(
             {
                 "success": True,
@@ -34559,8 +34592,9 @@ def get_issue_flow_history(issue_id):
                     "station": issue.get("station_name"),
                     "inspection_table_name": issue.get("inspection_table_name"),
                     "standard_id": issue.get("standard_id"),
-                    "status": canonical_issue_status(issue.get("status")),
+                    "status": status,
                 },
+                "progress": progress,
                 "events": events,
             }
         )

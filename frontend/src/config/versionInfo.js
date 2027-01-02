@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.8', date: '2027-01-02', title: '巡检问题处理进度可视化',
+    summary: '从问题清单、整改复核、巡检记录和申诉空间查看当前环节、办理方与下一步，区分个人确认、整表验收、分级复核和申诉结果，支持按环节回看历次流转。' },
   { version: 'v19.7.1', date: '2027-01-02', title: '修复桌面顶栏缩放错位',
     summary: '顶栏根据侧栏和页面留白后的实际可用宽度调整布局，避免浏览器缩放至 90% 时今日安排、通知和账号操作整体换行。' },
   { version: 'v19.7', date: '2027-01-01', title: '我的工作台与检查表职责分配',

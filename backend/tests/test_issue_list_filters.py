@@ -224,7 +224,8 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
             CREATE TEMP TABLE users (id int PRIMARY KEY, role text, station_id int, real_name text, phone text);
             CREATE TEMP TABLE stations (id int PRIMARY KEY, region text, station_name text,
                 station_manager_name text, station_manager_phone text);
-            CREATE TEMP TABLE inspection_tables (id int PRIMARY KEY, table_name text);
+            CREATE TEMP TABLE inspection_tables (id int PRIMARY KEY, table_name text, checklist_mode text DEFAULT 'offline');
+            CREATE TEMP TABLE inspection_issue_appeals (id int PRIMARY KEY, issue_id int, status text, updated_at timestamptz);
             CREATE TEMP TABLE inspection_inspector_confirmations(inspection_id int, inspector_id int, confirmed_at timestamp);
             CREATE TEMP TABLE inspections (id int PRIMARY KEY, inspector_id int, inspector_completion_status text,
                 sign_status text, station_manager_signed_name text, station_manager_signed_at timestamp,
@@ -236,7 +237,7 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
                 standard_id int, standard_detail_text text, internal_standard_id text, internal_standard_detail_text text,
                 description text, photo_path text, rectification_result text, rectification_note text,
                 rectification_at timestamp, rectification_photo_path text, review_result text, review_note text,
-                review_at timestamp, review_photo_path text);
+                review_at timestamp, review_photo_path text, non_oil_review_stage text, quality_review_handoff_id int);
             INSERT INTO users VALUES (1, 'root', NULL, '测试审核人', NULL);
             INSERT INTO stations VALUES (1, '测试片区', '测试站', '测试负责人', NULL);
             INSERT INTO inspection_tables VALUES (1, '测试检查表');
@@ -327,6 +328,24 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
                 self.assertEqual([(row['id'], row['status']) for row in excel_rows], [(id_, status) for id_ in ids])
                 self.assertTrue(all('inspection_completion_status' not in row for row in excel_rows))
 
+    def test_list_progress_checks_other_pending_issues_and_latest_appeal(self):
+        def stage(issue_id):
+            return self.issue_page(issue_id=issue_id)['items'][0]['progress']['stage']
+        self.assertEqual(stage(14), 'record_audit')
+        self.cur.execute("UPDATE issues SET audit_status='approved' WHERE id=12")
+        self.assertEqual(stage(14), 'sign')
+        self.assertEqual(stage(16), 'rework')
+        self.cur.execute("INSERT INTO inspection_issue_appeals VALUES (1,16,'rejected',now())")
+        self.assertEqual(stage(16), 'appeal_return')
+        self.cur.execute("UPDATE issues SET review_at=now() + interval '2 minutes' WHERE id=16")
+        self.assertEqual(stage(16), 'rework')
+        self.cur.execute("UPDATE issues SET status='申诉中' WHERE id=16")
+        self.cur.execute("INSERT INTO inspection_issue_appeals VALUES (2,16,'quality_pending',now())")
+        self.assertEqual(stage(16), 'appeal_quality')
+        self.cur.execute("UPDATE inspection_tables SET table_name='非油检查表（现场）'")
+        self.cur.execute("UPDATE issues SET status='待复核',non_oil_review_stage='area_return' WHERE id=16")
+        self.assertEqual(stage(16), 'area_return')
+
     def test_two_inspectors_are_auditable_independently_of_record_completion(self):
         self.cur.execute("""
             INSERT INTO users VALUES(2,'staff',NULL,'另一位检查人',NULL);
@@ -337,6 +356,8 @@ class IssueListStatusDatabaseTests(unittest.TestCase):
         self.assertEqual(api.fetch_issue_list_ids(self.cur, self.actor, {'status':'待确认'}), [11])
         self.assertTrue(self.issue_page(issue_id=13)['items'][0]['can_audit_issue'])
         self.assertFalse(self.issue_page(issue_id=11)['items'][0]['can_audit_issue'])
+        self.assertEqual(self.issue_page(issue_id=13)['items'][0]['progress']['stage'], 'audit')
+        self.assertEqual(self.issue_page(issue_id=11)['items'][0]['progress']['stage'], 'confirm')
         rows = api.fetch_issue_export_rows(self.cur, self.actor, [11,13])
         self.assertEqual({r['id']:r['status'] for r in rows},{11:'待确认',13:'待审核'})
         self.cur.execute('UPDATE issues SET inspector_id=1 WHERE id=13')

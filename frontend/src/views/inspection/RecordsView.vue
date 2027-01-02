@@ -600,6 +600,7 @@
                 <div>
                   <span>当前状态</span>
                   <strong>{{ issue.status || '-' }}</strong>
+                  <IssueProgressLink :item="issue" @click="progressId = issue.id" />
                 </div>
                 <div>
                   <span>规范ID</span>
@@ -663,12 +664,15 @@
       </div>
     </div>
   </div>
+  <IssueProgressDialog v-if="progressId" :issue-id="progressId" :resolve-photo="resolveImage" @close="progressId = null" />
   <InspectionPhotoPreview v-if="photoPreview" :url="photoPreview.url" :images="photoPreview.images" :title="photoPreview.title" @close="photoPreview = null" />
 </template>
 
 <script setup>
 import { standardNumber } from '../../utils/standardNumber.js'
 import InspectionButton from '@/components/InspectionButton.vue'
+import IssueProgressLink from '@/components/IssueProgressLink.vue'
+import IssueProgressDialog from '@/components/IssueProgressDialog.vue'
 import { inspectionPageSizes } from '@/config/inspectionPagination'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
 import ChecklistModeFilter from '@/components/ChecklistModeFilter.vue'
@@ -792,6 +796,7 @@ const signatureCanvasRef = ref(null)
 const signaturePadInstance = ref(null)
 const visualViewportRef = ref(window.visualViewport || null)
 
+const progressId = ref(null)
 const batchDetail = ref({
   visible: false,
   loading: false,

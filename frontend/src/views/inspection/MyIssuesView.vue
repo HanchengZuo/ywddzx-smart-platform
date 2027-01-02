@@ -237,7 +237,6 @@
               <p>{{ reviewReturnReason(item) }}</p>
               <div class="mobile-review-return-foot">
                 <small>{{ returnTime(item) }}</small>
-                <InspectionButton kind="history" compact class="status-flow-link" type="button" @click="openFlowDialog(item)">查看完整流转</InspectionButton>
               </div>
             </div>
 
@@ -256,7 +255,7 @@
             </template>
           </div>
 
-          <InspectionButton kind="history" compact v-if="!isReturnedForRectification(item)" class="status-flow-link" type="button" @click="openFlowDialog(item)">查看流转</InspectionButton>
+          <IssueProgressLink :item="item" wide @click="flowDialog = item" />
           <div class="mobile-card-images">
             <button class="mobile-image-btn" type="button" @click="preview(resolveImage(item.issue_photo), '问题照片', item)">
               <img :src="resolveImage(item.issue_photo)" class="mobile-thumb" alt="问题照片" />
@@ -457,10 +456,7 @@
                       <p>{{ reviewReturnReason(item) }}</p>
                       <small>{{ returnTime(item) }}</small>
                     </template>
-                    <InspectionButton kind="history" compact v-if="currentRole === 'station_manager' || item.quality_review_handoff_id" class="status-flow-link" type="button"
-                      @click="openFlowDialog(item)">
-                      {{ isReturnedForRectification(item) ? '查看完整流转' : '查看流转' }}
-                    </InspectionButton>
+                    <IssueProgressLink :item="item" @click="flowDialog = item" />
                   </div>
                 </td>
                 <td v-if="isMyIssueColumnVisible('action')" class="nowrap-col action-col">
@@ -557,14 +553,7 @@
         </div>
       </form>
     </div>
-    <div v-if="flowDialog" class="drawer-mask" @click.self="closeFlowDialog">
-      <div class="drawer-panel" role="dialog" aria-modal="true" aria-label="问题流转记录">
-        <div class="drawer-header"><div><h3>问题流转记录</h3><p>{{ flowDialog.station }}｜问题 ID {{ flowDialog.id }}</p></div>
-          <button class="drawer-close" type="button" @click="closeFlowDialog">×</button>
-        </div>
-        <div class="drawer-content"><IssueFlowTimeline v-bind="flowHistory" :resolve-photo="resolveImage" @photo="showFlowPhoto" /></div>
-      </div>
-    </div>
+    <IssueProgressDialog v-if="flowDialog" :issue-id="flowDialog.id" :resolve-photo="resolveImage" @close="flowDialog = null" />
 
     <div v-if="actionDrawer.visible" class="drawer-mask">
       <div class="drawer-panel">
@@ -604,7 +593,7 @@
             <span>{{ returnTime(actionDrawer.item) }}</span>
           </div>
 
-          <IssueFlowTimeline v-if="currentRole !== 'station_manager'" v-bind="flowHistory" :resolve-photo="resolveImage" @photo="showFlowPhoto" />
+          <IssueFlowTimeline v-if="currentRole !== 'station_manager'" compact v-bind="flowHistory" :resolve-photo="resolveImage" @photo="showFlowPhoto" />
 
           <template v-if="currentRole === 'station_manager'">
             <div class="form-item">
@@ -729,6 +718,8 @@ import {
 import StandardIdFilter from '@/components/StandardIdFilter.vue'
 import { standardIdFilters, requestIssuePage } from '@/utils/standardIdFilters'
 import IssueFlowTimeline from '../../components/IssueFlowTimeline.vue'
+import IssueProgressLink from '@/components/IssueProgressLink.vue'
+import IssueProgressDialog from '@/components/IssueProgressDialog.vue'
 import FilterSummary from '@/components/FilterSummary.vue'
 import { buildFilterSummary } from '@/utils/filterSummary'
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
@@ -1216,14 +1207,6 @@ const actionDrawer = ref({
 })
 
 const flowDialog = ref(null)
-const openFlowDialog = (item) => {
-  flowDialog.value = item
-  fetchIssueFlowHistory(item.id)
-}
-const closeFlowDialog = () => {
-  flowDialog.value = null
-  flowHistoryRequestSequence += 1
-}
 const showFlowPhoto = (event) => preview(resolveImage(event.photo_path), `${event.action_label}照片`)
 
 const flowHistory = ref({
@@ -1475,6 +1458,7 @@ const fetchIssueFlowHistory = async (issueId) => {
     if (requestSequence !== flowHistoryRequestSequence) return
     flowHistory.value = {
       loading: false,
+      progress: response.data?.progress,
       error: '',
       events: Array.isArray(response.data?.events) ? response.data.events : []
     }
