@@ -1216,9 +1216,6 @@ button:focus-visible {
     gap: 7px;
     padding: 8px;
   }
-  .task-banner small {
-    display: none;
-  }
   .task-icon {
     width: 28px;
     height: 28px;

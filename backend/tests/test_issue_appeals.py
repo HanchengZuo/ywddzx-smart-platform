@@ -143,6 +143,7 @@ class AppealStageDatabaseTests(unittest.TestCase):
                   CREATE TEMP TABLE inspections(id int);
                   CREATE TEMP TABLE inspection_tables(id int,table_name text);
                   CREATE TEMP TABLE issues(id int,station_id int,inspection_id int,inspection_table_id int,
+                    audit_status text DEFAULT 'approved',
                     description text,standard_id text,photo_path text,status text,created_at timestamptz DEFAULT now());
                   CREATE TEMP TABLE inspection_issue_appeals(id int,issue_id int,status text,reason text,area_reason text,quality_reason text,updated_at timestamptz DEFAULT now(),
                     created_at timestamptz DEFAULT now(),area_at timestamptz,quality_at timestamptz,
@@ -155,7 +156,10 @@ class AppealStageDatabaseTests(unittest.TestCase):
                   INSERT INTO issues(id,station_id,inspection_id,inspection_table_id) VALUES (1,1,1,1),(2,2,1,1);
                   INSERT INTO inspection_issue_appeals(id,issue_id,status)
                     SELECT n,1,CASE WHEN n<=23 THEN 'area_pending' ELSE 'quality_pending' END FROM generate_series(1,27) n;
-                  INSERT INTO inspection_issue_appeals(id,issue_id,status) VALUES (28,1,'rejected'),(29,2,'area_pending');''')
+                  INSERT INTO issues(id,station_id,inspection_id,inspection_table_id,audit_status)
+                    VALUES (3,1,1,1,'pending'),(4,1,1,1,'rejected');
+                  INSERT INTO inspection_issue_appeals(id,issue_id,status) VALUES
+                    (28,1,'rejected'),(29,2,'area_pending'),(30,3,'area_pending'),(31,4,'rejected');''')
             app=Flask(__name__)
             @app.before_request
             def identity():g.current_user={'id':7,'role':'station_manager','station_id':1}
@@ -172,6 +176,12 @@ class AppealStageDatabaseTests(unittest.TestCase):
                 self.assertEqual(response.json['counts'],{'active':27,'area_pending':23,'quality_pending':4,'unread_ended':1,'total':28})
             archived=client.get('/api/issue-appeals?archive=1').json
             self.assertEqual([row['id'] for row in archived['items']],[28])
+            with conn.cursor() as cur:
+                cur.execute("""UPDATE issues SET status='已销毁' WHERE id=4;
+                    UPDATE inspection_issue_appeals SET status='approved' WHERE id=31""")
+            won=client.get('/api/issue-appeals?archive=1&outcome=approved').json
+            self.assertEqual([row['id'] for row in won['items']], [31])
+            self.assertFalse(won['items'][0]['can_view_progress'])
             with conn.cursor() as cur:
                 cur.execute("""UPDATE inspection_issue_appeals SET created_at='2026-09-01 00:00:00+08';
                   UPDATE inspection_issue_appeals SET created_at='2026-10-01 00:00:00+08',reason='边界申诉证据' WHERE id=1;

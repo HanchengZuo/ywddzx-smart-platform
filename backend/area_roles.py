@@ -12,6 +12,7 @@ AREA_ROLE_LABELS = {
     "area_safety": "安全专员",
 }
 AREA_ROLES = tuple(AREA_ROLE_LABELS)
+PUBLISHED_ISSUE_SQL = "i.audit_status = 'approved' AND COALESCE(i.status,'') NOT IN ('已销毁','待确认','待审核')"
 AREA_APPEAL_REVIEW_ROLES = ("area_account", "area_safety")
 SPECIALIST_FIXED_ENABLED = frozenset({
     "limit_issue_station_region_scope", "limit_record_station_region_scope",
@@ -108,12 +109,12 @@ def specialist_can_read_media(cur, path, regions, tables, *, map_statuses=()):
                 SELECT 1 FROM issues i JOIN stations s ON s.id=i.station_id
                 WHERE (i.photo_path=ANY(%s) OR i.rectification_photo_path=ANY(%s) OR i.review_photo_path=ANY(%s))
                   AND TRIM(COALESCE(i.status, ''))=ANY(%s)
-                  AND COALESCE(i.audit_status, 'pending')<>'rejected'
+                  AND """ + PUBLISHED_ISSUE_SQL + """
                 UNION ALL
                 SELECT 1 FROM issues i JOIN stations s ON s.id=i.station_id
                 WHERE i.inspection_table_id=ANY(%s)
                   AND COALESCE(NULLIF(TRIM(s.region), ''), '未填写片区')=ANY(%s)
-                  AND COALESCE(i.audit_status, 'pending')<>'pending'
+                  AND """ + PUBLISHED_ISSUE_SQL + """
                   AND (i.photo_path=ANY(%s) OR i.rectification_photo_path=ANY(%s) OR i.review_photo_path=ANY(%s)
                        OR EXISTS (SELECT 1 FROM inspection_issue_flow_history h
                                   WHERE h.issue_id=i.id AND h.photo_path=ANY(%s)))

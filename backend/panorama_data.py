@@ -71,6 +71,8 @@ def access(core, cur, uid, *required):
     if not stations or not tables:
         raise PermissionError()
     iw, ip = core.build_issue_list_visibility_scope(cur, user)
+    hw, hp = (core.build_issue_list_visibility_scope(cur, user, for_highlights=True)
+              if core.should_hide_pending_audit_flow_for_user(user) else (iw, ip))
     rw = []
     core.append_pending_audit_inspection_visibility_filter(user, rw)
     library = bool(p.get("view_inspection_standards"))
@@ -92,6 +94,8 @@ def access(core, cur, uid, *required):
         stations=stations,
         tables=tables,
         iw=iw,
+        hw=hw,
+        hp=hp,
         ip=ip,
         rw=rw,
         library=library,
@@ -141,8 +145,8 @@ def directory(cur, a, months=None):
             "highlight",
             "i.created_at::date",
             highlights.JOINS,
-            a["iw"],
-            a["ip"],
+            a["hw"],
+            a["hp"],
             "i.id,i.created_at,i.description,i.audit_status,i.audited_at,i.checklist_version_id,i.photo_path IS NOT NULL AS photo",
         ),
     ]

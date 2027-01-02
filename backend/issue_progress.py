@@ -65,8 +65,9 @@ def enrich_detail(cur, issue, progress, events, appeal_allowed):
     """Only show deadlines for the active step, using the workflow's own enabled policies."""
     progress['rounds'] = sum(e['action_type'] == 'rectification_submitted' for e in events)
     progress['auto_audit'] = issue.get('audit_source') == 'automatic' and issue['audit_status'] != 'pending'
-    progress['auto_sign'] = issue.get('quality_accept_source') == 'automatic' and issue['inspection_sign_status'] == '已签名确认'
     stage = progress['stage']
+    progress['auto_sign'] = (stage != 'rejected' and issue.get('quality_accept_source') == 'automatic'
+                             and issue['inspection_sign_status'] == '已签名确认')
     if stage == 'sign':
         deadline = """CASE WHEN is_quality_deadline_table(i.inspection_table_id) THEN
             quality_effective_deadline('acceptance',ins.quality_accept_deadline_at,ins.quality_accept_started_at) END"""

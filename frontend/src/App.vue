@@ -5060,7 +5060,7 @@ textarea:focus {
 
   .header-user-area .task-banner {
     flex-shrink: 0;
-    max-width: clamp(156px, 12.5cqi, 170px);
+    max-width: clamp(178px, 15cqi, 205px);
     padding: 7px 9px;
     gap: 8px;
   }
@@ -5083,7 +5083,8 @@ textarea:focus {
 
   .header-user-area .task-banner small {
     max-width: 100%;
-    font-size: 10px;
+    font-size: 11px;
+    color: #516d8c;
   }
 
   .header-user-card {
@@ -5115,16 +5116,23 @@ textarea:focus {
 }
 
 @container platform-header (max-width: 1320px) {
+  .header-title {
+    font-size: clamp(18px, 1.62cqi, 21px);
+  }
+
+  .header-user-area {
+    gap: 6px;
+  }
+
   .server-resource-card {
-    width: 256px;
+    width: auto;
+    padding-inline: 9px;
+    gap: 7px;
   }
 
   .server-resource-metrics {
-    grid-template-columns: 42px 44px 42px;
-  }
-
-  .server-resource-network {
-    display: none;
+    grid-template-columns: 35px 35px minmax(94px, max-content) minmax(36px, max-content);
+    font-variant-numeric: tabular-nums;
   }
 
   .server-resource-online {
@@ -5132,26 +5140,50 @@ textarea:focus {
   }
 }
 
-@container platform-header (max-width: 1200px) {
+@container platform-header (max-width: 1210px) {
   .header-user-area .task-icon,
   .header-account-switch-button > span {
     display: none;
   }
 
   .header-user-area .task-banner {
-    max-width: 120px;
+    max-width: 145px;
   }
 
   .header-user-text {
     max-width: 140px;
   }
 
+  .server-resource-head > span:last-child {
+    display: none;
+  }
+
+  .header-account-switch-button small {
+    display: none;
+  }
+}
+
+@container platform-header (max-width: 1050px) {
   .server-resource-card {
-    width: 216px;
+    padding-inline: 6px;
+  }
+
+  .header-user-avatar, .server-resource-head {
+    display: none;
+  }
+}
+
+@container platform-header (max-width: 980px) {
+  .header-title {
+    font-size: 17px;
   }
 
   .server-resource-metrics {
-    grid-template-columns: 38px 38px 40px;
+    grid-template-columns: 30px 30px minmax(80px, max-content) minmax(32px, max-content);
+  }
+
+  .header-user-area .task-banner, .header-user-card, .header-account-switch-button {
+    padding-inline: 6px;
   }
 }
 

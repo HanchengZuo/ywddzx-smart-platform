@@ -27,10 +27,12 @@ class IssueProgressTests(unittest.TestCase):
         self.assertEqual(self.row(), 'rectify')
 
     def test_hidden_pending_issues_are_not_exposed_through_progress(self):
-        for role in ('station_manager', 'area_account', 'area_non_oil'):
+        for role in ('station_manager', *app.AREA_ROLES):
             self.assertEqual(self.row(role, inspection_sign_status=None, progress_blocked=True), 'record_wait')
-            self.assertFalse(app.can_user_view_issue_flow_history(None, dict(role=role, station_id=1),
-                                                                 dict(audit_status='pending', station_id=1)))
+            for audit, status in [('pending', '待整改'), ('rejected', '待整改'), ('approved', '待确认'),
+                                  ('approved', '待审核'), ('approved', '已销毁')]:
+                self.assertFalse(app.can_user_view_issue_flow_history(None, dict(role=role, station_id=1),
+                                                                     dict(audit_status=audit, status=status, station_id=1)))
         self.assertFalse(app.can_user_view_issue_flow_history(None, dict(role='station_manager', station_id=1),
                                                              dict(audit_status='approved', station_id=2)))
 

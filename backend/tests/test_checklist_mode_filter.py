@@ -38,7 +38,7 @@ class ChecklistModeTests(unittest.TestCase):
             CREATE TEMP TABLE inspection_highlights AS SELECT * FROM issues;
         """)
         core = MagicMock()
-        core.build_issue_list_visibility_scope.side_effect = lambda *_: (['i.station_id=1'], [])
+        core.build_issue_list_visibility_scope.side_effect = lambda *args, **kwargs: (['i.station_id=1'], [])
 
         def check(query, tables, expected):
             def ids(sql, params):

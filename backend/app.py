@@ -725,12 +725,13 @@ from issue_appeals import APPEAL_LABELS, register_issue_appeals, appeal_notifica
 from root_authenticator import authenticate as authenticate_root_totp, eligible as root_totp_eligible, register_root_authenticator
 from issue_flow_presentation import present_flow_rows, flow_event_presentation
 import issue_progress
+import issue_timing
 from quality_deadlines import register_quality_deadlines
 import non_oil_review
 
 from area_roles import (AREA_ROLE_LABELS, AREA_ROLES, AREA_SHARED_MENU_PERMISSIONS, AREA_SPECIALIST_DEPARTMENTS,
                         is_area_appeal_reviewer, is_area_specialist, require_specialist_region, restrict_specialist_permissions,
-                        specialist_api_allowed, specialist_can_read_media)
+                        specialist_api_allowed, specialist_can_read_media, PUBLISHED_ISSUE_SQL)
 
 ROLE_OPTIONS = {
     "root",
@@ -6453,7 +6454,7 @@ def should_hide_pending_audit_flow_for_user(user):
 
 def append_pending_audit_issue_visibility_filter(user, where_clauses):
     if should_hide_pending_audit_flow_for_user(user):
-        where_clauses.append("COALESCE(i.audit_status, 'pending') <> 'pending'")
+        where_clauses.append(PUBLISHED_ISSUE_SQL)
 
 
 def append_pending_audit_inspection_visibility_filter(user, where_clauses):
@@ -24846,8 +24847,9 @@ def get_station_map():
                     COUNT(*) FILTER (WHERE TRIM(COALESCE(status, '')) IN ('待整改', '未整改', '站经无法整改')) AS pending_rectification_count,
                     COUNT(*) FILTER (WHERE TRIM(COALESCE(status, '')) = '待复核') AS pending_review_count,
                     COUNT(*) FILTER (WHERE TRIM(COALESCE(status, '')) IN ('已闭环', '已整改')) AS closed_count
-                FROM issues
+                FROM issues i
                 WHERE COALESCE(audit_status, 'pending') <> 'rejected'
+                  AND (NOT %s OR """ + PUBLISHED_ISSUE_SQL + """)
                   AND TRIM(COALESCE(status, '')) IN (
                       '待整改',
                       '未整改',
@@ -24887,7 +24889,8 @@ def get_station_map():
             WHERE s.longitude IS NOT NULL
               AND s.latitude IS NOT NULL
             ORDER BY s.id;
-            """
+            """,
+            (should_hide_pending_audit_flow_for_user(user),),
         )
         rows = cur.fetchall()
         response = jsonify(rows)
@@ -24944,14 +24947,16 @@ def get_station_map_issues(station_id):
             return jsonify({"success": False, "error": "站点不存在。"}), 404
 
         issue_statuses = list(STATION_MAP_ISSUE_STATUS_FILTERS[status_key])
-        base_params = [station_id, issue_statuses]
+        restricted = should_hide_pending_audit_flow_for_user(user)
+        base_params = [station_id, issue_statuses, restricted]
         cur.execute(
             """
             SELECT COUNT(*) AS total
             FROM issues i
             WHERE i.station_id = %s
               AND TRIM(COALESCE(i.status, '')) = ANY(%s)
-              AND COALESCE(i.audit_status, 'pending') <> 'rejected';
+              AND COALESCE(i.audit_status, 'pending') <> 'rejected'
+              AND (NOT %s OR """ + PUBLISHED_ISSUE_SQL + """);
             """,
             base_params,
         )
@@ -25010,12 +25015,16 @@ def get_station_map_issues(station_id):
             WHERE i.station_id = %s
               AND TRIM(COALESCE(i.status, '')) = ANY(%s)
               AND COALESCE(i.audit_status, 'pending') <> 'rejected'
+              AND (NOT %s OR """ + PUBLISHED_ISSUE_SQL + """)
             ORDER BY i.created_at DESC, i.id DESC
             LIMIT %s OFFSET %s;
             """,
             [*base_params, page_size, offset],
         )
         items = cur.fetchall()
+        if restricted or should_hide_inspector_contact_info(cur, user):
+            for item in items:
+                item["inspector"] = "xxx"
         attach_reviewers(cur, items, ROLE_LABELS)
         return jsonify(
             {
@@ -25084,9 +25093,11 @@ def get_event_feed():
             JOIN stations s ON s.id = i.station_id
             JOIN inspection_tables t ON t.id = i.inspection_table_id
             WHERE COALESCE(i.audit_status, 'pending') <> 'rejected'
+              AND (NOT %s OR """ + PUBLISHED_ISSUE_SQL + """)
             ORDER BY sort_time DESC
             LIMIT 5;
-            """
+            """,
+            (should_hide_pending_audit_flow_for_user(user),),
         )
         rows = cur.fetchall()
         response = jsonify(rows)
@@ -27446,7 +27457,7 @@ def normalize_issue_list_filters(source):
     }
 
 
-def build_issue_list_visibility_scope(cur, user, *, include_pending_area=False, include_all_area_tables=False):
+def build_issue_list_visibility_scope(cur, user, *, for_highlights=False, include_all_area_tables=False):
     where_clauses = []
     params = []
     can_view_all = can_view_all_inspection_issues(cur, user) or can_view_region_inspection_issues(cur, user)
@@ -27477,8 +27488,10 @@ def build_issue_list_visibility_scope(cur, user, *, include_pending_area=False, 
         "limit_issue_station_region_scope",
     ):
         where_clauses.append("FALSE")
-    # Only the operations cockpit opts area accounts into pre-audit observations.
-    if not (include_pending_area and user.get("role") in AREA_ROLES):
+    if for_highlights:
+        if should_hide_pending_audit_flow_for_user(user):
+            where_clauses.append("COALESCE(i.audit_status, 'pending') <> 'pending'")
+    else:
         append_pending_audit_issue_visibility_filter(user, where_clauses)
     return where_clauses, params
 
@@ -34344,9 +34357,10 @@ def get_inspection_issues(inspection_id):
             JOIN users issue_inspector ON COALESCE(i.inspector_id, ins.inspector_id) = issue_inspector.id
             WHERE i.inspection_id = %s
               AND COALESCE(i.audit_status, 'pending') <> 'rejected'
+              AND (NOT %s OR """ + PUBLISHED_ISSUE_SQL + """)
             ORDER BY i.id ASC;
             """,
-            (inspection_id,),
+            (inspection_id, should_hide_pending_audit_flow_for_user(user)),
         )
         issues = [
             normalize_issue_row_for_response(
@@ -34372,7 +34386,9 @@ def get_inspection_issues(inspection_id):
 
 
 def can_user_view_issue_flow_history(cur, user, issue):
-    if should_hide_pending_audit_flow_for_user(user) and is_issue_audit_pending(issue):
+    if should_hide_pending_audit_flow_for_user(user) and (
+        issue.get('audit_status') != 'approved' or issue.get('status') in ('已销毁', '待确认', '待审核')
+    ):
         return False
     area_review = (user.get("role") in non_oil_review.AREA_REVIEW_ROLES
                    and issue.get("status") == "待复核" and issue.get("audit_status") == "approved")
@@ -34416,6 +34432,7 @@ def can_user_view_issue_flow_history(cur, user, issue):
 
 def serialize_issue_flow_history_event(row):
     event = dict(row)
+    event.pop('occurred_at', None)
     action_type = str(event.get("action_type") or "").strip()
     result = canonical_issue_result(event.get("result"))
     if action_type in APPEAL_LABELS:
@@ -34486,6 +34503,13 @@ def get_issue_flow_history(issue_id):
                 i.audit_status,
                 i.audit_source,
                 i.review_result,
+                CURRENT_TIMESTAMP AS read_at,
+                i.audited_at, i.rectification_at, i.review_at, ins.inspector_completed_at,
+                (SELECT MAX(pc.confirmed_at) FROM inspection_inspector_confirmations pc
+                 WHERE pc.inspection_id=i.inspection_id
+                   AND pc.inspector_id=COALESCE(i.inspector_id, ins.inspector_id)) AS confirmed_at,
+                (SELECT MAX(other.audited_at) FROM issues other
+                 WHERE other.inspection_id=i.inspection_id) AS last_table_audit_at,
                 ins.quality_accept_source,
                 ins.sign_status AS inspection_sign_status,
                 ins.station_manager_signed_at,
@@ -34573,15 +34597,22 @@ def get_issue_flow_history(issue_id):
                 }
             )
         ]
-        history_rows = present_flow_rows(cur.fetchall())
+        history_rows = present_flow_rows(cur.fetchall(), keep_times=True)
         for row in history_rows:
             if row.get("edit_changes") and not show_edit_values:
                 row["edit_changes"] = dict.fromkeys(row["edit_changes"])
         if any(row["action_type"] == "issue_created" for row in history_rows):
             events = []
         events.extend(serialize_issue_flow_history_event(row) for row in history_rows)
+        if should_hide_pending_audit_flow_for_user(user):
+            for event in events:
+                if event['action_type'] in ('issue_created', 'inspection_completed'):
+                    event.update(actor_name='xxx', actor_display_name='xxx', actor_username=None, actor_user_id=None)
         status = display_issue_status(issue)
         progress = issue_progress_for(issue, status, user)
+        progress['timing'] = issue_timing.measure(
+            issue, history_rows, progress['stage'], is_non_oil_review_table(issue),
+            should_hide_pending_audit_flow_for_user(user))
         issue_progress.enrich_detail(cur, issue, progress, events,
                                      appeal_table_allowed(sys.modules[__name__], issue['inspection_table_name'], issue['checklist_mode']))
         return jsonify(

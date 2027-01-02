@@ -166,11 +166,11 @@ class AreaScopeDatabaseTests(unittest.TestCase):
     def test_cockpit_sees_all_checklists_only_within_bound_region_and_map_photos_follow_map(self):
         user = {'id': 17, 'role': 'area_safety'}
         where, params = api.build_issue_list_visibility_scope(
-            self.cur, user, include_pending_area=True, include_all_area_tables=True)
+            self.cur, user, include_all_area_tables=True)
         self.cur.execute('SELECT i.id FROM issues i JOIN stations s ON s.id=i.station_id '
                          'JOIN inspections ins ON ins.id=i.inspection_id WHERE '
                          + ' AND '.join(where) + ' ORDER BY i.id', params)
-        self.assertEqual([row['id'] for row in self.cur.fetchall()], [101, 102, 103, 104, 105, 999])
+        self.assertEqual([row['id'] for row in self.cur.fetchall()], [101, 102, 103, 104, 105])
         self.assertFalse(specialist_can_read_media(self.cur, 'issues/2-5.jpg', {'浦东'}, {3, 4}))
         self.assertTrue(specialist_can_read_media(self.cur, 'issues/2-5.jpg', {'浦东'}, {3, 4}, map_statuses=('待复核',)))
         self.assertFalse(specialist_can_read_media(self.cur, 'issues/pending.jpg', {'浦东'}, {3, 4}, map_statuses=('待复核',)))
@@ -179,7 +179,7 @@ class AreaScopeDatabaseTests(unittest.TestCase):
         core = SimpleNamespace(**vars(api))
         user = {'id': 17, 'role': 'area_safety'}
         where, params = appeal_scope(core, self.cur, user)
-        self.assertEqual(len(where), 2)
+        self.assertIn("i.audit_status = 'approved'", ' '.join(where))
         self.assertEqual(params[0], ['浦东'])
         self.assertEqual(set(params[1]), {3, 4})
         appeal = {'status': 'area_pending', 'region': '浦东', 'inspection_table_id': 3}

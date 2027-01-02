@@ -35,7 +35,7 @@ def present_issue_edit(event):
         event['action_label'] = '问题状态调整'
 
 
-def present_flow_rows(rows):
+def present_flow_rows(rows, *, keep_times=False):
     appeals = [r for r in rows if r.get('action_type', '').startswith('appeal_')]
     result = []
     appeal_attempt = 0
@@ -58,7 +58,8 @@ def present_flow_rows(rows):
         if duplicate_of is not None:
             continue
         item = dict(row)
-        item.pop('occurred_at', None)
+        if not keep_times:
+            item.pop('occurred_at', None)
         if item.get('action_type') == 'appeal_submitted':
             appeal_attempt += 1
         if item.get('action_type', '').startswith('appeal_'):

@@ -56,31 +56,47 @@
         </label>
         <button type="button" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="17" r="2"/></svg>
-          {{ filtersOpen ? '收起' : '筛选' }}{{ filterCount || '' }}
+          {{ filtersOpen ? '收起筛选' : '筛选' }}{{ filterCount ? ' · ' + filterCount : '' }}
         </button>
-        <button type="button" :disabled="!keyword && !filterCount && !focusLink" @click="clearFilters">重置</button>
+        <button type="button" :disabled="!keyword && !filterCount" @click="clearFilters">重置</button>
       </div>
       <div v-if="filtersOpen" class="filters">
-        <label>关联情况
-          <select v-model="linkScope">
-            <option value="">全部</option>
-            <option value="shared">共用外部规范</option>
-            <option value="multiple">关联多条外部规范</option>
-            <option value="empty">未关联</option>
-          </select>
-        </label>
-        <label>规范状态
-          <select v-model="status"><option value="">全部</option><option value="on">启用</option><option value="off">停用 · 已封存</option></select>
-        </label>
-        <label v-for="group in filterableTagGroups" :key="getTagGroupFilterKey(group)">
-          {{ group.group_name }}
-          <select v-model="tagFilters[getTagGroupFilterKey(group)]">
-            <option value="">全部</option>
-            <option v-for="tag in filterOptions[getTagGroupFilterKey(group)]" :key="tag.tag_key || tag.tag_name" :value="tag.tag_name">{{ tag.tag_name }}</option>
-          </select>
-        </label>
+        <div class="id-filters">
+          <div class="criterion">
+            <label for="library-internal-id">内部规范 ID</label>
+            <StandardIdFilter id="library-internal-id" v-model="internalIds" internal />
+          </div>
+          <div class="criterion">
+            <label for="library-external-id">外部规范 ID</label>
+            <StandardIdFilter id="library-external-id" v-model="externalIds" />
+          </div>
+          <label class="criterion">关联情况
+            <select v-model="linkScope">
+              <option value="">全部</option>
+              <option value="shared">共用外部规范</option>
+              <option value="multiple">关联多条外部规范</option>
+              <option value="empty">未关联</option>
+            </select>
+          </label>
+          <label class="criterion">规范状态
+            <select v-model="status"><option value="">全部</option><option value="on">启用</option><option value="off">停用 · 已封存</option></select>
+          </label>
+        </div>
+        <div v-if="filterableTagGroups.length" class="tag-filters">
+          <div v-for="group in filterableTagGroups" :key="getTagGroupFilterKey(group)" class="criterion">
+            <label :for="'library-' + getTagGroupFilterKey(group)">{{ group.group_name }}</label>
+            <InspectionFilterSelect :id="'library-' + getTagGroupFilterKey(group)" multiple :label="group.group_name"
+              v-model="tagFilters[getTagGroupFilterKey(group)]" :options="filterOptions[getTagGroupFilterKey(group)]"
+              placeholder="搜索或多选" />
+          </div>
+        </div>
+        <p class="match-help">ID 精确匹配，支持粘贴 Excel 列。同一项可匹配任一值，不同项须同时满足。</p>
       </div>
-      <button v-if="focusLink" type="button" class="focus" @click="focusLink = ''">关联外部 ID {{ focusLink }} 的内部规范　×</button>
+      <div v-else-if="filterCount" class="active-filters">
+        <button v-if="internalIds" type="button" @click="internalIds = ''">内部 ID · {{ standardIdSummary([...internalSet]) }} ×</button>
+        <button v-if="externalIds" type="button" @click="externalIds = ''">外部 ID · {{ standardIdSummary([...externalSet]) }} ×</button>
+        <span v-if="filterCount > Number(!!internalSet.size) + Number(!!externalSet.size)">其他条件已生效</span>
+      </div>
       <div v-if="!rows.length" class="empty">
         {{ loading ? '正在加载规范…' : internalStandards.length ? '没有符合条件的内部规范' : '暂无内部规范' }}
         <button v-if="internalStandards.length" type="button" @click="clearFilters">清空筛选</button>
@@ -263,6 +279,9 @@
 
 <script setup>
 import { standardNumber } from '../../utils/standardNumber.js'
+import StandardIdFilter from '@/components/StandardIdFilter.vue'
+import InspectionFilterSelect from '@/components/InspectionFilterSelect.vue'
+import { splitStandardIds, standardIdSummary } from '@/utils/standardIdFilters'
 import axios from 'axios'
 import UnboundExternalStandards from '../../components/UnboundExternalStandards.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
@@ -347,7 +366,10 @@ const catalog = ref(null)
 const filtersOpen = ref(window.innerWidth > 768)
 const linkScope = ref('')
 const status = ref('')
-const focusLink = ref('')
+const internalIds = ref('')
+const externalIds = ref('')
+const internalSet = computed(() => new Set(splitStandardIds(internalIds.value)))
+const externalSet = computed(() => new Set(splitStandardIds(externalIds.value)))
 const expanded = reactive(new Set())
 const page = ref(1)
 const size = ref(8)
@@ -364,7 +386,8 @@ const owners = computed(() => {
 })
 const archivedCount = computed(() => internalStandards.value.filter(item => !item.is_active).length)
 const sharedCount = computed(() => [...owners.value.values()].filter(codes => codes.length > 1).length)
-const filterCount = computed(() => [status.value, linkScope.value, ...Object.values(tagFilters)].filter(Boolean).length)
+const filterCount = computed(() => [status.value, linkScope.value, internalSet.value.size,
+  externalSet.value.size, ...Object.values(tagFilters).map(values => values.length)].filter(Boolean).length)
 
 const setMessage = (text, type = 'info') => {
   if (messageTimer) window.clearTimeout(messageTimer)
@@ -379,7 +402,8 @@ const setMessage = (text, type = 'info') => {
 }
 
 const customTagGroups = computed(() => tagGroups.value.filter((group) => group.group_type === 'custom' && !group.is_system))
-const filterableTagGroups = computed(() => tagGroups.value.filter((group) => group.is_filterable))
+const filterableTagGroups = computed(() => tagGroups.value.filter(group =>
+  group.is_filterable && group.group_type !== 'external_standard'))
 
 const usageModeLabel = computed(() => sources[usageMode.mode])
 const usageModeDescription = computed(() => usageMode.mode === 'external'
@@ -389,40 +413,47 @@ const usageModeDescription = computed(() => usageMode.mode === 'external'
 const searchIndex = computed(() => librarySearchIndex(internalStandards.value))
 const filteredInternalStandards = computed(() => {
   const text = keyword.value.toLowerCase()
-  if (!text && !filterCount.value && !focusLink.value) return internalStandards.value
-  const groups = filterableTagGroups.value.filter(group => tagFilters[getTagGroupFilterKey(group)])
+  if (!text && !filterCount.value) return internalStandards.value
+  const groups = filterableTagGroups.value.filter(group => tagFilters[getTagGroupFilterKey(group)]?.length)
+  const tables = groups.find(group => group.group_type === 'inspection_table')
+  const selectedTables = tables ? tagFilters[getTagGroupFilterKey(tables)] : []
+  const custom = groups.filter(group => group !== tables)
   return internalStandards.value.filter((item, index) => {
     const links = item.linked_externals
     if (status.value && item.is_active !== (status.value === 'on')) return false
-    if (focusLink.value && !links.some(link => link.external_standard_id === focusLink.value)) return false
+    if (internalSet.value.size && !internalSet.value.has(item.internal_standard_id.toUpperCase())) return false
+    if ((externalSet.value.size || selectedTables.length) && !links.some(link =>
+      (!externalSet.value.size || externalSet.value.has(standardNumber(link.external_standard_id))) &&
+      (!selectedTables.length || selectedTables.includes(link.inspection_table_name)))) return false
     if (linkScope.value === 'empty' && links.length) return false
     if (linkScope.value === 'multiple' && links.length < 2) return false
     if (linkScope.value === 'shared' && !links.some(link => owners.value.get(link.external_standard_id).length > 1)) return false
     if (text && !searchIndex.value[index].includes(text)) return false
-    return groups.every(group => item.tags.some(tag =>
-      tag.group_name === group.group_name && tag.tag_name === tagFilters[getTagGroupFilterKey(group)]))
+    return custom.every(group => item.tags.some(tag =>
+      tag.group_name === group.group_name && tagFilters[getTagGroupFilterKey(group)].includes(tag.tag_name)))
   })
 })
 
 const rows = computed(() => filteredInternalStandards.value.slice((page.value - 1) * size.value, page.value * size.value))
-watch([keyword, status, linkScope, focusLink, tagFilters, size], () => { page.value = 1 })
+watch([keyword, status, linkScope, internalIds, externalIds, tagFilters, size], () => { page.value = 1 })
 watch(filteredInternalStandards, items => {
   page.value = Math.min(page.value, Math.ceil(items.length / size.value) || 1)
 })
 const scrollToList = () => catalog.value.scrollIntoView({ block: 'start' })
 const trace = id => {
   clearFilters()
-  focusLink.value = id
+  externalIds.value = standardNumber(id)
   scrollToList()
 }
 
-const filterOptions = computed(() => libraryFilterOptions(internalStandards.value, filterableTagGroups.value))
+const filterOptions = computed(() => {
+  const options = libraryFilterOptions(internalStandards.value, filterableTagGroups.value, true)
+  return Object.fromEntries(Object.entries(options).map(([key, tags]) => [key, tags.map(tag => tag.tag_name)]))
+})
 
 const clearFilters = () => {
-  keyword.value = status.value = linkScope.value = focusLink.value = ''
-  Object.keys(tagFilters).forEach((key) => {
-    tagFilters[key] = ''
-  })
+  keyword.value = status.value = linkScope.value = internalIds.value = externalIds.value = ''
+  for (const key of Object.keys(tagFilters)) tagFilters[key] = []
 }
 
 const createLocalId = (prefix) => `${prefix}_${Date.now()}_${Math.random().toString(16).slice(2)}`
@@ -461,7 +492,7 @@ const fetchInternalStandards = async () => {
   for (const key of Object.keys(tagFilters)) delete tagFilters[key]
   for (const group of filterableTagGroups.value) {
     const key = getTagGroupFilterKey(group)
-    tagFilters[key] = prev[key] && filterOptions.value[key].some(tag => tag.tag_name === prev[key]) ? prev[key] : ''
+    tagFilters[key] = (prev[key] || []).filter(value => filterOptions.value[key].includes(value))
   }
 }
 
@@ -882,10 +913,16 @@ header, .modal-head {
 .search svg { position: absolute; left: 13px; top: 11px; color: var(--muted); }
 .search input[type=search] { width: 100%; padding-left: 40px; background: #f8fafc; }
 .toolbar [aria-expanded=true], .accent, .focus, .chips [aria-pressed=true] { color: var(--teal); background: var(--wash); border-color: #9ad4cc; }
-.filters { padding: 0 22px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(152px, 1fr)); gap: 12px; }
-.filters label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; }
-.filters select { width: 100%; padding: 0 8px; text-overflow: ellipsis; color: var(--ink); font-size: 14px; }
-.focus { margin: 0 22px 16px; }
+.filters { padding: 0 22px 18px; display: grid; gap: 14px; }
+.id-filters, .tag-filters { display: grid; gap: 12px; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(205px,100%),1fr)); }
+.id-filters { grid-template-columns: 1.45fr 1.45fr 1fr 1fr; }
+.criterion { display: grid; gap: 6px; min-width: 0; color: #375571; font-size: 13px; font-weight: 600; }
+.filters select { min-width: 0; height: 42px; width: 100%; padding: 0 9px; color: var(--ink); font-size: 14px; }
+.tag-filters { border-top: 1px solid var(--edge); padding-top: 14px; }
+.match-help, .active-filters { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 0; }
+.active-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 14px; }
+.active-filters button { overflow-wrap: anywhere; height: auto; padding: 7px; color: var(--teal); background: var(--wash); }
+@media (max-width: 1280px) { .id-filters { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 article, footer { padding: 18px 22px; border-top: 1px solid var(--edge); }
 article:hover { background: #fbfdfd; }
 .row-actions, .links, .chips { gap: 7px; }
@@ -949,7 +986,9 @@ dialog::backdrop { background: #0c203466; backdrop-filter: blur(3px); }
   .toolbar h3 { font-size: 15px; }
   .toolbar button { padding-inline: 8px; }
   .search { order: 1; flex-basis: 100%; max-width: none; }
-  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 0; }
+  .filters { padding-top: 0; }
+  .tag-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .id-filters .criterion:has(.id-entry) { grid-column: 1/-1; }
   .row-actions { width: 100%; }
   .row-actions button { flex: 1; height: 38px; }
   .links button { justify-content: flex-start; text-align: left; }

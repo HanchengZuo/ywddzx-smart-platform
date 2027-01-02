@@ -63,15 +63,12 @@ def append_window(user, source, where, params):
 def issue_cte(core, cur, user, source):
     station = selected_station(source)
     if is_area_specialist(user.get('role')):
-        where, params = core.build_issue_list_visibility_scope(cur, user, include_pending_area=True, include_all_area_tables=True)
-    elif user.get('role') in AREA_ROLES:
-        where, params = core.build_issue_list_visibility_scope(cur, user, include_pending_area=True)
+        where, params = core.build_issue_list_visibility_scope(cur, user, include_all_area_tables=True)
     else:
         where, params = core.build_issue_list_visibility_scope(cur, user)
     append_window(user, source, where, params)
     if user.get('role') == 'station_manager':
         where.append('ins.station_id=i.station_id')
-    # Keep business scope intact; area accounts may see pending observations only here.
     return '''WITH scoped AS MATERIALIZED (
       SELECT i.id, i.station_id, s.station_name, COALESCE(NULLIF(s.region,''),'未分配片区') AS region,
         i.inspection_table_id, t.table_name,
@@ -231,9 +228,9 @@ def dashboard(core, cur, user, mode, source):
             choices += result['records'].pop('scope_stations', [])
         # Highlights reuse the identical issue visibility aliases without joining inspections.
         if is_area_specialist(user.get('role')):
-            where, hp = core.build_issue_list_visibility_scope(cur, user, include_all_area_tables=True)
+            where, hp = core.build_issue_list_visibility_scope(cur, user, include_all_area_tables=True, for_highlights=True)
         else:
-            where, hp = core.build_issue_list_visibility_scope(cur, user)
+            where, hp = core.build_issue_list_visibility_scope(cur, user, for_highlights=True)
         append_window(user, source, where, hp)
         # Choice metadata uses the unfiltered visible window, not just the selected station.
         cur.execute('''WITH scoped AS MATERIALIZED (

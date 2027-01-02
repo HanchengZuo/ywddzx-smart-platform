@@ -360,7 +360,7 @@
           </label>
           <div ref="columnSettingsRef" class="column-settings-wrap">
             <InspectionButton kind="columns" class="column-settings-btn" type="button" @click.stop="toggleColumnSettings" :aria-expanded="columnSettingsOpen">
-              字段显示 {{ visibleIssueColumns.length }}/{{ issueColumnDefinitions.length }}
+              字段显示 {{ visibleIssueColumns.length }}/{{ availableIssueColumns.length }}
             </InspectionButton>
             <div v-if="columnSettingsOpen" class="column-settings-panel card-surface" @click.stop>
               <div class="column-settings-header">
@@ -866,19 +866,16 @@ import { descriptionFilterError } from '@/utils/issueDescriptionFilter'
 import { createTableFullscreen } from '@/utils/tableFullscreen'
 import InspectionExportDialog from '@/components/InspectionExportDialog.vue'
 import { roleReviewColumns, roleReviewGroups } from '@/utils/roleReviewColumns'
+import { isAreaRole } from '@/utils/roles'
 
+const currentRole = localStorage.getItem('user_role') || localStorage.getItem('role') || ''
 const issueReviewResultOptions = ['整改通过', '通过站级无法整改', '驳回站级无法整改', '整改不通过']
 const issueStatusOptions = ['待确认', '待审核', '待签名', '待整改', '待复核', '已闭环', '站级无法整改', '已销毁', '申诉中']
-
-const currentMonthValue = () => {
-  if ((localStorage.getItem('user_role') || localStorage.getItem('role')) === 'station_manager') return ''
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-}
+  .filter(status => !(currentRole === 'station_manager' || isAreaRole(currentRole)) || !['待确认', '待审核', '已销毁'].includes(status))
 
 const createDefaultIssueFilters = () => ({
   issueId: '',
-  month: currentMonthValue(),
+  month: '',
   dateFrom: '',
   dateTo: '',
   region: [],
@@ -982,7 +979,6 @@ const overlayTeleportTarget = computed(() => (
   tableFullscreen.value && fullscreenOverlayHostRef.value ? fullscreenOverlayHostRef.value : 'body'
 ))
 const columnSettingsOpen = ref(false)
-const currentRole = localStorage.getItem('user_role') || localStorage.getItem('role') || ''
 const nonOilReviewColumns = currentRole === 'non_oil' ? roleReviewColumns : []
 const nonOilReviewGroups = currentRole === 'non_oil' ? roleReviewGroups : []
 const currentRealName = localStorage.getItem('real_name') || ''
@@ -1232,13 +1228,14 @@ const canManageIssues = computed(() => (
   ))
 ))
 const hiddenInspectorColumnKeys = new Set(['inspector', 'inspector_phone'])
-const visibleIssueColumns = computed(() => issueColumnDefinitions.filter((column) => isIssueColumnVisible(column.key)))
+const availableIssueColumns = computed(() => issueColumnDefinitions.filter(column =>
+  !hideInspectorContactInfo.value || !hiddenInspectorColumnKeys.has(column.key)))
+const visibleIssueColumns = computed(() => availableIssueColumns.value.filter(column => isIssueColumnVisible(column.key)))
 const canEditDialogIssueContent = computed(() => Boolean(editDialog.value.issue?.can_edit_issue))
 const canChangeDialogIssueInspector = computed(() => Boolean(editDialog.value.issue?.can_change_issue_inspector))
 const groupedIssueColumns = computed(() => {
   const groupMap = new Map()
-  issueColumnDefinitions.forEach((column) => {
-    if (hideInspectorContactInfo.value && hiddenInspectorColumnKeys.has(column.key)) return
+  availableIssueColumns.value.forEach((column) => {
     if (!groupMap.has(column.group)) {
       groupMap.set(column.group, [])
     }
@@ -1754,7 +1751,7 @@ const inspectorUserLabel = (item = {}) => {
 const resetFilters = () => {
   filters.value = createDefaultIssueFilters()
   if (isMobileView.value) showMobileFilters.value = true
-  showActionMessage('筛选条件已重置为当月，点击“开始筛选”后生效。', 'success')
+  showActionMessage('筛选条件已重置为全部日期，点击“开始筛选”后生效。', 'success')
 }
 
 const formatLocalDate = (value = new Date()) => {

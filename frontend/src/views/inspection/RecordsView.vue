@@ -698,22 +698,12 @@ const formatLocalDate = (value = new Date()) => {
   return `${year}-${month}-${day}`
 }
 
-const getDefaultDateRange = () => {
-  if ((localStorage.getItem('user_role') || localStorage.getItem('role')) === 'station_manager') return { dateFrom: '', dateTo: '' }
-  const now = new Date()
-  return {
-    dateFrom: formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1)),
-    dateTo: formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
-  }
-}
-
-const defaultDateRange = getDefaultDateRange()
 const expiredAcceptances = ref(new Set())
 const acceptanceKey = record => `${record.id}:${record.acceptance_deadline_ms}`
 const filters = ref({
   month: '',
-  dateFrom: defaultDateRange.dateFrom,
-  dateTo: defaultDateRange.dateTo,
+  dateFrom: '',
+  dateTo: '',
   station: [],
   checklistMode: '',
   inspectionTableName: [],
@@ -1904,11 +1894,10 @@ const startInspectionFilter = async () => {
 }
 
 const resetFilters = () => {
-  const nextDefaultRange = getDefaultDateRange()
   filters.value = {
     month: '',
-    dateFrom: nextDefaultRange.dateFrom,
-    dateTo: nextDefaultRange.dateTo,
+    dateFrom: '',
+    dateTo: '',
     station: [],
     checklistMode: '',
     inspectionTableName: [],
@@ -1918,7 +1907,7 @@ const resetFilters = () => {
     completionStatus: ''
   }
   if (isMobileView.value) showMobileFilters.value = true
-  showActionMessage('筛选条件已重置为当月，点击“开始筛选”后生效。', 'success')
+  showActionMessage('筛选条件已重置为全部日期，点击“开始筛选”后生效。', 'success')
 }
 
 const filterMyTodayRecords = async () => {

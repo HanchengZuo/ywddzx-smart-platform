@@ -22,8 +22,6 @@
   .layout .nav-item { min-height: 40px; padding-block: 7px; margin-bottom: 3px; }
 
   .layout .header { padding: 10px var(--workspace-padding); gap: 10px 14px; }
-  .layout .header-title { font-size: clamp(19px, 1.5vw, 22px); }
-  .layout .header-user-area { gap: 8px; }
   .layout .content { padding: var(--workspace-padding); }
 
   .layout .content > :is(.page-shell, .schedule-page, .staff-page, .report-page) {
@@ -42,7 +40,7 @@
   .layout .content .filter-head { margin-bottom: 12px; }
 }
 
-@media screen and (min-width: 901px) and (max-width: 1320px) {
+@media screen and (min-width: 901px) and (max-width: 1180px) {
   /* Give titles and actions their own rows instead of squeezing or clipping
      account controls on narrower laptops. No actions are removed. */
   .layout .header-left-block { flex-basis: 100%; }

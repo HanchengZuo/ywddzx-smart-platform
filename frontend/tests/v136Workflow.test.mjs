@@ -12,15 +12,10 @@ test('preliminary negative opinions do not pretend the issue has already returne
   }
   assert.equal(rectificationReturnKind({ status:'待整改',review_result:'整改不通过' }), 'review')
 })
-test('station initial filters have no month/date restrictions; other roles retain existing defaults', () => {
-  const issues = source('IssuesView.vue').split('const currentMonthValue = () => {')[1].split('\n}')[0]
-  const records = source('RecordsView.vue').split('const getDefaultDateRange = () => {')[1].split('\n}')[0]
-  for (const role of ['station_manager', 'non_oil', 'supervisor']) {
-    const storage = { getItem: () => role }
-    const month = new Function('localStorage', issues)(storage)
-    const range = new Function('localStorage', 'formatLocalDate', records)(storage, () => 'date')
-    assert.equal(month === '', role === 'station_manager')
-    assert.equal(range.dateFrom === '' && range.dateTo === '', role === 'station_manager')
+test('issue and record lists start without date filters for every role', () => {
+  for (const name of ['IssuesView.vue', 'RecordsView.vue']) {
+    assert.match(source(name), /month: '',\s*dateFrom: '',\s*dateTo: ''/)
+    assert.doesNotMatch(source(name), /重置为当月|currentMonthValue|getDefaultDateRange/)
   }
 })
 test('three independent review groups offer all five fields including export photos', () => {

@@ -1,6 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { progressView, eventGroup, reviewTrail } from '../src/utils/issueProgress.js'
+import { progressView, eventGroup, reviewTrail, elapsedRows, elapsedText } from '../src/utils/issueProgress.js'
+
+test('分轮计时保留退回整改，当前停留按服务端时钟计算，缺失时间不显示为零', () => {
+  const timing = { current_since_ms: 121000, intervals: [
+    { stage: 'rectify', start_ms: 0, end_ms: 60000 },
+    { stage: 'review', start_ms: 60000, end_ms: 121000 },
+  ] }
+  const rows = elapsedRows({ stage: 'rework', timing }, 182000)
+  assert.deepEqual(rows.map(row => row.round), [1, 1, 2])
+  assert.equal(rows[2].active, true)
+  assert.equal(elapsedText(rows[2].duration), '1分 1秒')
+  assert.equal(elapsedText(null), '时间未记录')
+  assert.equal(elapsedText(90060000), '1天 1小时 1分')
+})
 
 test('待签名与同表未就绪同属验收节点，办理说明不同', () => {
   for (const stage of ['sign', 'record_confirm', 'record_audit', 'record_wait']) {

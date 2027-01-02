@@ -45,6 +45,37 @@ export function eventGroup({ action_type: action = '' }) {
   return '登记与审核'
 }
 
+export function elapsedText(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '时间未记录'
+  if (ms < 1000) return '不足 1 秒'
+  const seconds = Math.floor(ms / 1000)
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor(seconds / 3600) % 24
+  const minutes = Math.floor(seconds / 60) % 60
+  if (days) return `${days}天 ${hours}小时 ${minutes}分`
+  if (hours) return `${hours}小时 ${minutes}分`
+  return (minutes ? minutes + '分 ' : '') + seconds % 60 + '秒'
+}
+
+export function elapsedRows(progress, now) {
+  const { intervals, current_since_ms: since } = progress.timing
+  const rows = [...intervals]
+  if (since != null) rows.push({ stage: progress.stage, start_ms: since, end_ms: now, active: true })
+  let round = 0
+  return rows.map(row => {
+    if (['rectify', 'rework', 'appeal_return'].includes(row.stage)) round++
+    const label = {
+      before_audit: '确认与审核（合计）', before_sign: '登记至验收（合计）',
+      rectify_review: '整改与复核（合计）',
+      incomplete: '历史时间点缺失', review: '问题复核',
+      record_confirm: '等待同表确认', record_audit: '等待同表审核',
+    }[row.stage] || progressView(row).label
+    const repeated = ['rectify', 'rework', 'review', 'quality', 'area', 'area_return', 'field', 'department'].includes(row.stage)
+    return { ...row, label, round: repeated && round ? round : null,
+      duration: row.end_ms == null ? null : row.end_ms - row.start_ms }
+  })
+}
+
 const transfers = {
   non_oil_area_review_passed: '片区',
   non_oil_field_review_requested: '非油事业部',

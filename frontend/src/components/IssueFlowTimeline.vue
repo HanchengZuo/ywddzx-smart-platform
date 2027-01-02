@@ -3,7 +3,7 @@
     <p v-if="loading">正在读取流转记录...</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-else>
-      <IssueProgressPanel v-if="progress" :progress="progress" :events="events" />
+      <IssueProgressPanel v-if="progress" :progress="progress" :events="events" :compact="compact" />
       <header>
         <h4>问题流转记录 <small>共 {{ events.length }} 条</small></h4>
         <button v-if="compact && events.length > 1" type="button" :aria-expanded="expanded" @click="expanded = !expanded">

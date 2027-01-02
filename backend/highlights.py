@@ -51,7 +51,7 @@ def operation_permissions(core, cur, user, row, *, scoped=False, caps=None):
 
 
 def filters(core, cur, user, source):
-    where, params = core.build_issue_list_visibility_scope(cur, user)
+    where, params = core.build_issue_list_visibility_scope(cur, user, for_highlights=True)
     return photo_filters(core, cur, user, source, where, params, panorama=False)
 
 

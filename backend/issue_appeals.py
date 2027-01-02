@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 from flask import g, jsonify, request
 from quality_deadlines import initialize_appeal_review, capture_quality_handoff, responsible_users
 from web_push_business import notify_appeal
-from area_roles import AREA_ROLES, is_area_appeal_reviewer, is_area_specialist
+from area_roles import AREA_ROLES, PUBLISHED_ISSUE_SQL, is_area_appeal_reviewer, is_area_specialist
 
 ACTIVE = ('area_pending', 'quality_pending')
 APPEAL_LABELS = {
@@ -50,14 +50,16 @@ def can_decide(core, cur, user, appeal):
 
 
 def appeal_scope(core, cur, user):
+    # A successful appeal destroys the issue but must preserve its own decision in the archive.
+    visible = f"(({PUBLISHED_ISSUE_SQL}) OR (a.status='approved' AND i.status='已销毁'))"
     if user.get('role') == 'station_manager':
-        return ['i.station_id = %s'], [user.get('station_id')]
+        return ['i.station_id = %s', visible], [user.get('station_id')]
     if user.get('role') in AREA_ROLES:
         where, params = ["COALESCE(NULLIF(TRIM(s.region), ''), '未填写片区') = ANY(%s)"], [list(area_regions(core, cur, user))]
         if is_area_specialist(user.get('role')) and not core.append_inspection_table_scope_filter(
                 cur, user, where, params, 'i.inspection_table_id', 'limit_issue_inspection_table_scope'):
             where.append('FALSE')
-        return where, params
+        return [*where, visible], params
     if core.is_root_user(user) or user.get('role') == 'quality_safety':
         return [], []
     return core.build_issue_list_visibility_scope(cur, user)
@@ -209,6 +211,8 @@ def register_issue_appeals(app, namespace):
             reviewers = [u.get('real_name') or u['username'] for u in cur.fetchall() if core.has_permission(cur, u, 'review_quality_appeals')]
             for row in rows:
                 row['can_decide'] = can_decide(core, cur, user, row)
+                row['can_view_progress'] = not (user['role'] in ('station_manager', *AREA_ROLES)
+                                                and row['issue_status'] == '已销毁')
                 row['notification_version'] = row['updated_at'].isoformat()
                 for field in ('created_at', 'updated_at', 'area_at', 'quality_at'):
                     if row.get(field):

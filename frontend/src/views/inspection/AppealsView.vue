@@ -198,7 +198,7 @@
             <span class="muted"
               >当前问题状态 <strong>{{ item.issue_status }}</strong></span
             >
-            <InspectionButton v-if="!archive || expanded.has(item.id)" kind="history" compact
+            <InspectionButton v-if="item.can_view_progress !== false && (!archive || expanded.has(item.id))" kind="history" compact
               @click="progressId = item.issue_id">问题处理进度</InspectionButton>
             <InspectionButton kind="primary"
               v-if="item.can_decide"

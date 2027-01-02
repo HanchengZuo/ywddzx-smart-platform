@@ -13,10 +13,11 @@ import highlights as hl
 class HighlightTests(unittest.TestCase):
     def test_multi_filters_are_exact_parameterized_and_hide_inspectors(self):
         core = MagicMock()
-        core.build_issue_list_visibility_scope.side_effect = lambda *args: (['i.station_id=%s'], [1])
+        core.build_issue_list_visibility_scope.side_effect = lambda *args, **kwargs: (['i.station_id=%s'], [1])
         core.should_hide_inspector_contact_info.return_value = False
         source = {'region':'["浦东","松金"]','station':'["甲站","乙站"]','table':'["现场","视频"]','inspectors':'["张三","李四"]'}
         where, params = hl.filters(core, None, {}, source)
+        core.build_issue_list_visibility_scope.assert_called_once_with(None, {}, for_highlights=True)
         self.assertIn('s.region = ANY(%s)', where)
         self.assertIn('t.table_name = ANY(%s)', where)
         self.assertIn(['甲站','乙站'], params)

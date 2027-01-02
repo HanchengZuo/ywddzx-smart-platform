@@ -52,7 +52,7 @@ class OperationsTest(unittest.TestCase):
         self.assertEqual(params[-4:], ["x' OR TRUE --", "x' OR TRUE --", 0, 0])
         core.build_issue_list_visibility_scope.assert_called_once()
 
-    def test_pre_audit_exception_requires_explicit_cockpit_opt_in_and_area_role(self):
+    def test_cockpit_and_lists_share_published_issue_policy(self):
         with ExitStack() as stack:
             for name, result in [('can_view_all_inspection_issues',True),
                                  ('can_view_own_inspection_issues',False),
@@ -62,15 +62,17 @@ class OperationsTest(unittest.TestCase):
             for role in ('area_account','station_manager','finance','supervisor'):
                 user={'id':18,'role':role}
                 normal,_=core_app.build_issue_list_visibility_scope(MagicMock(),user)
-                cockpit,_=core_app.build_issue_list_visibility_scope(MagicMock(),user,include_pending_area=True)
+                highlights,_=core_app.build_issue_list_visibility_scope(MagicMock(),user,for_highlights=True)
                 self.assertEqual(any('audit_status' in clause for clause in normal),
                                  role in ('area_account','station_manager'))
-                self.assertEqual(any('audit_status' in clause for clause in cockpit),role=='station_manager')
+                self.assertNotIn('i.status',' '.join(highlights))
+                if role in ('area_account','station_manager'):
+                    self.assertIn("i.audit_status = 'approved'", ' '.join(normal))
         core=SimpleNamespace(build_issue_list_visibility_scope=MagicMock(return_value=([],[])))
         user={'id':18,'role':'area_account'}
         cursor=MagicMock()
         issue_cte(core,cursor,user,{'date_from':'2020-01-01','date_to':'2020-01-31'})
-        core.build_issue_list_visibility_scope.assert_called_once_with(cursor,user,include_pending_area=True)
+        core.build_issue_list_visibility_scope.assert_called_once_with(cursor,user)
 
     def test_station_scope_validates_and_binds_ids_without_widening_visibility(self):
         self.assertEqual(selected_station({}), 0)
@@ -78,7 +80,7 @@ class OperationsTest(unittest.TestCase):
         for value in ('0', '-1', '1.2', '1 OR TRUE', True, 2147483648):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 selected_station({'station_id':value})
-        core=SimpleNamespace(build_issue_list_visibility_scope=lambda *args:(['i.station_id=%s'],[12]))
+        core=SimpleNamespace(build_issue_list_visibility_scope=lambda *args, **kwargs:(['i.station_id=%s'],[12]))
         cte, params=issue_cte(core, MagicMock(), {}, {'station_id':'13','region':'浦东'})
         self.assertIn('i.station_id=%s',cte)
         self.assertIn('AND (%s=0 OR station_id=%s)',cte)
@@ -150,7 +152,7 @@ class OperationsDatabaseTest(unittest.TestCase):
               VALUES(%s,%s,%s,%s,10,%s,%s,'2020-01-15',9000,'规范内容','问题描述')''',
               (id,ins,station,table,audit,status))
         self.core=SimpleNamespace(
-            build_issue_list_visibility_scope=lambda *args:([],[]),
+            build_issue_list_visibility_scope=lambda *args, **kwargs:([],[]),
             can_view_all_inspection_records=lambda *args:True,
             can_view_region_inspection_records=lambda *args:False,
             append_inspection_table_scope_filter=lambda *args:True,
@@ -182,7 +184,7 @@ class OperationsDatabaseTest(unittest.TestCase):
         self.assertEqual(insight['standards'][0]['stations'],2)
 
     def test_scope_filters_apply_to_summary_and_every_drilldown(self):
-        self.core.build_issue_list_visibility_scope=lambda *args:(['i.station_id=%s','i.inspection_table_id=%s'],[1,1])
+        self.core.build_issue_list_visibility_scope=lambda *args, **kwargs:(['i.station_id=%s','i.inspection_table_id=%s'],[1,1])
         for mode in PERMISSIONS:
             result=dashboard(self.core,self.cur,self.user,mode,self.source)
             self.assertEqual(result['summary']['valid'],6)
@@ -269,7 +271,7 @@ class OperationsDatabaseTest(unittest.TestCase):
         self.assertEqual(result['records']['records'],0)
         self.assertEqual(result['highlight_summary']['count'],1)
         self.assertIn(dict(region='亮点片区',stations=[dict(id=5,name='仅亮点站')]),result['scope_options'])
-        self.core.build_issue_list_visibility_scope=lambda *args:(['i.station_id=%s'],[1])
+        self.core.build_issue_list_visibility_scope=lambda *args, **kwargs:(['i.station_id=%s'],[1])
         self.core.can_view_all_inspection_records=lambda *args:False
         self.core.can_view_own_inspection_records=lambda *args:False
         result=dashboard(self.core,self.cur,self.user,'overview',source)
@@ -324,7 +326,7 @@ class OperationsDatabaseTest(unittest.TestCase):
             self.assertEqual(result['summary']['pending_confirmation'],1)
             self.assertEqual(result['summary']['pending_audit'],0)
             rows=details(core_app,self.cur,user,forged)
-            self.assertEqual({r['id'] for r in rows['rows']},{1,2,3,5,6,7,9,11})
+            self.assertEqual({r['id'] for r in rows['rows']},{1,2,3,7,9,11})
             self.assertEqual({r['station_name'] for r in rows['rows']},{'甲站'})
             for missing in (None, 0):
                 with self.assertRaises(ValueError):
@@ -346,9 +348,11 @@ class OperationsDatabaseTest(unittest.TestCase):
             self.assertEqual([dict(r) for r in self.cur.fetchall()],
                              [{'role':'station_manager','permission_key':'view_operations_overview'}])
 
-    def test_area_cockpit_pending_data_keeps_real_region_and_table_boundaries(self):
+    def test_area_cockpit_published_data_keeps_real_region_and_table_boundaries(self):
         self.cur.execute("UPDATE issues SET audit_status='pending',status='待整改'")
         self.cur.execute("UPDATE issues SET audit_status=NULL WHERE id=4")
+        self.cur.execute("UPDATE issues SET audit_status='approved' WHERE id IN (1,10,11)")
+        self.cur.execute("UPDATE issues SET audit_status='rejected' WHERE id=5")
         self.cur.execute('ALTER TABLE inspection_tables ADD COLUMN is_active bool DEFAULT TRUE')
         area={'id':18,'role':'area_account'}
         with ExitStack() as stack:
@@ -359,19 +363,21 @@ class OperationsDatabaseTest(unittest.TestCase):
                 stack.enter_context(patch.object(core_app,name,return_value=result))
             region=stack.enter_context(patch.object(core_app,'get_user_station_region_scope_overrides',return_value=['浦东']))
             result=dashboard(core_app,self.cur,area,'overview',self.source)
-            self.assertEqual(result['summary']['total'],10)
-            self.assertEqual(result['summary']['pending_audit'],10)
-            self.assertEqual(result['summary']['valid'],0)
+            self.assertEqual(result['summary']['total'],2)
+            self.assertEqual(result['summary']['pending_audit'],0)
+            self.assertEqual(result['summary']['valid'],2)
             self.assertEqual(result['records']['records'],4)
             self.assertEqual(result['records']['stations'],2)
             self.assertEqual(result['highlight_summary']['pending'],0)
             self.assertEqual(result['regions'],['浦东'])
-            self.assertEqual(sum(row['registered'] for row in result['trend']),10)
-            for panel in ('tables','standards','stations','ages','modes'):
-                self.assertEqual(sum(row['count'] for row in result[panel]),10,panel)
+            self.assertEqual(sum(row['registered'] for row in result['trend']),2)
+            for panel in ('tables','standards','stations','modes'):
+                self.assertEqual(sum(row['count'] for row in result[panel]),2,panel)
             pending=details(core_app,self.cur,area,dict(self.source,phase='待审核'))
-            self.assertEqual(pending['total'],10)
-            self.assertEqual({row['id'] for row in pending['rows']},set(range(1,12))-{10})
+            self.assertEqual(pending['total'],0)
+            self.assertFalse(result['ages'])
+            rows=details(core_app,self.cur,area,self.source)['rows']
+            self.assertEqual({row['id'] for row in rows},{1,11})
             for params in ({'region':'宝静'},{'station_id':2},{'region':"浦东' OR TRUE --"}):
                 source=dict(self.source,**params)
                 denied=dashboard(core_app,self.cur,area,'overview',source)
@@ -383,19 +389,19 @@ class OperationsDatabaseTest(unittest.TestCase):
                 where,params=core_app.build_issue_list_visibility_scope(self.cur,user)
                 self.cur.execute('SELECT COUNT(*) AS count FROM issues i JOIN inspections ins ON ins.id=i.inspection_id '
                                  'JOIN stations s ON s.id=i.station_id WHERE '+' AND '.join(where),params)
-                self.assertEqual(self.cur.fetchone()['count'],0)
+                self.assertEqual(self.cur.fetchone()['count'],2)
                 record_where=[]
                 core_app.append_pending_audit_inspection_visibility_filter(user,record_where)
                 self.assertTrue(record_where)
-            # A cockpit URL flag cannot opt station accounts into this area-only exception.
+            # A cockpit URL flag cannot opt station accounts into unpublished issues.
             station=dashboard(core_app,self.cur,{'id':18,'role':'station_manager','station_id':1},
                               'overview',dict(self.source,include_pending_area='1'))
-            self.assertEqual(station['summary']['total'],0)
+            self.assertEqual(station['summary']['total'],2)
             with patch.object(core_app,'get_permission_overrides',return_value={
                     'limit_issue_inspection_table_scope':True,'limit_record_inspection_table_scope':True}), \
                  patch.object(core_app,'get_user_inspection_table_scope_overrides',return_value=[1]):
                 limited=dashboard(core_app,self.cur,area,'overview',self.source)
-                self.assertEqual(limited['summary']['total'],9)
+                self.assertEqual(limited['summary']['total'],1)
                 self.assertEqual(limited['records']['records'],3)
                 self.assertEqual(details(core_app,self.cur,area,dict(self.source,table_id=2))['total'],0)
             with patch.object(core_app,'can_view_all_inspection_records',return_value=False), \
@@ -403,7 +409,7 @@ class OperationsDatabaseTest(unittest.TestCase):
                  patch.object(core_app,'can_view_own_inspection_records',return_value=False):
                 no_records=dashboard(core_app,self.cur,area,'overview',self.source)
                 self.assertIsNone(no_records['records'])
-                self.assertEqual(no_records['summary']['pending_audit'],10)
+                self.assertEqual(no_records['summary']['pending_audit'],0)
             region.return_value=[]
             empty=dashboard(core_app,self.cur,area,'overview',self.source)
             self.assertEqual(empty['summary']['total'],0)
@@ -441,7 +447,7 @@ class OperationsDatabaseTest(unittest.TestCase):
         self.assertEqual(result['records']['records'],0)
 
     def test_empty_issue_scope_also_hides_highlights_and_rejects_bad_drilldowns(self):
-        self.core.build_issue_list_visibility_scope=lambda *args:(['FALSE'],[])
+        self.core.build_issue_list_visibility_scope=lambda *args, **kwargs:(['FALSE'],[])
         result=dashboard(self.core,self.cur,self.user,'overview',self.source)
         self.assertEqual(result['highlights'],0)
         self.assertEqual(result['summary']['total'],0)

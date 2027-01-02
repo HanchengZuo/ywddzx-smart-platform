@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v19.9', date: '2027-01-02', title: '巡检问题分段计时与规范库筛选优化',
+    summary: '查看当前环节停留、历次办理和登记至闭环总耗时。规范库管理支持批量输入内外部 ID 和多条件筛选。优化顶栏信息显示，问题列表和巡检记录默认不限月份，收紧站点、片区问题可见范围并隐藏登记和确认人姓名。' },
   { version: 'v19.8', date: '2027-01-02', title: '巡检问题处理进度可视化',
     summary: '从问题清单、整改复核、巡检记录和申诉空间查看当前环节、办理方与下一步，区分个人确认、整表验收、分级复核和申诉结果，支持按环节回看历次流转。' },
   { version: 'v19.7.1', date: '2027-01-02', title: '修复桌面顶栏缩放错位',

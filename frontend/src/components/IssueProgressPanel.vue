@@ -26,6 +26,7 @@
       <span v-for="(handler, i) in trail" :key="i">{{ handler }}</span>
     </div>
     <p>{{ view.hint }}</p>
+    <IssueTiming v-if="progress.timing" :progress="progress" :compact="compact" />
     <div v-if="progress.rounds || progress.auto_audit || progress.auto_sign" class="facts">
       <span v-if="progress.rounds">已提交整改 {{ progress.rounds }} 次</span>
       <span v-if="progress.auto_audit">系统自动审核</span>
@@ -41,7 +42,8 @@
 import { computed } from 'vue'
 import { progressView, reviewTrail } from '@/utils/issueProgress'
 import WorkflowDeadline from './WorkflowDeadline.vue'
-const props = defineProps({ progress: { type: Object, required: true }, events: { type: Array, required: true } })
+import IssueTiming from './IssueTiming.vue'
+const props = defineProps({ progress: { type: Object, required: true }, events: { type: Array, required: true }, compact: Boolean })
 const view = computed(() => progressView(props.progress))
 const trail = computed(() => reviewTrail(props.progress, props.events))
 const deadlineTitle = computed(() => ({
