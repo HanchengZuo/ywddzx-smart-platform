@@ -49,13 +49,15 @@
           </div>
         </div>
         <div class="result-line">显示 {{ rows.length }} / {{ people.length }} 人 · 待完成项较多者优先</div>
-        <table v-if="rows.length" class="task-table" :class="{ single: bucket !== 'all' }" aria-label="人员待办进度">
-          <thead><tr>
-            <th scope="col">人员</th>
-            <th v-for="column in columns" :key="column.key" scope="col">{{ column.label }}</th>
-            <th scope="col">待完成</th><th scope="col">明细</th>
-          </tr></thead>
-          <tbody><tr v-for="person in rows" :key="person.id" class="data-row-guide">
+        <DataTable v-if="rows.length" class="task-table" :class="{ single: bucket !== 'all' }" aria-label="人员待办进度"
+          name="tasks" :items="rows" data-stack="850"
+          :fields="[
+            ['name', '人员', 160],
+            ...columns.map(col => [col.key, col.label, 175, row => row.buckets[col.key]?.total ?? 0]),
+            ['pending', '待完成', 112, row => row.counts.pending],
+            ['detail', '明细', 112, false]
+          ]" v-slot="{ rows: gridRows }">
+          <tbody><tr v-for="person in gridRows" :key="person.id" class="data-row-guide">
             <th scope="row" class="person">
               <span class="avatar" aria-hidden="true">{{ person.name.slice(0, 1) }}</span>
               <span><strong>{{ person.name }}</strong><small v-if="person.position">{{ person.position === '管理人员' ? '督导组管理人员' : '督导组组员' }}</small></span>
@@ -78,7 +80,7 @@
             <td class="detail-cell"><button class="plain" type="button" :aria-label="'查看' + person.name + '的待办明细'"
               @click="openPerson(person)">查看明细 <span aria-hidden="true">›</span></button></td>
           </tr></tbody>
-        </table>
+        </DataTable>
         <p v-else class="notice">{{ people.length ? '没有符合当前筛选的人员。' : '当前没有人员或巡检待办记录。' }}</p>
         <details class="method">
           <summary>统计口径</summary>
@@ -141,6 +143,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { taskProgressGroups } from '@/utils/inspectionTaskProgress'

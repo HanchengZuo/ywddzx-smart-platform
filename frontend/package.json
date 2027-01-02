@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "19.9.0",
+  "version": "20.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",
+    "@tanstack/vue-table": "8.21.3",
     "axios": "^1.19.0",
     "echarts": "^6.1.0",
     "element-plus": "^2.13.6",

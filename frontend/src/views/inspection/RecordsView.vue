@@ -110,6 +110,7 @@
     </div>
 
     <div class="mobile-record-list">
+      <GridTools :grid="grid" mobile />
       <div v-if="loading" class="mobile-empty empty-state-card card-surface">
         <div class="empty-state-orb loading"></div>
         <div class="empty-state-kicker">筛选中</div>
@@ -270,18 +271,8 @@
     <div class="table-card card-surface">
       <div class="table-scroll-wrap">
         <div class="table-scroll">
-          <table class="records-table">
-            <thead>
-              <tr>
-                <th>巡检月度</th>
-                <th>站点</th>
-                <th>检查表</th>
-                <th>检查结果</th>
-                <th>发现问题数</th>
-                <th>本表问题</th>
-                <th>巡检记录状态</th>
-              </tr>
-            </thead>
+          <table class="records-table" v-bind="grid.attrs">
+            <GridHead :grid="grid" />
             <tbody v-for="(batch, batchIndex) in paginatedInspectionGroups" :key="batch.batchKey" class="record-batch">
                 <tr v-if="shouldShowStationDivider(batch, batchIndex)" :key="`${batch.batchKey}-station-divider`"
                   class="station-divider-row">
@@ -669,6 +660,9 @@
 </template>
 
 <script setup>
+import GridHead from '@/components/GridHead.vue'
+import GridTools from '@/components/GridTools.vue'
+import { useDataGrid } from '@/composables/useDataGrid'
 import { standardNumber } from '../../utils/standardNumber.js'
 import InspectionButton from '@/components/InspectionButton.vue'
 import IssueProgressLink from '@/components/IssueProgressLink.vue'
@@ -1705,7 +1699,16 @@ const visiblePageItems = computed(() => {
   return result
 })
 
-const paginatedInspectionGroups = computed(() => groupedInspectionGroups.value)
+const grid = useDataGrid({
+  key: 'records', items: groupedInspectionGroups, remote: true, pin: 'month',
+  fields: [
+    ['month', '巡检月度', 126], ['station', '站点', 152], ['table', '检查表', 244, false],
+    ['result', '检查结果', 116, false], ['count', '发现问题数', 136],
+    ['actions', '本表问题', 202, false], ['progress', '巡检记录状态', 344, false]
+  ],
+  onSort: () => { if (page.value === 1) fetchInspections(); else page.value = 1 }
+})
+const paginatedInspectionGroups = computed(() => grid.rows)
 
 const shouldShowStationDivider = (batch, batchIndex) => {
   if (batchIndex === 0) return true
@@ -1714,6 +1717,7 @@ const shouldShowStationDivider = (batch, batchIndex) => {
 }
 
 const getRecordTableRowClasses = (rowIndex) => ({
+  'record-continuation': rowIndex > 0,
   'batch-group-start-row': rowIndex === 0
 })
 
@@ -1838,6 +1842,7 @@ const fetchInspections = async () => {
         page: page.value,
         page_size: pageSize.value,
         group_by: 'station_month',
+        ...grid.query,
         include_options: 0,
         month: queryFilters.month,
         date_from: queryFilters.dateFrom,

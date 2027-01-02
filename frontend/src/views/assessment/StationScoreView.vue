@@ -208,21 +208,18 @@
         </div>
 
         <div class="ledger-table-wrap">
-          <table class="score-ledger-table">
-            <thead>
-              <tr>
-                <th class="standard-id-col">外部规范ID</th>
-                <th v-for="field in tableFieldHeaders(table)" :key="field.field_key">
-                  {{ field.field_label }}
-                </th>
-                <th class="issue-desc-col tail-col">问题描述</th>
-                <th class="issue-photo-col tail-col">问题照片</th>
-                <th class="score-col tail-col">评分</th>
-              </tr>
-            </thead>
+          <DataTable class="score-ledger-table"
+            name="score-detail" :items="ledgerRows(table)"
+            :fields="[
+              ['standard_id', '外部规范ID', 152],
+              ...tableFieldHeaders(table).map((field, i) => ['field' + i, field.field_label, 195, row => row.all_fields[i]?.value]),
+              ['description', '问题描述', 252, false],
+              ['photo', '问题照片', 144, false],
+              ['final_score', '评分', 178]
+            ]" v-slot="{ rows: gridRows }">
             <tbody>
               <tr
-                v-for="standard in ledgerRows(table)"
+                v-for="standard in gridRows"
                 :key="standard.standard_id"
                 :class="{
                   deducted: standard.is_deducted,
@@ -290,7 +287,7 @@
                 </td>
               </tr>
             </tbody>
-          </table>
+          </DataTable>
           <p v-if="!ledgerRows(table).length" class="ledger-empty">没有匹配的评分明细。</p>
         </div>
       </article>
@@ -527,6 +524,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import InspectionPhotoPreview from '@/components/InspectionPhotoPreview.vue'
 import axios from 'axios'
 import { pinyin } from 'pinyin-pro'

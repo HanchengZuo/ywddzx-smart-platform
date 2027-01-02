@@ -178,6 +178,7 @@
     <div v-if="loading && isReviewQueue" class="queue-progress card-surface" role="status" aria-live="polite"><span class="empty-state-orb loading"></span><div><strong>正在查询第 {{ page }} 页</strong><p>按已应用条件检索全部待复核数据，仅返回本页 {{ pageSize }} 条以内的问题。</p></div></div>
     <div v-if="listError" class="queue-error card-surface" role="alert">{{ listError }} <InspectionButton kind="reset" @click="fetchMyIssues">重试加载</InspectionButton></div>
     <div class="mobile-issue-list">
+      <GridTools :grid="grid" mobile />
       <div v-if="isNonOilDepartmentQueue && isMobileView" class="mobile-review-queue card-surface">
         <NonOilReviewQueueSwitch :view="nonOilQueueView" :counts="nonOilWaitingCounts" @select="switchNonOilQueue" />
       </div>
@@ -330,6 +331,7 @@
           <h3>{{ isNonOilDepartmentQueue ? nonOilQueueTitle : reviewDepartment ? reviewDepartments[reviewDepartment] + '待复核' : tableFullscreen ? '全屏查看待办' : '待办明细' }}</h3>
         </div>
         <div class="table-view-actions">
+          <GridTools :grid="grid" />
           <label v-if="tableFullscreen" class="table-zoom-control">
             <span>缩放 {{ Math.round(tableZoom * 100) }}%</span>
             <input v-model.number="tableZoom" type="range" min="0.2" max="1" step="0.02"
@@ -372,114 +374,89 @@
       </div>
       <div class="table-scroll-wrap">
         <div ref="tableScrollRef" class="table-scroll">
-          <table class="issues-table">
-            <colgroup v-if="isReviewQueue"><col v-for="column in visibleMyIssueColumns" :key="column.key" :style="{ width: `${column.width}px` }" /></colgroup>
-            <thead>
-              <tr>
-                <th v-if="isMyIssueColumnVisible('id')">ID</th>
-                <th v-if="isMyIssueColumnVisible('month')">检查月度</th>
-                <th v-if="isMyIssueColumnVisible('time')">检查时间</th>
-                <th v-if="isMyIssueColumnVisible('issue_category')">巡检问题类别</th>
-                <th v-if="isMyIssueColumnVisible('region')">站点所属地</th>
-                <th v-if="isMyIssueColumnVisible('station')">站点</th>
-                <th v-if="isMyIssueColumnVisible('inspection_table_name')">检查表</th>
-                <th v-if="isMyIssueColumnVisible('inspection_sign_status')">检查表签名状态</th>
-                <th v-if="isMyIssueColumnVisible('standard_id')">外部规范ID</th>
-                <th v-if="isMyIssueColumnVisible('internal_standard_id')">内部规范ID</th>
-                <th v-if="isMyIssueColumnVisible('description')">问题描述</th>
-                <th v-if="isMyIssueColumnVisible('issue_photo')">问题照片</th>
-                <th v-if="isMyIssueColumnVisible('rectification_result')">站点整改结果</th>
-                <th v-if="isMyIssueColumnVisible('rectification_note')">站点反馈整改说明</th>
-                <th v-if="isMyIssueColumnVisible('rectification_at')">整改时间</th>
-                <th v-if="isMyIssueColumnVisible('rectification_photo')">站点反馈整改照片</th>
-                <th v-if="isMyIssueColumnVisible('review_result')">问题复核结果</th>
-                <th v-if="isMyIssueColumnVisible('review_note')">问题复核说明</th>
-                <th v-if="isMyIssueColumnVisible('reviewer')">问题复核人员</th>
-                <th v-if="isMyIssueColumnVisible('review_at')">问题复核时间</th>
-                <th v-if="isMyIssueColumnVisible('review_photo')">问题复核照片</th>
-                <th v-if="isMyIssueColumnVisible('status')" class="nowrap-col">问题状态</th>
-                <th v-if="isMyIssueColumnVisible('action')" class="nowrap-col action-col">操作</th>
-              </tr>
-            </thead>
+          <table class="issues-table" v-bind="grid.attrs">
+            <GridHead :grid="grid" movable />
             <tbody>
               <tr v-for="item in paginatedData" :key="item.id" class="data-row-guide" :data-issue-id="item.id">
-                <td v-if="isMyIssueColumnVisible('id')">{{ item.id }}</td>
-                <td v-if="isMyIssueColumnVisible('month')">{{ item.month || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('time')" class="nowrap-col">{{ item.time || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('issue_category')">{{ myIssueCategoryLabel(item) }}</td>
-                <td v-if="isMyIssueColumnVisible('region')">{{ item.region || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('station')">{{ item.station }}</td>
-                <td v-if="isMyIssueColumnVisible('inspection_table_name')">{{ item.inspection_table_display_name || item.inspection_table_name || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('inspection_sign_status')">
-                  <span :class="isInspectionSigned(item) ? 'status-tag success' : 'status-tag warning'">
-                    {{ isInspectionSigned(item) ? '已签名确认' : '未签名确认' }}
-                  </span>
-                </td>
-                <td v-if="isMyIssueColumnVisible('standard_id')">
-                  <IssueStandardIds :item="item" external @open="openStandardDetail" />
-                </td>
-                <td v-if="isMyIssueColumnVisible('internal_standard_id')">
-                  <IssueStandardIds :item="item" @open="openStandardDetail" />
-                </td>
-                <td v-if="isMyIssueColumnVisible('description')" class="long-text">{{ item.description }}</td>
-                <td v-if="isMyIssueColumnVisible('issue_photo')">
-                  <button class="image-btn" type="button" @click="preview(resolveImage(item.issue_photo), '问题照片', item)">
-                    <img :src="resolveImage(item.issue_photo)" class="thumb" alt="问题照片" />
-                  </button>
-                </td>
-                <td v-if="isMyIssueColumnVisible('rectification_result')">{{ rectificationResultLabel(item.rectification_result) }}</td>
-                <td v-if="isMyIssueColumnVisible('rectification_note')" class="long-text">{{ item.rectification_note || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('rectification_at')" class="nowrap-col">{{ item.rectification_at || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('rectification_photo')">
-                  <button v-if="item.rectification_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片', item)">
-                    <img :src="resolveImage(item.rectification_photo)" class="thumb" alt="站点反馈整改照片" />
-                  </button>
-                  <span v-else>暂无</span>
-                </td>
-                <td v-if="isMyIssueColumnVisible('review_result')">{{ item.review_result || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('review_note')" class="long-text">{{ item.review_note || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('reviewer')" class="nowrap-col">{{ item.reviewer || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('review_at')" class="nowrap-col">{{ item.review_at || '暂无' }}</td>
-                <td v-if="isMyIssueColumnVisible('review_photo')">
-                  <button v-if="item.review_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.review_photo), '问题复核照片', item)">
-                    <img :src="resolveImage(item.review_photo)" class="thumb" alt="问题复核照片" />
-                  </button>
-                  <span v-else>暂无</span>
-                </td>
-                <td v-if="isMyIssueColumnVisible('status')" class="status-flow-col">
-                  <div class="issue-status-flow" :class="{ 'is-returned': isReturnedForRectification(item) }">
-                    <span :class="issueStatusClass(item)">{{ issueStatusLabel(item) }}</span>
-                    <template v-if="currentRole === 'station_manager' && isReturnedForRectification(item)">
-                      <strong>{{ returnTitle(item) }}</strong>
-                      <p>{{ reviewReturnReason(item) }}</p>
-                      <small>{{ returnTime(item) }}</small>
+                <template v-for="column in grid.layout" :key="column.key">
+                  <td v-if="column.key === 'id'">{{ item.id }}</td>
+                  <td v-if="column.key === 'month'">{{ item.month || '暂无' }}</td>
+                  <td v-if="column.key === 'time'" class="nowrap-col">{{ item.time || '暂无' }}</td>
+                  <td v-if="column.key === 'issue_category'">{{ myIssueCategoryLabel(item) }}</td>
+                  <td v-if="column.key === 'region'">{{ item.region || '暂无' }}</td>
+                  <td v-if="column.key === 'station'">{{ item.station }}</td>
+                  <td v-if="column.key === 'inspection_table_name'">{{ item.inspection_table_display_name || item.inspection_table_name || '暂无' }}</td>
+                  <td v-if="column.key === 'inspection_sign_status'">
+                    <span :class="isInspectionSigned(item) ? 'status-tag success' : 'status-tag warning'">
+                      {{ isInspectionSigned(item) ? '已签名确认' : '未签名确认' }}
+                    </span>
+                  </td>
+                  <td v-if="column.key === 'standard_id'">
+                    <IssueStandardIds :item="item" external @open="openStandardDetail" />
+                  </td>
+                  <td v-if="column.key === 'internal_standard_id'">
+                    <IssueStandardIds :item="item" @open="openStandardDetail" />
+                  </td>
+                  <td v-if="column.key === 'description'" class="long-text">{{ item.description }}</td>
+                  <td v-if="column.key === 'issue_photo'">
+                    <button class="image-btn" type="button" @click="preview(resolveImage(item.issue_photo), '问题照片', item)">
+                      <img :src="resolveImage(item.issue_photo)" class="thumb" alt="问题照片" />
+                    </button>
+                  </td>
+                  <td v-if="column.key === 'rectification_result'">{{ rectificationResultLabel(item.rectification_result) }}</td>
+                  <td v-if="column.key === 'rectification_note'" class="long-text">{{ item.rectification_note || '暂无' }}</td>
+                  <td v-if="column.key === 'rectification_at'" class="nowrap-col">{{ item.rectification_at || '暂无' }}</td>
+                  <td v-if="column.key === 'rectification_photo'">
+                    <button v-if="item.rectification_photo" class="image-btn" type="button"
+                      @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片', item)">
+                      <img :src="resolveImage(item.rectification_photo)" class="thumb" alt="站点反馈整改照片" />
+                    </button>
+                    <span v-else>暂无</span>
+                  </td>
+                  <td v-if="column.key === 'review_result'">{{ item.review_result || '暂无' }}</td>
+                  <td v-if="column.key === 'review_note'" class="long-text">{{ item.review_note || '暂无' }}</td>
+                  <td v-if="column.key === 'reviewer'" class="nowrap-col">{{ item.reviewer || '暂无' }}</td>
+                  <td v-if="column.key === 'review_at'" class="nowrap-col">{{ item.review_at || '暂无' }}</td>
+                  <td v-if="column.key === 'review_photo'">
+                    <button v-if="item.review_photo" class="image-btn" type="button"
+                      @click="preview(resolveImage(item.review_photo), '问题复核照片', item)">
+                      <img :src="resolveImage(item.review_photo)" class="thumb" alt="问题复核照片" />
+                    </button>
+                    <span v-else>暂无</span>
+                  </td>
+                  <td v-if="column.key === 'status'" class="status-flow-col">
+                    <div class="issue-status-flow" :class="{ 'is-returned': isReturnedForRectification(item) }">
+                      <span :class="issueStatusClass(item)">{{ issueStatusLabel(item) }}</span>
+                      <template v-if="currentRole === 'station_manager' && isReturnedForRectification(item)">
+                        <strong>{{ returnTitle(item) }}</strong>
+                        <p>{{ reviewReturnReason(item) }}</p>
+                        <small>{{ returnTime(item) }}</small>
+                      </template>
+                      <IssueProgressLink :item="item" @click="flowDialog = item" />
+                    </div>
+                  </td>
+                  <td v-if="column.key === 'action'" class="nowrap-col action-col">
+                    <div class="action-stack">
+                    <span v-if="item.non_oil_review_stage" class="handoff-badge">{{ nonOilStageLabel(item) }}</span>
+                    <InspectionButton :kind="reviewIsReadOnly(item) ? 'view' : 'primary'" compact type="button" @click="openActionDrawer(item)"
+                      :disabled="(!canSubmitQueue && !reviewIsReadOnly(item)) || (currentRole === 'station_manager' && !isInspectionSigned(item))">
+                      {{ currentRole === 'station_manager'
+                        ? (isReturnedForRectification(item) ? '重新提交整改' : '提交整改')
+                        : reviewActionText(item) }}
+                    </InspectionButton>
+                    <InspectionButton kind="transfer" compact v-if="item.can_transfer_to_quality" type="button" @click="openTransfer(item)">转交质安部</InspectionButton>
+                    <span v-if="item.quality_review_handoff_id" class="handoff-badge">督导中心转交</span>
+                    <template v-if="currentRole === 'station_manager' && item.can_appeal">
+                      <InspectionButton kind="appeal" compact class="appeal-action" type="button" :disabled="appealExpired(item)" @click="appealItem = item">{{ appealExpired(item) ? '申诉期限已结束' : '发起申诉' }}</InspectionButton>
+                      <WorkflowDeadline v-if="item.appeal_deadline_enabled" :deadline="item.appeal_deadline_ms" :server-now="item.server_now_ms" title="申诉申请时限"
+                        hint="到期关闭申诉入口，整改流程继续。" expired-hint="申诉期限已结束，请继续整改。" @expired="expiredAppeals.add(appealDeadlineKey(item))" />
                     </template>
-                    <IssueProgressLink :item="item" @click="flowDialog = item" />
-                  </div>
-                </td>
-                <td v-if="isMyIssueColumnVisible('action')" class="nowrap-col action-col">
-                  <div class="action-stack">
-                  <span v-if="item.non_oil_review_stage" class="handoff-badge">{{ nonOilStageLabel(item) }}</span>
-                  <InspectionButton :kind="reviewIsReadOnly(item) ? 'view' : 'primary'" compact type="button" @click="openActionDrawer(item)"
-                    :disabled="(!canSubmitQueue && !reviewIsReadOnly(item)) || (currentRole === 'station_manager' && !isInspectionSigned(item))">
-                    {{ currentRole === 'station_manager'
-                      ? (isReturnedForRectification(item) ? '重新提交整改' : '提交整改')
-                      : reviewActionText(item) }}
-                  </InspectionButton>
-                  <InspectionButton kind="transfer" compact v-if="item.can_transfer_to_quality" type="button" @click="openTransfer(item)">转交质安部</InspectionButton>
-                  <span v-if="item.quality_review_handoff_id" class="handoff-badge">督导中心转交</span>
-                  <template v-if="currentRole === 'station_manager' && item.can_appeal">
-                    <InspectionButton kind="appeal" compact class="appeal-action" type="button" :disabled="appealExpired(item)" @click="appealItem = item">{{ appealExpired(item) ? '申诉期限已结束' : '发起申诉' }}</InspectionButton>
-                    <WorkflowDeadline v-if="item.appeal_deadline_enabled" :deadline="item.appeal_deadline_ms" :server-now="item.server_now_ms" title="申诉申请时限"
-                      hint="到期关闭申诉入口，整改流程继续。" expired-hint="申诉期限已结束，请继续整改。" @expired="expiredAppeals.add(appealDeadlineKey(item))" />
-                  </template>
-                  </div>
-                  <div v-if="currentRole === 'station_manager' && !isInspectionSigned(item)" class="action-lock-tip">
-                    待检查表签名
-                  </div>
-                </td>
+                    </div>
+                    <div v-if="currentRole === 'station_manager' && !isInspectionSigned(item)" class="action-lock-tip">
+                      待检查表签名
+                    </div>
+                  </td>
+                </template>
               </tr>
               <tr v-if="!loading && paginatedData.length === 0">
                 <td :colspan="myIssueTableColspan" class="empty-row">
@@ -509,7 +486,7 @@
 
       <TableHorizontalNavigator v-if="isReviewQueue" :target="tableScrollRef" label="待办清单"
         :disabled="isMobileView || tableFullscreen || columnSettingsOpen || actionDrawer.visible || !!flowDialog || standardDialog?.visible || previewState.visible"
-        :refresh-key="`${page}:${paginatedData.length}:${visibleMyIssueColumns.length}:${tableZoom}`" />
+        :refresh-key="`${page}:${paginatedData.length}:${grid.totalWidth}:${tableZoom}`" />
       <div class="pagination-bar">
         <div class="pagination-summary">共 {{ resultTotal }} 条</div>
         <div class="pagination-controls">
@@ -693,6 +670,10 @@
 </template>
 
 <script setup>
+import GridHead from '@/components/GridHead.vue'
+import GridTools from '@/components/GridTools.vue'
+import { useDataGrid } from '@/composables/useDataGrid'
+import { inspectionFields } from '@/utils/inspectionGrid'
 import { standardNumber } from '../../utils/standardNumber.js'
 import InspectionButton from '@/components/InspectionButton.vue'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
@@ -936,13 +917,22 @@ const resultTotal = computed(() => isReviewQueue.value ? serverTotal.value : fil
 const visibleMyIssueColumns = computed(() => (
   myIssueColumnDefinitions.filter((column) => myIssueColumnVisibility.value[column.key])
 ))
-const myIssueTableMinWidth = computed(() => Math.max(980, 96 + visibleMyIssueColumns.value.reduce((total, column) => total + column.width, 0)))
+const grid = useDataGrid({
+  key: props.queue, items: filteredData, remote: isReviewQueue.value, pin: 'id',
+  fields: () => inspectionFields(visibleMyIssueColumns.value),
+  size: () => pageSize.value, page: () => page.value,
+  onSort() {
+    if (page.value !== 1) page.value = 1
+    else if (isReviewQueue.value) fetchMyIssues()
+  }
+})
+const myIssueTableMinWidth = computed(() => grid.totalWidth)
 const fullscreenController = createTableFullscreen({ active: tableFullscreen, zoom: tableZoom, target: tableCardRef,
   minWidth: myIssueTableMinWidth, nextTick, window, document })
 const { exit: exitTableFullscreen, toggle: toggleTableFullscreen, change: handleFullscreenChange,
   fit: setAutoTableZoom, restoreZoom: applyRememberedOrAutoTableZoom, rememberZoom: rememberTableZoom,
   beginPreservation: beginFullscreenDomPreservation, finishPreservation: finishFullscreenDomPreservation } = fullscreenController
-watch(myIssueTableMinWidth, () => { if (tableFullscreen.value) setAutoTableZoom() })
+watch(visibleMyIssueColumns, () => { if (tableFullscreen.value) setAutoTableZoom() })
 const myIssueTableColspan = computed(() => Math.max(1, visibleMyIssueColumns.value.length))
 const groupedMyIssueColumns = computed(() => {
   const groups = []
@@ -981,11 +971,7 @@ const page = ref(1)
 
 const totalPage = computed(() => Math.max(1, Math.ceil(resultTotal.value / pageSize.value)))
 
-const paginatedData = computed(() => {
-  if (isReviewQueue.value) return issues.value
-  const start = (page.value - 1) * pageSize.value
-  return filteredData.value.slice(start, start + pageSize.value)
-})
+const paginatedData = computed(() => grid.rows)
 
 const visiblePageNumbers = computed(() => {
   const maxVisible = 7
@@ -1288,6 +1274,7 @@ const fetchMyIssues = async ({ preserveList = false } = {}) => {
     // Keep the list mounted after submission so its scroll range cannot collapse.
     loading.value = !preserveList
     const params = isReviewQueue.value ? {
+      ...grid.query,
       ...reviewRequestParams(isMobileReview.value ? mobileReviewFilters(appliedFilters.value) : appliedFilters.value, page.value, pageSize.value),
       ...(isMobileReview.value ? { keyword: appliedFilters.value.keyword.trim() } : {}),
       ...reviewQueueParams(),
@@ -1758,7 +1745,7 @@ onBeforeUnmount(() => {
   display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap;
 }
 .mobile-review-queue { padding:10px; }
-.review-table-card .table-scroll { max-height:none; overflow-x:auto; }
+.review-table-card .table-scroll { overflow-x:auto; }
 .review-table-card .table-scroll-wrap { min-width:0; }
 .review-table-card .issues-table { width:100%; min-width:var(--review-table-min-width); }
 .queue-action-toast { position:fixed; z-index:16000; top:22px; left:50%; transform:translateX(-50%); display:flex; align-items:flex-start; gap:12px; width:max-content; max-width:min(560px,calc(100vw - 32px)); padding:16px 18px; box-sizing:border-box; border:1px solid #bdd9e9; border-radius:12px; box-shadow:0 12px 36px #17384c26; color:#214c68; background:#f2f8fc; }
@@ -2542,32 +2529,6 @@ onBeforeUnmount(() => {
   object-fit: cover;
   border-radius: 10px;
   border: 1px solid #cbd5e1;
-}
-
-.issues-table th:nth-child(1),
-.issues-table td:nth-child(1) {
-  width: 64px;
-  min-width: 64px;
-  white-space: nowrap;
-}
-
-.issues-table th:nth-child(2),
-.issues-table td:nth-child(2) {
-  width: 116px;
-  min-width: 116px;
-}
-
-.issues-table th:nth-child(3),
-.issues-table td:nth-child(3) {
-  width: 126px;
-  min-width: 126px;
-}
-
-.issues-table th:nth-child(4),
-.issues-table td:nth-child(4) {
-  width: 92px;
-  min-width: 92px;
-  white-space: nowrap;
 }
 
 .image-btn {

@@ -8,6 +8,7 @@
     </div>
 
     <div class="mobile-issue-list">
+      <GridTools :grid="grid" mobile />
       <div v-if="loading" class="mobile-empty empty-state-card card-surface">
         <div class="empty-state-orb loading"></div>
         <div class="empty-state-kicker">筛选中</div>
@@ -353,6 +354,7 @@
           <h3>{{ tableFullscreen ? '全屏查看巡检问题' : '巡检问题明细' }}</h3>
         </div>
         <div class="table-view-actions">
+          <GridTools :grid="grid" />
           <label v-if="tableFullscreen" class="table-zoom-control">
             <span>缩放 {{ Math.round(tableZoom * 100) }}%</span>
             <input v-model.number="tableZoom" type="range" min="0.2" max="1" step="0.02"
@@ -412,96 +414,63 @@
       </div>
       <div v-else class="table-scroll-wrap">
         <div ref="tableScrollRef" class="table-scroll">
-          <table class="issues-table">
-            <thead>
-              <tr>
-                <th v-if="isIssueColumnVisible('id')" class="nowrap">ID</th>
-                <th v-if="isIssueColumnVisible('month')" class="nowrap">检查月度</th>
-                <th v-if="isIssueColumnVisible('time')" class="nowrap">检查时间</th>
-                <th v-if="isIssueColumnVisible('region')" class="nowrap">站点所属地</th>
-                <th v-if="isIssueColumnVisible('station')" class="nowrap">站点名称</th>
-                <th v-if="isIssueColumnVisible('station_manager')" class="nowrap">站点负责人</th>
-                <th v-if="isIssueColumnVisible('station_manager_phone')" class="nowrap">站点负责人手机号</th>
-                <th v-if="isIssueColumnVisible('inspector')" class="nowrap">检查人员</th>
-                <th v-if="isIssueColumnVisible('inspector_phone')" class="nowrap">检查人员手机号</th>
-                <th v-if="isIssueColumnVisible('inspection_table_name')" class="nowrap">检查表</th>
-                <th v-if="isIssueColumnVisible('standard_id')" class="nowrap">外部规范ID</th>
-                <th v-if="isIssueColumnVisible('internal_standard_id')" class="nowrap">内部规范ID</th>
-                <th v-if="isIssueColumnVisible('description')">问题描述</th>
-                <th v-if="isIssueColumnVisible('issue_photo')" class="nowrap">问题照片</th>
-                <th v-if="isIssueColumnVisible('rectification_result')" class="nowrap">站点整改结果</th>
-                <th v-if="isIssueColumnVisible('rectification_note')" class="nowrap">站点反馈整改说明</th>
-                <th v-if="isIssueColumnVisible('rectification_at')" class="nowrap">整改时间</th>
-                <th v-if="isIssueColumnVisible('rectification_photo')" class="nowrap">站点反馈整改照片</th>
-                <th v-if="isIssueColumnVisible('review_result')" class="nowrap">问题复核结果</th>
-                <th v-if="isIssueColumnVisible('review_note')" class="nowrap">问题复核说明</th>
-                <th v-if="isIssueColumnVisible('reviewer')" class="nowrap">问题复核人员</th>
-                <th v-if="isIssueColumnVisible('review_at')" class="nowrap">问题复核时间</th>
-                <th v-if="isIssueColumnVisible('review_photo')" class="nowrap">问题复核照片</th>
-                <template v-for="column in nonOilReviewColumns" :key="column.key">
-                  <th v-if="isIssueColumnVisible(column.key)" class="nowrap role-review-heading">{{ column.label }}</th>
-                </template>
-                <th v-if="isIssueColumnVisible('status')" class="nowrap-col status-col">问题状态</th>
-                <th v-if="isIssueColumnVisible('audit')" class="nowrap audit-col">审核</th>
-                <th v-if="canManageIssues" class="nowrap operation-col">操作</th>
-                <th v-if="isIssueColumnVisible('excellent')" class="nowrap excellent-col">优秀</th>
-              </tr>
-            </thead>
+          <table class="issues-table" v-bind="grid.attrs">
+            <GridHead :grid="grid" movable />
             <tbody>
               <tr v-for="item in paginatedData" :key="item.id" class="data-row-guide" :class="issueAuditRowClass(item)">
-                <td v-if="isIssueColumnVisible('id')" class="nowrap issue-id-cell">{{ item.id }}</td>
-                <td v-if="isIssueColumnVisible('month')" class="nowrap">{{ item.month }}</td>
-                <td v-if="isIssueColumnVisible('time')" class="nowrap">{{ item.time }}</td>
-                <td v-if="isIssueColumnVisible('region')" class="nowrap">{{ item.region }}</td>
-                <td v-if="isIssueColumnVisible('station')" class="nowrap">{{ item.station }}</td>
-                <td v-if="isIssueColumnVisible('station_manager')" class="nowrap">{{ item.station_manager }}</td>
-                <td v-if="isIssueColumnVisible('station_manager_phone')" class="nowrap">{{ item.station_manager_phone }}</td>
-                <td v-if="isIssueColumnVisible('inspector')" class="nowrap">{{ item.inspector }}</td>
-                <td v-if="isIssueColumnVisible('inspector_phone')" class="nowrap">{{ item.inspector_phone }}</td>
-                <td v-if="isIssueColumnVisible('inspection_table_name')" class="nowrap">{{ item.inspection_table_display_name || item.inspection_table_name || '暂无' }}</td>
-                <td v-if="isIssueColumnVisible('standard_id')" class="nowrap">
-                  <IssueStandardIds :item="item" external @open="openStandardDetail" />
-                </td>
-                <td v-if="isIssueColumnVisible('internal_standard_id')" class="internal-ids-cell">
-                  <IssueStandardIds :item="item" @open="openStandardDetail" />
-                </td>
-                <td v-if="isIssueColumnVisible('description')" class="long-text">{{ item.description }}</td>
-                <td v-if="isIssueColumnVisible('issue_photo')" class="nowrap">
-                  <button v-if="item.issue_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.issue_photo), '问题照片', item)">
-                    <img v-if="listImagesReady" :src="resolveImage(item.issue_photo)" class="thumb" alt="问题照片"
-                      loading="lazy" decoding="async" fetchpriority="low" />
-                    <span v-else class="thumb-placeholder">问题照片</span>
-                  </button>
-                  <span v-else>暂无</span>
-                </td>
-                <td v-if="isIssueColumnVisible('rectification_result')" class="nowrap">{{ rectificationResultLabel(item.rectification_result) }}</td>
-                <td v-if="isIssueColumnVisible('rectification_note')" class="nowrap">{{ item.rectification_note || '暂无' }}</td>
-                <td v-if="isIssueColumnVisible('rectification_at')" class="nowrap">{{ item.rectification_at || '暂无' }}</td>
-                <td v-if="isIssueColumnVisible('rectification_photo')" class="nowrap">
-                  <button v-if="item.rectification_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片', item)">
-                    <img v-if="listImagesReady" :src="resolveImage(item.rectification_photo)" class="thumb"
-                      alt="站点反馈整改照片" loading="lazy" decoding="async" fetchpriority="low" />
-                    <span v-else class="thumb-placeholder">整改照片</span>
-                  </button>
-                  <span v-else>暂无</span>
-                </td>
-                <td v-if="isIssueColumnVisible('review_result')" class="nowrap">{{ item.review_result || '暂无' }}</td>
-                <td v-if="isIssueColumnVisible('review_note')" class="nowrap">{{ item.review_note || '暂无' }}</td>
-                <td v-if="isIssueColumnVisible('reviewer')" class="nowrap">{{ item.reviewer || '暂无' }}</td>
-                <td v-if="isIssueColumnVisible('review_at')" class="nowrap">{{ item.review_at || '暂无' }}</td>
-                <td v-if="isIssueColumnVisible('review_photo')" class="nowrap">
-                  <button v-if="item.review_photo" class="image-btn" type="button"
-                    @click="preview(resolveImage(item.review_photo), '问题复核照片', item)">
-                    <img v-if="listImagesReady" :src="resolveImage(item.review_photo)" class="thumb" alt="问题复核照片"
-                      loading="lazy" decoding="async" fetchpriority="low" />
-                    <span v-else class="thumb-placeholder">问题复核照片</span>
-                  </button>
-                  <span v-else>暂无</span>
-                </td>
-                <template v-for="column in nonOilReviewColumns" :key="column.key">
-                  <td v-if="isIssueColumnVisible(column.key)" :class="column.photo ? 'nowrap' : 'role-review-cell'">
+                <template v-for="column in grid.layout" :key="column.key">
+                  <td v-if="column.key === 'id'" class="nowrap issue-id-cell">{{ item.id }}</td>
+                  <td v-if="column.key === 'month'" class="nowrap">{{ item.month }}</td>
+                  <td v-if="column.key === 'time'" class="nowrap">{{ item.time }}</td>
+                  <td v-if="column.key === 'region'" class="nowrap">{{ item.region }}</td>
+                  <td v-if="column.key === 'station'" class="nowrap">{{ item.station }}</td>
+                  <td v-if="column.key === 'station_manager'" class="nowrap">{{ item.station_manager }}</td>
+                  <td v-if="column.key === 'station_manager_phone'" class="nowrap">{{ item.station_manager_phone }}</td>
+                  <td v-if="column.key === 'inspector'" class="nowrap">{{ item.inspector }}</td>
+                  <td v-if="column.key === 'inspector_phone'" class="nowrap">{{ item.inspector_phone }}</td>
+                  <td v-if="column.key === 'inspection_table_name'" class="nowrap">{{ item.inspection_table_display_name || item.inspection_table_name || '暂无' }}</td>
+                  <td v-if="column.key === 'standard_id'" class="nowrap">
+                    <IssueStandardIds :item="item" external @open="openStandardDetail" />
+                  </td>
+                  <td v-if="column.key === 'internal_standard_id'" class="internal-ids-cell">
+                    <IssueStandardIds :item="item" @open="openStandardDetail" />
+                  </td>
+                  <td v-if="column.key === 'description'" class="long-text">{{ item.description }}</td>
+                  <td v-if="column.key === 'issue_photo'" class="nowrap">
+                    <button v-if="item.issue_photo" class="image-btn" type="button"
+                      @click="preview(resolveImage(item.issue_photo), '问题照片', item)">
+                      <img v-if="listImagesReady" :src="resolveImage(item.issue_photo)" class="thumb" alt="问题照片"
+                        loading="lazy" decoding="async" fetchpriority="low" />
+                      <span v-else class="thumb-placeholder">问题照片</span>
+                    </button>
+                    <span v-else>暂无</span>
+                  </td>
+                  <td v-if="column.key === 'rectification_result'" class="nowrap">{{ rectificationResultLabel(item.rectification_result) }}</td>
+                  <td v-if="column.key === 'rectification_note'" class="nowrap">{{ item.rectification_note || '暂无' }}</td>
+                  <td v-if="column.key === 'rectification_at'" class="nowrap">{{ item.rectification_at || '暂无' }}</td>
+                  <td v-if="column.key === 'rectification_photo'" class="nowrap">
+                    <button v-if="item.rectification_photo" class="image-btn" type="button"
+                      @click="preview(resolveImage(item.rectification_photo), '站点反馈整改照片', item)">
+                      <img v-if="listImagesReady" :src="resolveImage(item.rectification_photo)" class="thumb"
+                        alt="站点反馈整改照片" loading="lazy" decoding="async" fetchpriority="low" />
+                      <span v-else class="thumb-placeholder">整改照片</span>
+                    </button>
+                    <span v-else>暂无</span>
+                  </td>
+                  <td v-if="column.key === 'review_result'" class="nowrap">{{ item.review_result || '暂无' }}</td>
+                  <td v-if="column.key === 'review_note'" class="nowrap">{{ item.review_note || '暂无' }}</td>
+                  <td v-if="column.key === 'reviewer'" class="nowrap">{{ item.reviewer || '暂无' }}</td>
+                  <td v-if="column.key === 'review_at'" class="nowrap">{{ item.review_at || '暂无' }}</td>
+                  <td v-if="column.key === 'review_photo'" class="nowrap">
+                    <button v-if="item.review_photo" class="image-btn" type="button"
+                      @click="preview(resolveImage(item.review_photo), '问题复核照片', item)">
+                      <img v-if="listImagesReady" :src="resolveImage(item.review_photo)" class="thumb" alt="问题复核照片"
+                        loading="lazy" decoding="async" fetchpriority="low" />
+                      <span v-else class="thumb-placeholder">问题复核照片</span>
+                    </button>
+                    <span v-else>暂无</span>
+                  </td>
+                  <td v-if="column.roleReview" :class="column.photo ? 'nowrap' : 'role-review-cell'">
                     <template v-if="column.photo">
                       <button v-if="item[column.key]" class="image-btn" type="button" @click="preview(resolveImage(item[column.key]), column.label, item)">
                         <img v-if="listImagesReady" :src="resolveImage(item[column.key])" class="thumb" :alt="column.label" loading="lazy" />
@@ -511,67 +480,67 @@
                     </template>
                     <template v-else>{{ item[column.key] || '暂无' }}</template>
                   </td>
-                </template>
-                <td v-if="isIssueColumnVisible('status')" class="nowrap-col status-col">
-                  <div class="issue-status-flow">
-                    <span :class="statusClass(item.status)">{{ item.status }}</span>
-                    <IssueProgressLink :item="item" @click="progressId = item.id" />
-                  </div>
-                </td>
-                <td v-if="isIssueColumnVisible('audit')" class="nowrap audit-col">
-                  <div class="audit-actions">
-                    <template v-if="canAuditIssueRow(item)">
-                      <span v-if="isAuditSubmitting(item.id)" class="audit-submitting-chip compact">
-                        <span class="audit-submitting-spinner"></span>后台提交中
-                      </span>
-                      <template v-else-if="isIssueAuditPending(item)">
-                        <InspectionButton kind="approve" compact type="button"
-                          @click="auditIssue(item, 'approved')">通过</InspectionButton>
-                        <InspectionButton kind="reject" compact type="button"
-                          @click="auditIssue(item, 'rejected')">否决</InspectionButton>
+                  <td v-if="column.key === 'status'" class="nowrap-col status-col">
+                    <div class="issue-status-flow">
+                      <span :class="statusClass(item.status)">{{ item.status }}</span>
+                      <IssueProgressLink :item="item" @click="progressId = item.id" />
+                    </div>
+                  </td>
+                  <td v-if="column.key === 'audit'" class="nowrap audit-col">
+                    <div class="audit-actions">
+                      <template v-if="canAuditIssueRow(item)">
+                        <span v-if="isAuditSubmitting(item.id)" class="audit-submitting-chip compact">
+                          <span class="audit-submitting-spinner"></span>后台提交中
+                        </span>
+                        <template v-else-if="isIssueAuditPending(item)">
+                          <InspectionButton kind="approve" compact type="button"
+                            @click="auditIssue(item, 'approved')">通过</InspectionButton>
+                          <InspectionButton kind="reject" compact type="button"
+                            @click="auditIssue(item, 'rejected')">否决</InspectionButton>
+                        </template>
+                        <template v-else>
+                          <span :class="auditStatusClass(item)">{{ auditStatusLabel(item) }}</span>
+                          <span v-if="isAutoAudited(item)" class="auto-audit-indicator"
+                            :title="autoAuditTitle(item)">自动审核</span>
+                          <InspectionButton kind="reset" compact type="button"
+                            @click="auditIssue(item, 'pending')">重新判定</InspectionButton>
+                        </template>
                       </template>
                       <template v-else>
-                        <span :class="auditStatusClass(item)">{{ auditStatusLabel(item) }}</span>
+                        <span v-if="!isIssueAuditPending(item)" :class="auditStatusClass(item)">{{
+                          auditStatusLabel(item) }}</span>
                         <span v-if="isAutoAudited(item)" class="auto-audit-indicator"
                           :title="autoAuditTitle(item)">自动审核</span>
-                        <InspectionButton kind="reset" compact type="button"
-                          @click="auditIssue(item, 'pending')">重新判定</InspectionButton>
+                        <span v-else-if="issueAuditLockReason(item)" class="audit-lock-reason">{{
+                          issueAuditLockReason(item) }}</span>
+                        <span v-else class="audit-empty">-</span>
                       </template>
-                    </template>
-                    <template v-else>
-                      <span v-if="!isIssueAuditPending(item)" :class="auditStatusClass(item)">{{
-                        auditStatusLabel(item) }}</span>
-                      <span v-if="isAutoAudited(item)" class="auto-audit-indicator"
-                        :title="autoAuditTitle(item)">自动审核</span>
-                      <span v-else-if="issueAuditLockReason(item)" class="audit-lock-reason">{{
-                        issueAuditLockReason(item) }}</span>
-                      <span v-else class="audit-empty">-</span>
-                    </template>
-                  </div>
-                </td>
-                <td v-if="canManageIssues" class="nowrap operation-col">
-                  <div class="table-actions">
-                    <InspectionButton kind="edit" compact v-if="canOpenIssueEditDialog(item)" type="button"
-                      @click="openEditDialog(item)">
-                      {{ canEditIssueRow(item) ? '编辑' : '调检查人' }}
-                    </InspectionButton>
-                    <InspectionButton kind="delete" compact v-if="canDeleteIssueRow(item)" type="button"
-                      :disabled="deletingIssueId === item.id" @click="deleteIssue(item)">
-                      {{ deletingIssueId === item.id ? '删除中' : '删除' }}
-                    </InspectionButton>
-                    <span v-if="issueOperationLockReason(item)" class="locked-action">{{ issueOperationLockReason(item)
-                      }}</span>
-                    <span v-else-if="isClosedIssue(item) && currentRole !== 'root'" class="locked-action">已闭环锁定</span>
-                    <span v-else-if="!hasIssueOperation(item)" class="locked-action">暂无可操作</span>
-                  </div>
-                </td>
-                <td v-if="isIssueColumnVisible('excellent')" class="nowrap excellent-col">
-                  <button class="excellent-star" type="button" :class="{ active: item.is_excellent, locked: !canToggleExcellentIssue(item) }"
-                    :disabled="!canToggleExcellentIssue(item) || markingExcellentIssueId === item.id"
-                    :title="excellentStarTitle(item)" @click="toggleIssueExcellent(item)">
-                    ★
-                  </button>
-                </td>
+                    </div>
+                  </td>
+                  <td v-if="column.key === 'action'" class="nowrap operation-col">
+                    <div class="table-actions">
+                      <InspectionButton kind="edit" compact v-if="canOpenIssueEditDialog(item)" type="button"
+                        @click="openEditDialog(item)">
+                        {{ canEditIssueRow(item) ? '编辑' : '调检查人' }}
+                      </InspectionButton>
+                      <InspectionButton kind="delete" compact v-if="canDeleteIssueRow(item)" type="button"
+                        :disabled="deletingIssueId === item.id" @click="deleteIssue(item)">
+                        {{ deletingIssueId === item.id ? '删除中' : '删除' }}
+                      </InspectionButton>
+                      <span v-if="issueOperationLockReason(item)" class="locked-action">{{ issueOperationLockReason(item)
+                        }}</span>
+                      <span v-else-if="isClosedIssue(item) && currentRole !== 'root'" class="locked-action">已闭环锁定</span>
+                      <span v-else-if="!hasIssueOperation(item)" class="locked-action">暂无可操作</span>
+                    </div>
+                  </td>
+                  <td v-if="column.key === 'excellent'" class="nowrap excellent-col">
+                    <button class="excellent-star" type="button" :class="{ active: item.is_excellent, locked: !canToggleExcellentIssue(item) }"
+                      :disabled="!canToggleExcellentIssue(item) || markingExcellentIssueId === item.id"
+                      :title="excellentStarTitle(item)" @click="toggleIssueExcellent(item)">
+                      ★
+                    </button>
+                  </td>
+                </template>
               </tr>
             </tbody>
           </table>
@@ -579,7 +548,7 @@
       </div>
 
       <TableHorizontalNavigator :target="tableScrollRef" :disabled="tableFullscreen || isMobileView || columnSettingsOpen"
-        :refresh-key="`${tableZoom}:${visibleIssueColumns.length}:${page}`" />
+        :refresh-key="`${tableZoom}:${grid.totalWidth}:${page}`" />
 
       <div class="pagination-bar">
         <div class="pagination-summary">共 {{ totalRecords }} 条</div>
@@ -831,6 +800,10 @@
 </template>
 
 <script setup>
+import GridHead from '@/components/GridHead.vue'
+import GridTools from '@/components/GridTools.vue'
+import { useDataGrid } from '@/composables/useDataGrid'
+import { inspectionFields } from '@/utils/inspectionGrid'
 import { standardNumber } from '../../utils/standardNumber.js'
 import InspectionButton from '@/components/InspectionButton.vue'
 import IssueStandardIds from '@/components/IssueStandardIds.vue'
@@ -1020,7 +993,7 @@ const issueColumnDefinitions = [
   { key: 'reviewer', label: '问题复核人员', group: '整改复核', width: 190 },
   { key: 'review_at', label: '问题复核时间', group: '整改复核', width: 148 },
   { key: 'review_photo', label: '问题复核照片', group: '整改复核', width: 120 },
-  ...nonOilReviewColumns,
+  ...nonOilReviewColumns.map(column => ({ ...column, roleReview: true })),
   { key: 'status', label: '问题状态', group: '状态操作', width: 104 },
   { key: 'audit', label: '审核', group: '状态操作', width: 116 },
   { key: 'excellent', label: '优秀', group: '状态操作', width: 78 }
@@ -1164,7 +1137,7 @@ const issueFilterDraftDirty = computed(() => (
 
 const totalPage = computed(() => Math.max(1, Math.ceil(totalRecords.value / pageSize.value)))
 
-const paginatedData = computed(() => filteredData.value)
+const paginatedData = computed(() => grid.rows)
 
 const currentInspectorFilterValue = computed(() => {
   const candidates = [currentRealName, currentUsername]
@@ -1243,18 +1216,25 @@ const groupedIssueColumns = computed(() => {
   })
   return Array.from(groupMap.entries()).map(([name, columns]) => ({ name, columns }))
 })
-const issueTableMinWidth = computed(() => {
-  const operationWidth = canManageIssues.value ? 128 : 0
-  const baseWidth = visibleIssueColumns.value.reduce((total, column) => total + column.width, operationWidth)
-  return Math.max(980, baseWidth + 96)
+const grid = useDataGrid({
+  key: 'issues', items: filteredData, remote: true,
+  fields: () => inspectionFields(visibleIssueColumns.value, canManageIssues.value), pin: 'id',
+  onSort() {
+    if (page.value !== 1) {
+      suppressNextIssuePageFetch = true
+      page.value = 1
+    }
+    fetchIssues({ keepRows: true })
+  }
 })
+const issueTableMinWidth = computed(() => grid.totalWidth)
 const fullscreenController = createTableFullscreen({ active: tableFullscreen, zoom: tableZoom, target: tableCardRef,
   minWidth: issueTableMinWidth, nextTick, window, document })
 const { fit: setAutoTableZoom, restoreZoom: applyRememberedOrAutoTableZoom, rememberZoom: rememberTableZoom,
   toggle: toggleTableFullscreen, change: handleTableFullscreenChange,
   beginPreservation: beginFullscreenDomPreservation, finishPreservation: finishFullscreenDomPreservation } = fullscreenController
 
-const isIssueColumnVisible = (key) => {
+function isIssueColumnVisible(key) {
   if (hideInspectorContactInfo.value && hiddenInspectorColumnKeys.has(key)) return false
   return issueColumnVisibility.value[key] !== false
 }
@@ -1494,7 +1474,7 @@ watch(totalPage, (value) => {
   }
 })
 
-watch(issueTableMinWidth, () => {
+watch(visibleIssueColumns, () => {
   if (tableFullscreen.value) {
     setAutoTableZoom()
   }
@@ -1592,7 +1572,7 @@ const fetchIssues = async ({ keepRows = false } = {}) => {
       paginated: 1,
       page: page.value,
       page_size: pageSize.value,
-      ...buildIssueQueryParams()
+      ...buildIssueQueryParams(), ...grid.query
     })
     if (sequence !== issueFetchSequence) return
     const payload = response.data || {}

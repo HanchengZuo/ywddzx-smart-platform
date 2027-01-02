@@ -222,21 +222,20 @@
           当前筛选条件下没有{{ mode === 'reminders' ? '到期提醒' : '证照记录' }}。
         </p>
         <div v-else class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>站点 / 片区</th>
-                <th>证照类型</th>
-                <th>证照照片</th>
-                <th>有效期</th>
-                <th>状态</th>
-                <th>最新登记</th>
-                <th>记录</th>
-              </tr>
-            </thead>
+          <DataTable
+            name="certificates" :items="records" data-stack="700" remote :sort-query="tableSort" @sort="sortRecords"
+            :fields="[
+              ['station_name', '站点 / 片区', 161],
+              ['certificate_name', '证照类型', 140],
+              ['photo', '证照照片', 140, false],
+              ['expiry_date', '有效期', 172],
+              ['status', '状态', 125],
+              ['updated_at', '最新登记', 160],
+              ['actions', '记录', 143, false]
+            ]" v-slot="{ rows: gridRows }">
             <tbody>
               <tr
-                v-for="row in records"
+                v-for="row in gridRows"
                 :key="row.id"
                 :class="{ unread: mode === 'reminders' && row.unread }"
               >
@@ -293,7 +292,7 @@
                 </td>
               </tr>
             </tbody>
-          </table>
+          </DataTable>
         </div>
         <footer class="pagination">
           <span>每页 {{ pageSize }} 条 · 共 {{ pages }} 页</span>
@@ -377,6 +376,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import axios from 'axios'
 import { useRouter } from 'vue-router'
@@ -546,6 +546,12 @@ async function bootstrap() {
       error.value = e.response?.data?.error || '证照数据读取失败。'
   }
 }
+const tableSort = ref({})
+function sortRecords(query) {
+  tableSort.value = query
+  load(1)
+}
+
 async function load(target = 1) {
   const token = ++serial
   controller?.abort()
@@ -554,7 +560,7 @@ async function load(target = 1) {
   error.value = ''
   try {
     const r = await axios.get('/api/station-certificates', {
-      params: { ...applied.value, mode: props.mode, page: target, page_size: pageSize },
+      params: { ...applied.value, ...tableSort.value, mode: props.mode, page: target, page_size: pageSize },
       signal: controller.signal,
     })
     if (!alive || token !== serial) return

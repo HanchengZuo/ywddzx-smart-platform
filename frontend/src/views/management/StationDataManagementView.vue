@@ -322,23 +322,12 @@
           <div v-if="advancedFiltersOpen" id="station-advanced-filters" class="advanced-filter-grid"><label v-for="field in advancedFilters" :key="field.key" class="filter-field" :data-filter-state="filters[field.key] ? 'set' : 'empty'"><span>{{ field.label }}</span><select v-model="filters[field.key]" :aria-label="field.label"><option value="">不限</option><option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option></select></label></div>
           </section>
           <FilterSummary v-if="selectedFilterCount" :fields="filterSummary" />
-          <div class="directory-results"><p role="status">{{ loading ? '正在读取站点清单…' : `找到 ${filteredStations.length} 个站点` }}<span v-if="selectedFilterCount"> / 全部 {{ stations.length }} 个</span></p><label>排序<select v-model="sortOrder" aria-label="排序"><option value="default">默认站点顺序</option><option value="name">按站点名称</option><option value="updated">最近更新优先</option></select></label></div>
+          <div class="directory-results"><p role="status">{{ loading ? '正在读取站点清单…' : `找到 ${filteredStations.length} 个站点` }}<span v-if="selectedFilterCount"> / 全部 {{ stations.length }} 个</span></p><label>排序<select :value="directoryGrid.sort ? 'column' : sortOrder" @change="directoryGrid.setSort(''); sortOrder = $event.target.value" aria-label="排序"><option value="default">默认站点顺序</option><option value="name">按站点名称</option><option value="updated">最近更新优先</option><option v-if="directoryGrid.sort" value="column" disabled>按表头排序</option></select></label></div>
           <div v-if="loadError" class="load-error" role="alert"><span>{{ loadError }}{{ stations.length ? ' 当前保留上次读取的数据。' : '' }}</span><button class="btn btn-secondary btn-sm" type="button" :disabled="loading" @click="fetchStations">重试</button></div>
 
           <div class="table-wrap" tabindex="0" aria-label="站点清单，可横向滚动">
-            <table class="station-table">
-              <thead>
-                <tr>
-                  <th>站点名称</th>
-                  <th>片区与类型</th>
-                  <th>巡检计划</th>
-                  <th>经营与监控</th>
-                  <th>负责人 / 联系方式</th>
-                  <th>站点账号</th>
-                  <th>维护时间</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
+            <table class="station-table" v-bind="directoryGrid.attrs">
+      <GridHead :grid="directoryGrid" />
               <tbody>
                 <tr v-if="loading && !stations.length">
                   <td colspan="8" class="empty-cell">正在加载站点数据...</td>
@@ -498,6 +487,8 @@
 </template>
 
 <script setup>
+import GridHead from '@/components/GridHead.vue'
+import { useDataGrid } from '@/composables/useDataGrid'
 import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import FilterSummary from '@/components/FilterSummary.vue'
@@ -704,10 +695,20 @@ const applyOperatingHoursToControls = (value) => {
 }
 
 const totalPages = computed(() => Math.max(1, Math.ceil(filteredStations.value.length / pageSize.value)))
-const pagedStations = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  return filteredStations.value.slice(start, start + pageSize.value)
+const directoryGrid = useDataGrid({
+  key: 'stations', items: filteredStations, page: currentPage, size: pageSize,
+  fields: [
+    ['name', '站点名称', 211, row => row.station_name], ['region', '片区与类型', 158],
+    ['plan', '巡检计划', 152, false], ['status', '经营与监控', 188],
+    ['station_manager_name', '负责人 / 联系方式', 183], ['account', '站点账号', 162, false],
+    ['updated', '维护时间', 188, row => row.updated_at], ['actions', '操作', 180, false]
+  ],
+  onSort() {
+    currentPage.value = 1
+    sortOrder.value = 'default'
+  }
 })
+const pagedStations = computed(() => directoryGrid.rows)
 const pageStart = computed(() => (filteredStations.value.length ? (currentPage.value - 1) * pageSize.value + 1 : 0))
 const pageEnd = computed(() => Math.min(currentPage.value * pageSize.value, filteredStations.value.length))
 const pageNumbers = computed(() => directoryPageNumbers(currentPage.value, totalPages.value))

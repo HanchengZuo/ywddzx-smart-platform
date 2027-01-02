@@ -111,7 +111,9 @@ EXPORT_COLUMNS = [
 ]
 
 
-def fetch_rows(cur, where, params, page=None, size=None):
+def fetch_rows(cur, where, params, page=None, size=None, source=None, hide=False):
+    from table_order import ordering, HIGHLIGHTS
+    order = ordering(source, HIGHLIGHTS, hide_inspector=hide)
     limit = ''
     if page is not None:
         limit = ' LIMIT %s OFFSET %s'
@@ -122,7 +124,7 @@ def fetch_rows(cur, where, params, page=None, size=None):
         s.station_manager_phone, COALESCE(NULLIF(u.real_name,''),u.username) AS inspector, u.phone AS inspector_phone,
         t.table_name AS inspection_table_name, auditor.real_name AS audited_by_name,
         to_char(i.audited_at, 'YYYY-MM-DD HH24:MI:SS') AS audited_at
-        {JOINS} WHERE {where} ORDER BY i.id DESC{limit}''', params)
+        {JOINS} WHERE {where} ORDER BY {order}{limit}''', params)
     rows = [dict(row) for row in cur.fetchall()]
     editions.attach_rows(cur, rows, 'inspection_highlights')
     return rows
@@ -209,8 +211,8 @@ def register_highlights(app, namespace):
             page, size = core.normalize_page_args(request.args.get('page'), request.args.get('page_size') or 20)
             cur.execute(f'SELECT COUNT(*) AS total {JOINS} WHERE {where}', params)
             total = cur.fetchone()['total']; page = min(page, max(1, (total + size - 1) // size))
-            rows = fetch_rows(cur, where, params, page, size)
             hide = core.should_hide_inspector_contact_info(cur, user)
+            rows = fetch_rows(cur, where, params, page, size, request.args, hide)
             audit_allowed = core.can_audit_inspection_issues(cur, user)
             audit_all = core.can_view_all_inspection_issues(cur, user) or core.can_view_region_inspection_issues(cur, user)
             audit_own = core.can_view_own_inspection_issues(cur, user)

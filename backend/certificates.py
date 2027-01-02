@@ -218,11 +218,13 @@ def register_certificates(
                 query + "SELECT count(*) AS total FROM q" + where, params + values
             )
             total = cur.fetchone()["total"]
+            from table_order import ordering, CERTIFICATES
+            order = ordering(request.args, CERTIFICATES, 'expiry_date ASC NULLS LAST,station_name,id')
             cur.execute(
                 query
                 + "SELECT * FROM q"
                 + where
-                + " ORDER BY expiry_date ASC NULLS LAST,station_name,id LIMIT %s OFFSET %s",
+                + f" ORDER BY {order} LIMIT %s OFFSET %s",
                 params + values + [size, (page - 1) * size],
             )
             rows = [record_json(row) for row in cur.fetchall()]

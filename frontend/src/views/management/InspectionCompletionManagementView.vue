@@ -119,21 +119,20 @@
       </div>
 
       <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>记录周期</th>
-              <th>站点</th>
-              <th>检查表</th>
-              <th>问题数</th>
-              <th>检查人</th>
-              <th>完成确认</th>
-              <th>站经理签字</th>
-              <th>操作</th>
-            </tr>
-          </thead>
+        <DataTable
+          name="completion" :items="filteredRecords" v-model:page="page" :size="pageSize"
+          :fields="[
+            ['inspection_date', '记录周期', 140],
+            ['station_name', '站点', 146],
+            ['inspection_table_name', '检查表', 197],
+            ['issue_count', '问题数', 96],
+            ['inspector_names', '检查人', 160],
+            ['completed', '完成确认', 176, isCompleted],
+            ['sign_status', '站经理签字', 170],
+            ['actions', '操作', 150, false]
+          ]" v-slot="{ rows: gridRows }">
           <tbody>
-            <tr v-for="record in paginatedRecords" :key="record.id">
+            <tr v-for="record in gridRows" :key="record.id">
               <td>
                 <strong>{{ record.inspection_period_label || record.inspection_month || '-' }}</strong>
                 <small>{{ record.inspection_date || '-' }}</small>
@@ -180,7 +179,7 @@
               <td colspan="8" class="empty-cell">正在加载巡检记录...</td>
             </tr>
           </tbody>
-        </table>
+        </DataTable>
       </div>
 
       <div v-if="!loading && filteredRecords.length" class="pagination-bar">
@@ -228,6 +227,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
 
@@ -340,10 +340,6 @@ const visiblePageItems = computed(() => {
   return result
 })
 
-const paginatedRecords = computed(() => {
-  const start = (page.value - 1) * pageSize.value
-  return filteredRecords.value.slice(start, start + pageSize.value)
-})
 
 const completionMeta = (record) => {
   if (isSigned(record) && (

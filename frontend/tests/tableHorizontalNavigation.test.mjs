@@ -71,5 +71,5 @@ test('highlights reuse the same navigator with the desktop scroll target and lif
   assert.match(source, /ref="tableScrollRef" class="desktop-table"/)
   assert.match(source, /const noun = panorama \? '便利店全景' : '亮点'/)
   assert.match(source, /<TableHorizontalNavigator :target="tableScrollRef" :label="noun \+ '清单'" :disabled="tableFullscreen \|\| columnSettingsOpen"/)
-  assert.match(source, /:refresh-key="`\$\{tableZoom\}:\$\{visibleDefinitions.length\}:\$\{page\}:\$\{rows.length\}`"/)
+  assert.match(source, /:refresh-key="`\$\{tableZoom\}:\$\{grid.totalWidth\}:\$\{page\}:\$\{rows.length\}`"/)
 })

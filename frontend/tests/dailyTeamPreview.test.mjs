@@ -1,3 +1,4 @@
+import { useDataGrid } from '../src/composables/useDataGrid.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
@@ -37,9 +38,9 @@ test('attendance headers toggle numeric sort while preserving the original order
   const source = readFileSync(new URL('../src/components/DailyInspectionTeams.vue', import.meta.url), 'utf8')
   const people = [{ id: 1, offline: 26, online: 2 }, { id: 2, offline: 7, online: 10 },
     { id: 3, offline: 7, online: 0 }, { id: 4, offline: 3, online: 7 }]
-  const script = vm.createContext({ ref, computed, rotation: ref({ people }) })
-  vm.runInContext(source.slice(source.indexOf('const rotationSortColumns'), source.indexOf('const rotationById')) +
-    '\n globalThis.rows = () => displayedRotationRows.value.map(row => row.id);', script)
+  const script = vm.createContext({ ref, useDataGrid, rotation: ref({ people }) })
+  vm.runInContext(source.slice(source.indexOf('const rotationTableWrap'), source.indexOf('const rotationById')) +
+    '\n globalThis.rows = () => rotationGrid.rows.map(row => row.id); globalThis.sortRotationRows = key => rotationGrid.columns.find(c => c.id === key).toggleSorting();', script)
   assert.deepEqual(script.rows(), [1, 2, 3, 4])
   script.sortRotationRows('offline')
   assert.deepEqual(script.rows(), [4, 2, 3, 1])

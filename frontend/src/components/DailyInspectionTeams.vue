@@ -135,25 +135,10 @@
                 </summary>
                 <p v-if="rotation.ran && preview?.moves?.length" class="rotation-caption">明细保留算法生成时的结果，手动调整以第 03 步方案为准。</p>
                 <div ref="rotationTableWrap" class="rotation-table-wrap">
-                  <table class="rotation-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">人员</th>
-                        <th v-for="column in rotationSortColumns" :key="column.key" scope="col"
-                          :aria-sort="rotationSort.key === column.key ? rotationSort.direction : undefined">
-                          <button type="button" class="rotation-sort-button"
-                            :aria-label="`${column.label}天数，点击${nextRotationDirection(column.key) === 'ascending' ? '升序' : '降序'}排列`"
-                            @click="sortRotationRows(column.key)">
-                            {{ column.label }}
-                            <span aria-hidden="true">{{ rotationSort.key !== column.key ? '↕' : rotationSort.direction === 'ascending' ? '↑' : '↓' }}</span>
-                          </button>
-                        </th>
-                        <th scope="col">轮换倾向</th>
-                        <th scope="col">{{ rotation.ran ? '生成分工' : '安排规则' }}</th>
-                      </tr>
-                    </thead>
+                  <table class="rotation-table" v-bind="rotationGrid.attrs">
+                    <GridHead :grid="rotationGrid" />
                     <tbody>
-                      <tr v-for="row in displayedRotationRows" :key="row.id">
+                      <tr v-for="row in rotationGrid.rows" :key="row.id">
                         <th scope="row">{{ row.name }}</th>
                         <td><strong>{{ row.offline }}</strong> 天<small v-if="row.dispatch_only" class="dispatch-count">派工补计 {{ row.dispatch_only }} 天</small></td>
                         <td><strong>{{ row.online }}</strong> 天</td>
@@ -373,6 +358,8 @@
   </Teleport>
 </template>
 <script setup>
+import GridHead from '@/components/GridHead.vue'
+import { useDataGrid } from '@/composables/useDataGrid'
 import axios from 'axios'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { fieldDriverCount, currentTeamDraft, movePreviewMember, canLeadFieldTeam, isFieldLeader } from '@/utils/dailyTeamPreview'
@@ -424,22 +411,18 @@ const students = computed(() =>
   (context.value?.people || []).filter((p) => p.position === '大学生'),
 )
 const rotation = computed(() => preview.value?.rotation || context.value?.rotation)
-const rotationSortColumns = [{ key: 'offline', label: '外勤' }, { key: 'online', label: '内勤' }]
-const rotationSort = ref({ key: '', direction: 'ascending' })
 const rotationTableWrap = ref(null)
-const nextRotationDirection = (key) => rotationSort.value.key === key && rotationSort.value.direction === 'ascending'
-  ? 'descending' : 'ascending'
-const displayedRotationRows = computed(() => {
-  const rows = rotation.value?.people || []
-  const { key, direction } = rotationSort.value
-  if (!key) return rows
-  const sign = direction === 'ascending' ? 1 : -1
-  return rows.slice().sort((a, b) => sign * (a[key] - b[key]))
+const rotationGrid = useDataGrid({
+  key: 'rotation', items: () => rotation.value?.people,
+  fields: () => [
+    ['name', '人员', 110], ['offline', '外勤', 117], ['online', '内勤', 96],
+    ['preferred', '轮换倾向', 118, row => rotationPreference(row)],
+    ['plan', rotation.value?.ran ? '生成分工' : '安排规则', 154, false]
+  ],
+  onSort() {
+    if (rotationTableWrap.value) rotationTableWrap.value.scrollTop = 0
+  }
 })
-function sortRotationRows(key) {
-  rotationSort.value = { key, direction: nextRotationDirection(key) }
-  if (rotationTableWrap.value) rotationTableWrap.value.scrollTop = 0
-}
 const rotationById = computed(() => Object.fromEntries((rotation.value?.people || []).map(row => [row.id, row])))
 const modeName = (mode) => mode === 'offline' ? '外勤' : '内勤'
 const rotationPreference = (row) => row.preferred ? '优先' + modeName(row.preferred) :
@@ -630,7 +613,7 @@ async function selectDates(values) {
 }
 async function open() {
   warningToast.value = ''; success.value = ''; error.value = ''
-  rotationSort.value = { key: '', direction: 'ascending' }
+  rotationGrid.setSort('')
   selectedStudent.value = draggingStudent.value = null
   context.value = preview.value = null
   sessions.value = {}; selectedDates.value = []; activeDay.value = ''; dateOptions.value = []
@@ -995,28 +978,6 @@ select {
 .rotation-table thead { position: sticky; top: 0; background: #eaf4f5; }
 .rotation-table tbody tr:nth-child(even) { background: #f7fafc; }
 .rotation-table th:first-child { white-space: nowrap; }
-.rotation-sort-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin: -2px -3px;
-  padding: 2px 3px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  white-space: nowrap;
-}
-.rotation-sort-button span { opacity: 0; color: #256874; }
-.rotation-sort-button:hover, .rotation-sort-button:focus-visible,
-.rotation-table th[aria-sort] .rotation-sort-button { background: #d8ecee; }
-.rotation-sort-button:hover span, .rotation-sort-button:focus-visible span,
-.rotation-table th[aria-sort] .rotation-sort-button span { opacity: 1; }
-@media (hover: none), (pointer: coarse) {
-  .rotation-sort-button { min-height: 26px; }
-  .rotation-sort-button span { opacity: 1; }
-}
 .rotation-table small { display: block; color: #526e7b; line-height: 1.35; }
 .rotation-table .dispatch-count { color: #176456; }
 .rotation-preference { display: inline-block; border-radius: 5px; padding: 1px 5px; color: #566b7c; background: #eff3f7; }

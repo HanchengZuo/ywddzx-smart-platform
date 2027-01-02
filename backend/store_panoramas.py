@@ -51,7 +51,9 @@ def media_access(core, cur, user, path):
     return bool(cur.fetchone())
 
 
-def fetch_rows(cur, where, params, hide, page=None, size=None):
+def fetch_rows(cur, where, params, hide, page=None, size=None, source=None):
+    from table_order import ordering, PHOTOS
+    order = ordering(source, PHOTOS, 'i.created_at DESC,i.id DESC', hide)
     contact = '' if hide else "COALESCE(NULLIF(u.real_name,''),u.username) AS inspector, u.phone AS inspector_phone,"
     limit = ''
     if page is not None:
@@ -60,7 +62,7 @@ def fetch_rows(cur, where, params, hide, page=None, size=None):
     cur.execute(f"""SELECT i.id, 'QJ'||i.id AS display_id, i.description, i.photo_path,
         to_char(i.created_at,'YYYY-MM') AS month, to_char(i.created_at,'YYYY-MM-DD HH24:MI') AS time,
         {contact} s.station_name AS station, s.region, s.station_manager_name AS station_manager,
-        s.station_manager_phone {JOINS} WHERE {where} ORDER BY i.created_at DESC,i.id DESC{limit}""", params)
+        s.station_manager_phone {JOINS} WHERE {where} ORDER BY {order}{limit}""", params)
     return [dict(r) for r in cur.fetchall()]
 
 
@@ -146,7 +148,7 @@ def register(app, core):
             cur.execute(f'SELECT count(*) AS total {JOINS} WHERE {where}', params)
             total = cur.fetchone()['total']
             page = min(page, max(1, (total + size - 1) // size))
-            return jsonify(success=True, items=fetch_rows(cur, where, params, hide, page, size),
+            return jsonify(success=True, items=fetch_rows(cur, where, params, hide, page, size, request.args),
                            total=total, page=page, page_size=size)
         except PermissionError as exc:
             return jsonify(error=str(exc)), 403

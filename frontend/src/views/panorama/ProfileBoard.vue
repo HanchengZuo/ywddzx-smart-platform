@@ -1,4 +1,5 @@
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import { computed, inject, ref, watch } from 'vue'
 import { topics, num, pct, period } from './workspace'
 import Chart from './ProfileChart.vue'
@@ -167,13 +168,19 @@ function chartHit(key, value) {
   inspect(value ? key : '', value)
 }
 const ranking = computed(() => {
-  const key = sort.value
   const rows = v.value.stations.filter((s) =>
     video.value ? s.videoVisits || s.video : topic.value === 7 ? s.highlights : true,
   )
-  rows.sort((a, b) => (a[key] == null ? 1 : b[key] == null ? -1 : (a[key] - b[key]) * (ascending.value ? 1 : -1)))
-  return video.value ? rows.slice(0, 15) : rows
+  // Column ordering may rearrange the video Top 15, not change membership.
+  if (video.value) return rows.sort((a, b) => b.video - a.video).slice(0, 15)
+  return topic.value === 7 ? rows.sort((a, b) => b.highlights - a.highlights) : rows
 })
+const profileOrder = computed(() => ({ sort_by: sort.value, sort_dir: ascending.value ? 'asc' : 'desc' }))
+function setProfileOrder({ sort_by, sort_dir }) {
+  sort.value = sort_by || (video.value ? 'video' : topic.value === 7 ? 'highlights' : 'rank')
+  ascending.value = sort_by ? sort_dir === 'asc' : sort.value === 'rank'
+  page.value = 1
+}
 function order(k) {
   ascending.value = sort.value === k ? !ascending.value : k === 'rank'
   sort.value = k
@@ -181,9 +188,7 @@ function order(k) {
 }
 watch([topic, v], () => {
   selected.value = ''
-  sort.value = video.value ? 'video' : topic.value === 7 ? 'highlights' : 'rank'
-  ascending.value = !video.value && topic.value !== 7
-  page.value = 1
+  setProfileOrder({})
 })
 const station = computed(() => f.value.station && v.value.stations[0])
 const intro = computed(
@@ -414,21 +419,21 @@ function stationClick(id) {
       {{ v.baseline.graded ? '并列跨界不授红绿' : '样本不足，暂停红绿评选' }}。点击分数查看分项。
     </p>
     <div class="pa-table">
-      <table>
-        <thead>
-          <tr>
-            <th>站点</th>
-            <th>基准名次 / 分</th>
-            <th>现场 / 检查量</th>
-            <th>密度</th>
-            <th>整改</th>
-            <th>高危</th>
-            <th>视频</th>
-            <th>亮点</th>
-          </tr>
-        </thead>
+      <DataTable
+        name="profile" :items="ranking" v-model:page="page" :size="15"
+        :sort-query="profileOrder" @sort="setProfileOrder"
+        :fields="[
+          ['name', '站点', 142],
+          ['rank', '基准名次 / 分', 160],
+          ['n', '现场 / 检查量', 135],
+          ['density', '密度', 96],
+          ['rect', '整改', 96],
+          ['high', '高危', 96],
+          ['video', '视频', 94],
+          ['highlights', '亮点', 94]
+        ]" v-slot="{ rows: gridRows }">
         <tbody>
-          <tr v-for="s in ranking.slice((page - 1) * 15, page * 15)" :key="s.id">
+          <tr v-for="s in gridRows" :key="s.id">
             <td>
               <button @click="stationClick(s.id)">{{ s.name }}</button>
             </td>
@@ -449,7 +454,7 @@ function stationClick(id) {
             </td>
           </tr>
         </tbody>
-      </table>
+      </DataTable>
     </div>
     <div class="pa-actions">
       <button :disabled="page === 1" @click="page--">上一页</button>{{ page }} /

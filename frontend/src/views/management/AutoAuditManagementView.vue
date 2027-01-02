@@ -154,18 +154,17 @@
       </div>
 
       <div class="history-table-wrap">
-        <table class="history-table">
-          <thead>
-            <tr>
-              <th>执行时间</th>
-              <th>问题</th>
-              <th>站点 / 检查表</th>
-              <th>外部规范ID</th>
-              <th>问题描述</th>
-              <th>命中规则</th>
-              <th>结论</th>
-            </tr>
-          </thead>
+        <DataTable class="history-table"
+          name="auto-audit" :items="history.items" remote :sort-query="tableSort" @sort="sortHistory"
+          :fields="[
+            ['triggered_at', '执行时间', 154],
+            ['issue_reference_id', '问题', 107],
+            ['station_name', '站点 / 检查表', 178],
+            ['external_standard_id', '外部规范ID', 143],
+            ['description', '问题描述', 240, false],
+            ['rule_name', '命中规则', 176],
+            ['decision', '结论', 120]
+          ]" v-slot="{ rows: gridRows }">
           <tbody>
             <tr v-if="historyLoading">
               <td colspan="7" class="empty-cell">正在加载自动审核记录...</td>
@@ -173,7 +172,7 @@
             <tr v-else-if="!history.items.length">
               <td colspan="7" class="empty-cell">当前没有符合条件的自动审核记录。</td>
             </tr>
-            <tr v-for="item in history.items" :key="item.id">
+            <tr v-for="item in gridRows" :key="item.id">
               <td class="nowrap">{{ item.triggered_at }}</td>
               <td>
                 <strong>#{{ item.issue_reference_id }}</strong>
@@ -192,7 +191,7 @@
               <td><span :class="['decision-chip', item.decision]">{{ decisionLabel(item.decision) }}</span></td>
             </tr>
           </tbody>
-        </table>
+        </DataTable>
       </div>
 
       <div v-if="history.total" class="pagination-bar">
@@ -283,6 +282,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import { standardNumber } from '../../utils/standardNumber.js'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import axios from 'axios'
@@ -419,7 +419,15 @@ const applyResponse = (data = {}) => {
   Object.assign(history, data.history || { items: [], page: 1, page_size: 20, total: 0, total_pages: 1 })
 }
 
+const tableSort = ref({})
+function sortHistory(query) {
+  tableSort.value = query
+  fetchData({ page: 1 })
+}
+
+let historyRequest = 0
 const fetchData = async ({ page = history.page, silent = false } = {}) => {
+  const request = ++historyRequest
   if (!silent) loading.value = true
   historyLoading.value = true
   try {
@@ -428,17 +436,20 @@ const fetchData = async ({ page = history.page, silent = false } = {}) => {
         user_id: localStorage.getItem('user_id') || '',
         page,
         page_size: history.page_size,
+        ...tableSort.value,
         decision: filters.decision,
         rule_id: filters.rule_id,
         keyword: filters.keyword
       }
     })
-    applyResponse(response.data)
+    if (request === historyRequest) applyResponse(response.data)
   } catch (error) {
-    showNotice(error?.response?.data?.error || '加载自动审核管理数据失败。', 'error')
+    if (request === historyRequest) showNotice(error?.response?.data?.error || '加载自动审核管理数据失败。', 'error')
   } finally {
-    loading.value = false
-    historyLoading.value = false
+    if (request === historyRequest) {
+      loading.value = false
+      historyLoading.value = false
+    }
   }
 }
 

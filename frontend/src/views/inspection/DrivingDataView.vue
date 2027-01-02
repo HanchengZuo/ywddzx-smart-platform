@@ -216,21 +216,20 @@
           }}</span>
         </div>
         <div class="road-table-wrap" :aria-busy="loading">
-          <table>
-            <thead>
-              <tr>
-                <th class="row-number">序号</th>
-                <th>站点 A</th>
-                <th>站点 B</th>
-                <th>行车用时</th>
-                <th>行驶距离</th>
-                <th>路线情况</th>
-                <th>采样时间</th>
-              </tr>
-            </thead>
+          <DataTable
+            name="roads" :items="data.items" data-stack="700" remote :sort-query="roadOrder" @sort="sortRoad"
+            :fields="[
+              ['index', '序号', 96, false],
+              ['origin', '站点 A', 160, false],
+              ['destination', '站点 B', 160, false],
+              ['seconds', '行车用时', 144],
+              ['meters', '行驶距离', 144],
+              ['reachable', '路线情况', 124, false],
+              ['sampled_at', '采样时间', 168, false]
+            ]" v-slot="{ rows: gridRows }">
             <tbody>
               <tr
-                v-for="(item, index) in data.items"
+                v-for="(item, index) in gridRows"
                 :key="`${item.origin_id}:${item.destination_id}`"
               >
                 <td class="row-number" data-label="序号">{{ (data.page - 1) * 30 + index + 1 }}</td>
@@ -272,7 +271,7 @@
                 </td>
               </tr>
             </tbody>
-          </table>
+          </DataTable>
         </div>
         <div class="pagination">
           <p>
@@ -335,6 +334,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import axios from 'axios'
 import FilterSummary from '@/components/FilterSummary.vue'
@@ -424,6 +424,20 @@ const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
   hour12: false,
 })
 const date = (value) => (value ? timeFormatter.format(new Date(value)) : '—')
+
+const roadSorts = { seconds: ['fastest', 'slowest'], meters: ['distance_asc', 'distance_desc'] }
+const roadOrder = computed(() => {
+  for (const [key, values] of Object.entries(roadSorts)) {
+    const index = values.indexOf(applied.value.sort)
+    if (index >= 0) return { sort_by: key, sort_dir: index ? 'desc' : 'asc' }
+  }
+  return {}
+})
+function sortRoad({ sort_by, sort_dir }) {
+  const sort = roadSorts[sort_by]?.[sort_dir === 'desc' ? 1 : 0] || ''
+  draft.value.sort = sort
+  load(1, false, { ...applied.value, sort })
+}
 
 async function load(page = 1, background = false, filters = applied.value) {
   const query = { ...filters }

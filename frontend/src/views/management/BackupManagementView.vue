@@ -159,16 +159,15 @@
         </div>
 
         <div class="table-wrap">
-          <table class="backup-table">
-            <thead>
-              <tr>
-                <th>文件名</th>
-                <th>类型</th>
-                <th>保存路径</th>
-                <th>文件大小</th>
-                <th>更新时间</th>
-              </tr>
-            </thead>
+          <DataTable class="backup-table"
+            name="backups" :items="latestBackups"
+            :fields="[
+              ['filename', '文件名', 234],
+              ['type', '类型', 118, row => row.filename.includes('_auto') ? 1 : row.filename.includes('_latest') ? 2 : 0],
+              ['path', '保存路径', 280],
+              ['size', '文件大小', 134],
+              ['updated_at', '更新时间', 168]
+            ]" v-slot="{ rows: gridRows }">
             <tbody>
               <tr v-if="loading">
                 <td colspan="5" class="empty-cell">正在加载备份状态...</td>
@@ -176,7 +175,7 @@
               <tr v-else-if="!latestBackups.length">
                 <td colspan="5" class="empty-cell">当前保存位置下暂无完整备份文件。</td>
               </tr>
-              <tr v-for="backup in latestBackups" :key="backup.path">
+              <tr v-for="backup in gridRows" :key="backup.path">
                 <td>
                   <div class="table-title">{{ backup.filename }}</div>
                 </td>
@@ -190,7 +189,7 @@
                 <td>{{ formatDate(backup.updated_at) }}</td>
               </tr>
             </tbody>
-          </table>
+          </DataTable>
         </div>
       </section>
 
@@ -213,16 +212,15 @@
           {{ cosStatus.message || 'COS 状态异常，请检查后端日志。' }}
         </div>
         <div v-else class="table-wrap">
-          <table class="backup-table">
-            <thead>
-              <tr>
-                <th>对象名</th>
-                <th>存储桶</th>
-                <th>对象 Key</th>
-                <th>文件大小</th>
-                <th>更新时间</th>
-              </tr>
-            </thead>
+          <DataTable class="backup-table"
+            name="cos-backups" :items="latestCosBackups"
+            :fields="[
+              ['filename', '对象名', 234],
+              ['bucket', '存储桶', 156, false],
+              ['key', '对象 Key', 282],
+              ['size', '文件大小', 134],
+              ['updated_at', '更新时间', 168]
+            ]" v-slot="{ rows: gridRows }">
             <tbody>
               <tr v-if="loading">
                 <td colspan="5" class="empty-cell">正在读取 COS 备份列表...</td>
@@ -230,7 +228,7 @@
               <tr v-else-if="!latestCosBackups.length">
                 <td colspan="5" class="empty-cell">COS 中暂无完整备份对象。</td>
               </tr>
-              <tr v-for="backup in latestCosBackups" :key="backup.key">
+              <tr v-for="backup in gridRows" :key="backup.key">
                 <td>
                   <div class="table-title">{{ backup.filename }}</div>
                 </td>
@@ -240,7 +238,7 @@
                 <td>{{ formatDate(backup.updated_at) }}</td>
               </tr>
             </tbody>
-          </table>
+          </DataTable>
         </div>
       </section>
     </template>
@@ -248,6 +246,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import axios from 'axios'
 import { computed, onMounted, reactive, ref } from 'vue'
 

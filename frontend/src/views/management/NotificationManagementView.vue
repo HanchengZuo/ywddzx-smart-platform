@@ -89,19 +89,18 @@
       </form>
       <p class="notification-muted">{{ total }} 位符合条件的用户</p>
       <div class="notification-table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>用户</th>
-              <th>角色</th>
-              <th>通知状态</th>
-              <th>订阅 / 设备</th>
-              <th>最近上报</th>
-              <th>设备</th>
-            </tr>
-          </thead>
+        <DataTable
+          name="notification-users" :items="users"
+          :fields="[
+            ['real_name', '用户', 152],
+            ['role', '角色', 148],
+            ['state', '通知状态', 145, row => stateLabel(row.state)],
+            ['subscriptions', '订阅 / 设备', 136],
+            ['last_seen_at', '最近上报', 183],
+            ['device', '设备', 132, false]
+          ]" v-slot="{ rows: gridRows }">
           <tbody>
-            <tr v-for="user in users" :key="user.id">
+            <tr v-for="user in gridRows" :key="user.id">
               <td>
                 <strong>{{ user.real_name || user.username }}</strong
                 ><small>{{ user.username }}</small>
@@ -116,7 +115,7 @@
               <td><button @click="viewDevices(user)">查看设备</button></td>
             </tr>
           </tbody>
-        </table>
+        </DataTable>
       </div>
       <p v-if="!users.length" class="notification-empty">暂无符合条件的用户</p>
       <nav class="notification-pagination">
@@ -230,6 +229,7 @@
   </div>
 </template>
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import { AREA_ROLE_LABELS } from '@/utils/roles'
 import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import axios from 'axios'

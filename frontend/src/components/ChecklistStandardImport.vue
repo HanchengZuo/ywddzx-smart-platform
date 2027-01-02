@@ -38,15 +38,19 @@
         <div class="step-head"><span class="step-number">03</span><h5>核对导入内容</h5></div>
         <p role="status">校验通过，待新增 <strong>{{ preview.count }} 条</strong>。以下预览前 {{ preview.sample.length }} 条，尚未写入。</p>
         <div class="preview-scroll" tabindex="0" aria-label="导入预览">
-          <table>
-            <thead><tr><th>Excel 行</th><th v-for="row in preview.sample" :key="row.line">第 {{ row.line }} 行</th></tr></thead>
+          <DataTable
+            name="standard-preview" :items="preview.fields.map((name, i) => ({ name, i }))"
+            :fields="[
+              ['name', 'Excel 行', 156],
+              ...preview.sample.map(row => ['line' + row.line, '第 ' + row.line + ' 行', 215, field => row.values[field.i]])
+            ]" v-slot="{ rows: gridRows }">
             <tbody>
-              <tr v-for="(name, i) in preview.fields" :key="name">
+              <tr v-for="{ name, i } in gridRows" :key="name">
                 <th scope="row">{{ name }}</th>
                 <td v-for="row in preview.sample" :key="row.line">{{ row.values[i] || '—' }}</td>
               </tr>
             </tbody>
-          </table>
+          </DataTable>
         </div>
       </section>
     </div>
@@ -60,6 +64,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import axios from 'axios'
 import { computed, nextTick, onMounted, ref } from 'vue'
 

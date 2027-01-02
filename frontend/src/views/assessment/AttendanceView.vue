@@ -79,22 +79,21 @@
             </div>
 
             <div v-if="mode.people.length" class="people-table-wrap">
-              <table class="people-table">
-                <thead>
-                  <tr>
-                    <th>检查人</th>
-                    <th>出勤天数</th>
-                    <th>巡检记录</th>
-                    <th>巡检问题</th>
-                    <th>审核通过</th>
-                    <th>站点数量</th>
-                    <th>去过站点</th>
-                    <th>参与检查表</th>
-                    <th>出勤日期</th>
-                  </tr>
-                </thead>
+              <DataTable class="people-table"
+                name="attendance" :items="mode.people"
+                :fields="[
+                  ['inspector_name', '检查人', 158],
+                  ['attendance_days', '出勤天数', 110],
+                  ['inspection_count', '巡检记录', 110],
+                  ['issue_count', '巡检问题', 110],
+                  ['approved_issue_count', '审核通过', 110],
+                  ['station_count', '站点数量', 110],
+                  ['stations', '去过站点', 228, false],
+                  ['checklists', '参与检查表', 222, false],
+                  ['attendance_dates', '出勤日期', 234, false]
+                ]" v-slot="{ rows: gridRows }">
                 <tbody>
-                  <tr v-for="person in mode.people" :key="`${mode.mode}-${person.inspector_id}`">
+                  <tr v-for="person in gridRows" :key="`${mode.mode}-${person.inspector_id}`">
                     <td>
                       <div class="person-cell">
                         <strong>{{ person.inspector_name }}</strong>
@@ -131,7 +130,7 @@
                     </td>
                   </tr>
                 </tbody>
-              </table>
+              </DataTable>
             </div>
 
             <div v-else class="empty-panel">
@@ -195,6 +194,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import axios from 'axios'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import DateRangePicker from '@/components/DateRangePicker.vue'

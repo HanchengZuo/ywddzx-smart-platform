@@ -40,6 +40,7 @@
       <div class="table-card-head"><div><div class="filter-kicker">{{ noun }}清单</div><h3>{{ tableFullscreen ? '全屏查看' + noun : noun + '明细' }}</h3></div>
         <div class="table-view-actions">
           <label v-if="tableFullscreen" class="zoom-control">缩放 {{ Math.round(tableZoom * 100) }}%<input v-model.number="tableZoom" type="range" min="0.2" max="1" step="0.02" /></label>
+          <GridTools :grid="grid" v-if="!mobileLayout" />
           <div ref="columnSettings" class="column-settings-wrap"><InspectionButton kind="columns" type="button" :aria-expanded="columnSettingsOpen" @click="columnSettingsOpen = !columnSettingsOpen">字段显示 {{ visibleDefinitions.length }}/{{ columnDefinitions.length }}</InspectionButton>
             <div v-if="columnSettingsOpen" class="column-settings-panel card-surface"><header><strong>字段显示设置</strong><button class="column-close" aria-label="关闭字段设置" @click="columnSettingsOpen = false">×</button></header><p>隐藏暂时不看的字段，{{ noun }}数据不会受影响。</p><div class="actions"><InspectionButton kind="primary" compact @click="setColumns('all')">全部显示</InspectionButton><InspectionButton compact @click="setColumns('compact')">常用精简</InspectionButton><InspectionButton compact @click="setColumns('all')">恢复默认</InspectionButton></div><div class="column-options"><label v-for="column in columnDefinitions" :key="column.key" :class="{ active: visible(column.key) }"><input type="checkbox" :checked="visible(column.key)" @change="toggleColumn(column.key)" />{{ column.label }}</label></div></div>
           </div><InspectionButton :kind="tableFullscreen ? 'restore' : 'fullscreen'" @click="toggleFullscreen" :aria-pressed="tableFullscreen">{{ tableFullscreen ? '退出全屏' : '全屏显示' }}</InspectionButton>
@@ -48,14 +49,19 @@
       <div v-if="loading" class="table-empty-state" role="status"><div><div class="filter-kicker">筛选中</div><h3>正在查询{{ noun }}记录</h3><p>系统正在按已应用条件查询当前页，无需加载全部{{ noun }}。</p><div class="filter-query-progress" aria-hidden="true"><span></span></div></div></div>
       <div v-else-if="!rows.length" class="table-empty-state"><div><div class="filter-kicker">暂无记录</div><h3>当前没有符合条件的{{ noun }}记录</h3><p>可以调整筛选条件，然后点击“开始筛选”重新查询。</p></div></div>
       <div v-else class="table-content">
-        <div ref="tableScrollRef" class="desktop-table"><table :style="{ zoom: tableFullscreen ? tableZoom : 1 }"><thead><tr><th v-if="visible('id')">{{ noun }}ID</th><th v-for="column in columns" :key="column.key">{{ column.label }}</th><th v-if="visible('photo')">{{ noun }}照片</th><th v-if="visible('status')">亮点状态</th><th v-if="visible('audit')">审核</th><th v-if="canManage">操作</th></tr></thead>
-          <tbody><tr v-for="row in rows" :key="row.id" class="data-row-guide" :class="panorama ? null : `audit-${row.audit_status}`"><td v-if="visible('id')"><strong>{{ row.display_id }}</strong></td><td v-for="column in columns" :key="column.key" :class="{ description: column.key === 'description' }">{{ (column.key === 'inspection_table_name' ? row.inspection_table_display_name : row[column.key]) || '—' }}</td>
-            <td v-if="visible('photo')"><button class="photo" @click="preview = image(row.photo_path)"><img :src="image(row.photo_path)" loading="lazy" :alt="noun + '照片，点击放大'" /></button></td>
-            <td v-if="visible('status')"><span class="status" :class="row.audit_status">{{ labels[row.audit_status] }}</span></td>
-            <td v-if="visible('audit')"><div class="actions audit-actions"><span v-if="busy.has(row.id)" class="audit-submitting-chip">后台提交中</span><template v-else><InspectionButton :kind="auditButtonKind(action.key)" compact v-for="action in row.can_audit ? auditActions(row) : []" :key="action.key" @click="audit(row, action.key)">{{ action.label }}</InspectionButton><span v-if="!row.can_audit && row.audit_status === 'pending'">待审核</span></template></div><div v-if="row.audited_by_name" class="audit-meta">{{ row.audited_by_name }}<br />{{ formatTime(row.audited_at) }}</div><p v-if="row.audit_note">{{ row.audit_note }}</p></td>
-<td v-if="canManage"><div class="table-actions"><InspectionButton kind="edit" compact v-if="row.can_edit || row.can_change_inspector" :disabled="busy.has(row.id)" @click="openEdit(row)">{{ row.can_edit ? '编辑' : '调检查人' }}</InspectionButton><InspectionButton kind="delete" compact v-if="row.can_delete" :disabled="busy.has(row.id)" @click="openDelete(row)">删除</InspectionButton><span v-if="!row.can_edit && !row.can_delete && !row.can_change_inspector" class="audit-meta">{{ row.audit_status !== 'pending' ? '已审核，无操作权限' : '暂无可操作' }}</span></div></td>
+        <div ref="tableScrollRef" class="desktop-table"><table v-bind="grid.attrs" :style="{ zoom: tableFullscreen ? tableZoom : 1 }">
+          <GridHead :grid="grid" movable />
+          <tbody><tr v-for="row in grid.rows" :key="row.id" class="data-row-guide" :class="panorama ? null : `audit-${row.audit_status}`">
+          <template v-for="column in grid.layout" :key="column.key">
+            <td v-if="column.key === 'id'"><strong>{{ row.display_id }}</strong></td>
+            <td v-else-if="!['photo', 'audit', 'status', 'action'].includes(column.key)" :class="{ description: column.key === 'description' }">{{ (column.key === 'inspection_table_name' ? row.inspection_table_display_name : row[column.key]) || '—' }}</td>
+            <td v-if="column.key === 'photo'"><button class="photo" @click="preview = image(row.photo_path)"><img :src="image(row.photo_path)" loading="lazy" :alt="noun + '照片，点击放大'" /></button></td>
+            <td v-if="column.key === 'status'"><span class="status" :class="row.audit_status">{{ labels[row.audit_status] }}</span></td>
+            <td v-if="column.key === 'audit'"><div class="actions audit-actions"><span v-if="busy.has(row.id)" class="audit-submitting-chip">后台提交中</span><template v-else><InspectionButton :kind="auditButtonKind(action.key)" compact v-for="action in row.can_audit ? auditActions(row) : []" :key="action.key" @click="audit(row, action.key)">{{ action.label }}</InspectionButton><span v-if="!row.can_audit && row.audit_status === 'pending'">待审核</span></template></div><div v-if="row.audited_by_name" class="audit-meta">{{ row.audited_by_name }}<br />{{ formatTime(row.audited_at) }}</div><p v-if="row.audit_note">{{ row.audit_note }}</p></td>
+            <td v-if="column.key === 'action'"><div class="table-actions"><InspectionButton kind="edit" compact v-if="row.can_edit || row.can_change_inspector" :disabled="busy.has(row.id)" @click="openEdit(row)">{{ row.can_edit ? '编辑' : '调检查人' }}</InspectionButton><InspectionButton kind="delete" compact v-if="row.can_delete" :disabled="busy.has(row.id)" @click="openDelete(row)">删除</InspectionButton><span v-if="!row.can_edit && !row.can_delete && !row.can_change_inspector" class="audit-meta">{{ row.audit_status !== 'pending' ? '已审核，无操作权限' : '暂无可操作' }}</span></div></td>
+           </template>
           </tr></tbody></table></div>
-        <div class="mobile-cards"><article v-for="row in rows" :key="row.id" class="highlight-card"><header><strong v-if="visible('id')">{{ row.display_id }}</strong><span v-if="visible('status')" class="status" :class="row.audit_status">{{ labels[row.audit_status] }}</span></header>
+        <div class="mobile-cards"><GridTools :grid="grid" mobile /><article v-for="row in rows" :key="row.id" class="highlight-card"><header><strong v-if="visible('id')">{{ row.display_id }}</strong><span v-if="visible('status')" class="status" :class="row.audit_status">{{ labels[row.audit_status] }}</span></header>
           <p v-if="visible('description')" class="description">{{ row.description }}</p><button v-if="visible('photo')" class="photo" @click="preview = image(row.photo_path)"><img :src="image(row.photo_path)" loading="lazy" :alt="noun + '照片，点击放大'" /></button>
           <dl><template v-for="column in columns.filter(c => c.key !== 'description')" :key="column.key"><dt>{{ column.label }}</dt><dd>{{ (column.key === 'inspection_table_name' ? row.inspection_table_display_name : row[column.key]) || '—' }}</dd></template><template v-if="visible('audit')"><dt>审核人员</dt><dd>{{ row.audited_by_name || '待审核' }}</dd><dt>审核时间</dt><dd>{{ formatTime(row.audited_at) || '—' }}</dd><dt>审核说明</dt><dd>{{ row.audit_note || '—' }}</dd></template></dl>
           <div class="actions audit-actions" v-if="row.can_audit && visible('audit')"><span v-if="busy.has(row.id)" class="audit-submitting-chip">后台提交中</span><template v-else><InspectionButton :kind="auditButtonKind(action.key)" v-for="action in auditActions(row)" :key="action.key" @click="audit(row, action.key)">{{ action.label }}</InspectionButton></template></div>
@@ -63,7 +69,7 @@
         </article></div>
       </div>
       <TableHorizontalNavigator :target="tableScrollRef" :label="noun + '清单'" :disabled="tableFullscreen || columnSettingsOpen"
-        :refresh-key="`${tableZoom}:${visibleDefinitions.length}:${page}:${rows.length}`" />
+        :refresh-key="`${tableZoom}:${grid.totalWidth}:${page}:${rows.length}`" />
       <nav class="pagination-bar" :aria-label="noun + '清单分页'">
         <div class="pagination-summary">共 {{ total }} 条</div>
         <div class="pagination-controls">
@@ -101,6 +107,10 @@
 </template>
 
 <script setup>
+import GridHead from '@/components/GridHead.vue'
+import GridTools from '@/components/GridTools.vue'
+import { useDataGrid } from '@/composables/useDataGrid'
+import { inspectionFields } from '@/utils/inspectionGrid'
 import InspectionButton from '@/components/InspectionButton.vue'
 import { inspectionPageSizes } from '@/config/inspectionPagination'
 import ChecklistVersionSelect from '@/components/ChecklistVersionSelect.vue'
@@ -123,6 +133,10 @@ const panorama = props.panorama
 const noun = panorama ? '便利店全景' : '亮点'
 const listApi = panorama ? '/api/store-panoramas' : '/api/highlights'
 const showMobileFilters = ref(false)
+const mobileLayout = ref(window.innerWidth <= 768)
+const syncGridLayout = () => { mobileLayout.value = window.innerWidth <= 768 }
+onMounted(() => window.addEventListener('resize', syncGridLayout))
+onBeforeUnmount(() => window.removeEventListener('resize', syncGridLayout))
 const tableCard = ref(null), overlayHost = ref(null), tableFullscreen = ref(false), tableZoom = ref(1)
 const tableScrollRef = ref(null)
 const columnSettings = ref(null), columnSettingsOpen = ref(false), hiddenColumns = ref([]), canManage = ref(false)
@@ -264,6 +278,11 @@ function exportSummary() {
 }
 const columnDefinitions = computed(() => [{key:'id',label:noun + 'ID'},...baseColumns.filter(column => !options.value.hide_inspector_contact || !['inspector','inspector_phone'].includes(column.key)),{key:'photo',label:noun + '照片'},...(panorama ? [] : [{key:'status',label:'亮点状态'},{key:'audit',label:'审核'}])])
 const columns = computed(() => baseColumns.filter(column => visibleDefinitions.value.some(entry => entry.key === column.key)))
+const grid = useDataGrid({
+  key: panorama ? 'panoramas' : 'highlights', items: rows, remote: true, pin: 'id',
+  fields: () => inspectionFields(visibleDefinitions.value, canManage.value, true),
+  onSort: () => load(1, true)
+})
 const image = path => {
   if (!path) return ''
   const value = String(path)
@@ -273,11 +292,11 @@ const formatTime = value => value ? new Date(value).toLocaleString('zh-CN', { ho
 const auditActions = row => row.audit_status === 'pending' ? [{key:'approve',label:'通过'},{key:'reject',label:'否决'}] : [{key:'reset',label:'重新判定'}]
 const auditButtonKind = action => ({ approve: 'approve', reject: 'reject', reset: 'reset' }[action])
 let controller, sequence = 0
-async function load(next = 1) {
+async function load(next = 1, keepRows = false) {
   controller?.abort(); controller = new AbortController(); const current = ++sequence
-  loading.value = true
+  if (!keepRows) loading.value = true
   try {
-    const params = { ...appliedQuery(), page: next, page_size: size.value }
+    const params = { ...appliedQuery(), ...grid.query, page: next, page_size: size.value }
     for (const key of ['region', 'station', 'table', 'inspectors']) if (Array.isArray(params[key])) params[key] = JSON.stringify(params[key])
     const { data } = await axios.get(listApi, { params, signal: controller.signal })
     if (current !== sequence) return

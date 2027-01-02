@@ -14,6 +14,8 @@ export const formatAppVersion = (value) => {
 export const appVersion = formatAppVersion(appPackage.version || '1.0.0')
 
 export const versionHistory = [
+  { version: 'v20.0', date: '2027-01-02', title: '业务表格交互升级',
+    summary: '点表头排序、拖动分隔线调列宽、固定首列。巡检主清单支持调整列顺序、行高和固定列，按账号记住本机布局。巡检记录按站点和月度整组排序，手机卡片支持切换排序。' },
   { version: 'v19.9', date: '2027-01-02', title: '巡检问题分段计时与规范库筛选优化',
     summary: '查看当前环节停留、历次办理和登记至闭环总耗时。规范库管理支持批量输入内外部 ID 和多条件筛选。优化顶栏信息显示，问题列表和巡检记录默认不限月份，收紧站点、片区问题可见范围并隐藏登记和确认人姓名。' },
   { version: 'v19.8', date: '2027-01-02', title: '巡检问题处理进度可视化',

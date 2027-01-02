@@ -19,15 +19,15 @@
     </div>
     <div class="directory-results">
       <p role="status">{{ loading ? '正在加载账号…' : `找到 ${filtered.length} 个用户` }}<span v-if="isFiltered"> / 全部 {{ users.length }} 个</span></p>
-      <div><button v-if="isFiltered" class="directory-text-button" type="button" @click="clearFilters">清除筛选</button><label class="directory-sort"><span>排序</span><select v-model="filters.sort"><option value="default">默认角色顺序</option><option value="name">按姓名</option><option value="updated">最近更新优先</option></select></label></div>
+      <div><button v-if="isFiltered" class="directory-text-button" type="button" @click="clearFilters">清除筛选</button><label class="directory-sort"><span>排序</span><select :value="directoryGrid.sort ? 'column' : filters.sort" @change="directoryGrid.setSort(''); filters.sort = $event.target.value"><option value="default">默认角色顺序</option><option value="name">按姓名</option><option value="updated">最近更新优先</option><option v-if="directoryGrid.sort" value="column" disabled>按表头排序</option></select></label></div>
     </div>
 
     <div v-if="loading" class="directory-loading" role="status"><span></span>正在读取用户清单，请稍候…</div>
     <div v-else-if="!filtered.length" class="directory-empty"><strong>没有匹配的用户</strong><p>试试更短的关键词，或调整角色、片区与权限配置条件。</p><button type="button" class="directory-secondary" @click="clearFilters">清除筛选</button></div>
     <template v-else>
       <div class="directory-table-wrap" tabindex="0" aria-label="用户清单，可横向滚动">
-        <table class="directory-table">
-          <thead><tr><th scope="col">账号与联系方式</th><th scope="col">角色</th><th scope="col">所属范围</th><th scope="col">权限概览</th><th scope="col">维护时间</th><th scope="col">操作</th></tr></thead>
+        <table class="directory-table" v-bind="directoryGrid.attrs">
+      <GridHead :grid="directoryGrid" />
           <tbody><tr v-for="entry in entries" :key="entry.user.id" :class="{ editing: editingId === entry.user.id }">
             <td><div class="directory-identity"><span class="directory-avatar" :class="{ admin: entry.user.role === 'root' }" aria-hidden="true">{{ userInitial(entry.user) }}</span><div><strong>{{ entry.user.real_name || entry.user.username }}</strong><span>{{ entry.user.username }} <i>· ID {{ entry.user.id }}</i></span><small>{{ entry.user.phone || '未填写手机号' }}</small></div></div></td>
             <td><span class="directory-role" :class="{ manager: entry.user.role === 'supervisor_manager', station: entry.user.role === 'station_manager' }">{{ label(entry.user.role) }}</span><small v-if="isSupervisorRole(entry.user.role)" class="directory-driving" :class="{ licensed: entry.user.has_driving_permit }">{{ entry.user.has_driving_permit ? '拥有准驾证' : '无准驾证' }} · {{ entry.user.participates_in_scheduling ? '参与排班' : '不参与排班' }}</small><small v-if="editingId === entry.user.id" class="directory-editing">正在编辑</small></td>
@@ -58,6 +58,8 @@
 </template>
 
 <script setup>
+import GridHead from '@/components/GridHead.vue'
+import { useDataGrid } from '@/composables/useDataGrid'
 import { computed, reactive, ref, watch } from 'vue'
 import UserAccountActions from './UserAccountActions.vue'
 import RegionalRoleSelect from './RegionalRoleSelect.vue'
@@ -78,7 +80,20 @@ const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / p
 const pageNumbers = computed(() => directoryPageNumbers(page.value, pageCount.value))
 const start = computed(() => (page.value - 1) * pageSize.value + 1)
 const end = computed(() => Math.min(page.value * pageSize.value, filtered.value.length))
-const entries = computed(() => filtered.value.slice(start.value - 1, end.value).map(user => ({ user, summary: permissionSummary(user, props.catalog), regions: userRegions(user) })))
+const directoryGrid = useDataGrid({
+  key: 'users', items: filtered, page, size: pageSize,
+  fields: [
+    ['name', '账号与联系方式', 213, row => row.real_name || row.username],
+    ['role', '角色', 154], ['region', '所属范围', 180, row => row.station_name || userRegions(row).join('、')],
+    ['access', '权限概览', 182, false], ['updated', '维护时间', 187, row => row.updated_at],
+    ['actions', '操作', 210, false]
+  ],
+  onSort() {
+    page.value = 1
+    filters.sort = 'default'
+  }
+})
+const entries = computed(() => directoryGrid.rows.map(user => ({ user, summary: permissionSummary(user, props.catalog), regions: userRegions(user) })))
 const clearFilters = () => Object.assign(filters, { keyword: '', role: '', region: '', configuration: '', sort: 'default' })
 watch(() => [filters.keyword, filters.role, filters.region, filters.configuration, filters.sort, pageSize.value], () => { page.value = 1 }, { flush: 'sync' })
 watch(pageCount, value => { page.value = Math.min(page.value, value) }, { flush: 'sync' })

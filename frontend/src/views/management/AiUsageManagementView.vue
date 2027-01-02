@@ -164,27 +164,26 @@
         </div>
 
         <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>用户</th>
-                <th>使用位置</th>
-                <th>模型</th>
-                <th>字符量</th>
-                <th>Token · 来源</th>
-                <th>计价金额</th>
-                <th>状态</th>
-              </tr>
-            </thead>
+          <DataTable
+            name="ai-usage" :items="filteredItems" v-model:page="page" :size="pageSize"
+            :fields="[
+              ['created_at', '时间', 154],
+              ['real_name', '用户', 126],
+              ['usage_module', '使用位置', 202],
+              ['model', '模型', 145],
+              ['total_chars', '字符量', 163],
+              ['total_tokens_est', 'Token · 来源', 202],
+              ['total_cost_est', '计价金额', 155],
+              ['status', '状态', 172, statusLabel]
+            ]" v-slot="{ rows: gridRows }">
             <tbody>
               <tr v-if="loading">
                 <td colspan="8" class="empty-cell">正在加载 AI 调用统计...</td>
               </tr>
-              <tr v-else-if="!paginatedItems.length">
+              <tr v-else-if="!gridRows.length">
                 <td colspan="8" class="empty-cell">当前没有符合条件的 AI 调用记录。</td>
               </tr>
-              <tr v-for="item in paginatedItems" :key="item.id">
+              <tr v-for="item in gridRows" :key="item.id">
                 <td>
                   <strong>{{ item.created_at }}</strong>
                   <small>#{{ item.id }}</small>
@@ -223,7 +222,7 @@
                 </td>
               </tr>
             </tbody>
-          </table>
+          </DataTable>
         </div>
 
         <div v-if="filteredItems.length" class="pagination-bar">
@@ -249,6 +248,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
 import { aiModelDisplayName, aiModuleDisplayName } from '@/utils/aiModelSettings'
@@ -295,10 +295,6 @@ const userId = () => localStorage.getItem('user_id') || ''
 
 const filteredItems = computed(() => items.value)
 const totalPage = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pageSize.value)))
-const paginatedItems = computed(() => {
-  const start = (page.value - 1) * pageSize.value
-  return filteredItems.value.slice(start, start + pageSize.value)
-})
 const visiblePageItems = computed(() => {
   const total = totalPage.value
   const current = page.value

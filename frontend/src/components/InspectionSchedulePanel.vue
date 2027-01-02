@@ -243,9 +243,15 @@
         </colgroup>
         <thead>
           <tr>
-            <th class="fixed-index" scope="col">序号</th>
-            <th class="fixed-region" scope="col">片区</th>
-            <th class="fixed-station" scope="col">加油站</th>
+            <th class="fixed-index" scope="col" :aria-sort="scheduleGrid.ariaSort('sequence')">
+              <MatrixSort :column="scheduleGrid.columns[0]" />
+            </th>
+            <th class="fixed-region" scope="col" :aria-sort="scheduleGrid.ariaSort('region')">
+              <MatrixSort :column="scheduleGrid.columns[1]" />
+            </th>
+            <th class="fixed-station" scope="col" :aria-sort="scheduleGrid.ariaSort('station_name')">
+              <MatrixSort :column="scheduleGrid.columns[2]" />
+            </th>
             <th
               v-for="column in board?.columns || []"
               :key="column.key"
@@ -748,6 +754,8 @@
 </template>
 
 <script setup>
+import MatrixSort from '@/components/MatrixSort.vue'
+import { useDataGrid } from '@/composables/useDataGrid'
 import axios from 'axios'
 import {
   computed,
@@ -847,11 +855,15 @@ let controller,
 const canEdit = computed(() =>
   Boolean(board.value?.can_edit && online.value && !error.value && !blocked.value),
 )
-const rows = computed(() => {
+const matchedRows = computed(() => {
   const matches = filterScheduleRows(board.value?.rows || [], region.value, keyword.value,
     state.value, cellColor.value, inspectorKeyword.value)
   return state.value === 'unlocked' && unassignedOnly.value ? matches.filter(hasUnassignedWorkOnly) : matches
 })
+const scheduleGrid = useDataGrid({
+  items: matchedRows, fields: [['sequence', '序号'], ['region', '片区'], ['station_name', '加油站']]
+})
+const rows = computed(() => scheduleGrid.rows)
 const regions = computed(() => [...new Set((board.value?.rows || []).map((row) => row.region))])
 const counts = computed(() => scheduleCounts(rows.value))
 const displayRows = computed(() => {

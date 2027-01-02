@@ -340,17 +340,16 @@
         </div>
 
         <div class="birthday-table-wrap">
-          <table class="birthday-table">
-            <thead>
-              <tr>
-                <th>姓名</th>
-                <th>生日月份</th>
-                <th>生日日期</th>
-                <th>匹配账号</th>
-                <th>最后更新</th>
-                <th>测试</th>
-              </tr>
-            </thead>
+          <DataTable class="birthday-table"
+            name="birthdays" :items="birthdayRows"
+            :fields="[
+              ['real_name', '姓名', 126],
+              ['birthday_month', '生日月份', 126],
+              ['birthday_day', '生日日期', 126],
+              ['matched_username', '匹配账号', 172],
+              ['updated_at', '最后更新', 180],
+              ['test', '测试', 132, false]
+            ]" v-slot="{ rows: gridRows }">
             <tbody>
               <tr v-if="birthdayDialog.loading">
                 <td colspan="6" class="empty-cell">正在加载生日信息...</td>
@@ -359,7 +358,7 @@
                 <td colspan="6" class="empty-cell">暂无生日信息。</td>
               </tr>
               <template v-else>
-                <tr v-for="row in birthdayRows" :key="row.id || row.real_name">
+                <tr v-for="row in gridRows" :key="row.id || row.real_name">
                   <td>
                     <div class="birthday-name-cell">
                       <strong>{{ row.real_name }}</strong>
@@ -392,7 +391,7 @@
                 </tr>
               </template>
             </tbody>
-          </table>
+          </DataTable>
         </div>
 
         <div v-if="birthdayDialog.error" class="form-error">{{ birthdayDialog.error }}</div>
@@ -594,6 +593,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { clearAuthSession } from '@/utils/authSession'

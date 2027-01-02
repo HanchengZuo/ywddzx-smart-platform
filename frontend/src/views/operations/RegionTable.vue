@@ -1,19 +1,18 @@
 <template>
   <div v-if="rows.length" class="region-table">
-    <table>
-      <thead>
-        <tr>
-          <th>片区 / 单位</th>
-          <th>登记问题</th>
-          <th>有问题站点</th>
-          <th>在库问题</th>
-          <th>待审核</th>
-          <th>审核进度</th>
-          <th>明细</th>
-        </tr>
-      </thead>
+    <DataTable
+      name="region" :items="rows"
+      :fields="[
+        ['region', '片区 / 单位', 142],
+        ['registered', '登记问题', 105],
+        ['stations', '有问题站点', 122],
+        ['live', '在库问题', 105],
+        ['pending_audit', '待审核', 95],
+        ['rate', '审核进度', 124, row => row.reviewed / (row.registered || 1)],
+        ['details', '明细', 80, false]
+      ]" v-slot="{ rows: gridRows }">
       <tbody>
-        <tr v-for="row in rows" :key="row.region">
+        <tr v-for="row in gridRows" :key="row.region">
           <td>{{ row.region }}</td>
           <td>{{ row.registered }}</td>
           <td>{{ row.stations }}</td>
@@ -36,11 +35,12 @@
           </td>
         </tr>
       </tbody>
-    </table>
+    </DataTable>
   </div>
   <p v-else class="empty">当前范围暂无片区数据</p>
 </template>
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 defineProps({ rows: { type: Array, default: () => [] } })
 defineEmits(['open'])
 </script>

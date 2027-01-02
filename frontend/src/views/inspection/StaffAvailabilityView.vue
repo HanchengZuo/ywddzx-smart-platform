@@ -93,7 +93,9 @@
           </colgroup>
           <thead>
             <tr>
-              <th scope="col">{{ compact ? '姓名' : '姓名 / 日期' }}</th>
+              <th scope="col" :aria-sort="peopleGrid.ariaSort('display_name')">
+                <MatrixSort :column="peopleGrid.columns[0]">{{ compact ? '姓名' : '姓名 / 日期' }}</MatrixSort>
+              </th>
               <th v-if="!compact" scope="col">角色</th>
               <th
                 v-for="day in board.days"
@@ -316,6 +318,8 @@
 </template>
 
 <script setup>
+import MatrixSort from '@/components/MatrixSort.vue'
+import { useDataGrid } from '@/composables/useDataGrid'
 import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
@@ -384,10 +388,13 @@ const duplicates = computed(() => {
   const names = (board.value?.people || []).map(p => p.display_name)
   return new Set(names.filter((name, i) => names.indexOf(name) !== i))
 })
+const peopleGrid = useDataGrid({
+  items: () => board.value?.people, fields: [['display_name', '姓名']]
+})
 const staffGroups = computed(() =>
   [['supervisor_manager', '督导组管理人员'], ['supervisor', '督导组组员']].map(([role, label]) => ({
     label,
-    people: (board.value?.people || []).filter((p) => p.role === role),
+    people: peopleGrid.rows.filter((p) => p.role === role),
   })),
 )
 const historyOptions = [

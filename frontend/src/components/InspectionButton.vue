@@ -12,6 +12,7 @@ const paths = {
   reset: 'M4 4v6h6M4 10a8 8 0 1 1 1 7',
   refresh: 'M3 5v5h5M21 19v-5h-5M3 10a9 9 0 0 1 16-4M21 14a9 9 0 0 1-16 4',
   export: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  layout: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 4h4v4H7zM13 10h4v4h-4zM9 16h4v4H9z',
   columns: 'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM9 4v16M15 4v16',
   fullscreen: 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
   restore: 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6',
@@ -68,7 +69,7 @@ svg {
   --edge: #1d57c8; --face: #235fda; --ink: white; --hover: #194cb5;
   box-shadow: 0 3px 8px #1d4ed81c, inset 0 1px #ffffff24;
 }
-.action-export { --edge: #9dd9cf; --face: #edf9f6; --ink: #076b60; --hover: #d8f3eb; }
+.action-layout, .action-export { --edge: #9dd9cf; --face: #edf9f6; --ink: #076b60; --hover: #d8f3eb; }
 .action-columns, .action-edit, .action-view, .action-history, .action-filter {
   --edge: #bed4f6; --face: #f0f6ff; --ink: #2258b6; --hover: #dfecff;
 }

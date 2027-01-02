@@ -726,6 +726,7 @@ from root_authenticator import authenticate as authenticate_root_totp, eligible 
 from issue_flow_presentation import present_flow_rows, flow_event_presentation
 import issue_progress
 import issue_timing
+import table_order
 from quality_deadlines import register_quality_deadlines
 import non_oil_review
 
@@ -27041,11 +27042,12 @@ def get_my_issues():
             cur.execute(f'SELECT COUNT(*) AS total {PENDING_REVIEW_JOINS} {where_clause}', params)
             total = int((cur.fetchone() or {}).get('total') or 0)
             page = min(page, max(1, (total + page_size - 1) // page_size))
+            order = table_order.ordering(source, table_order.ISSUES, hide_inspector=hide_inspector)
             cur.execute(
                 f"""
                 WITH page_ids AS MATERIALIZED (
                     SELECT i.id {PENDING_REVIEW_JOINS} {where_clause}
-                    ORDER BY i.id DESC LIMIT %s OFFSET %s
+                    ORDER BY {order} LIMIT %s OFFSET %s
                 )
                 SELECT
                     i.id,
@@ -27096,7 +27098,7 @@ def get_my_issues():
                 JOIN stations s ON i.station_id = s.id
                 JOIN inspection_tables t ON i.inspection_table_id = t.id
                 LEFT JOIN inspection_issue_flow_history handoff ON handoff.id = i.quality_review_handoff_id
-                ORDER BY i.id DESC;
+                ORDER BY {order};
                 """, [*params, page_size, (page - 1) * page_size]
             )
             rows = cur.fetchall()
@@ -27827,11 +27829,12 @@ def get_issues():
                 JOIN users issue_inspector ON COALESCE(i.inspector_id, ins.inspector_id) = issue_inspector.id
                 LEFT JOIN users audit_user ON audit_user.id = i.audited_by
                 {where_clause}
-                ORDER BY i.id DESC
+                ORDER BY {list_order}
                 {pagination_clause};
                 """
             ).format(
                 where_clause=sql.SQL(where_clause),
+                list_order=sql.SQL(table_order.ordering(source, table_order.ISSUES, hide_inspector=hide_inspector_contact)),
                 pagination_clause=pagination_clause,
             ),
             query_params,
@@ -32561,7 +32564,7 @@ def get_management_auto_audit():
                 TO_CHAR(log.triggered_at, 'YYYY-MM-DD HH24:MI') AS triggered_at
             FROM inspection_auto_audit_logs log
             {history_where_sql}
-            ORDER BY log.triggered_at DESC, log.id DESC
+            ORDER BY {table_order.ordering(request.args, table_order.HISTORY, 'log.triggered_at DESC, log.id DESC')}
             LIMIT %s OFFSET %s;
             """,
             [*history_params, page_size, offset],
@@ -33819,7 +33822,7 @@ def get_inspections():
         effective_page = min(page, total_pages)
         offset = (effective_page - 1) * page_size
 
-        page_cte = monthly_record_page_cte(where_clause) if group_by_month else f"""
+        page_cte = monthly_record_page_cte(where_clause, request.args) if group_by_month else f"""
             filtered_ids AS (
                 SELECT ins.id
                 FROM inspections ins
@@ -33932,7 +33935,7 @@ def get_inspections():
             LEFT JOIN users completed_user ON completed_user.id = ins.inspector_completed_by
             LEFT JOIN issue_stats ON issue_stats.inspection_id = ins.id
             LEFT JOIN participant_stats ON participant_stats.inspection_id = ins.id
-            ORDER BY ins.inspection_date DESC, ins.id DESC;
+            ORDER BY {'fid.group_order, ' if group_by_month else ''}ins.inspection_date DESC, ins.id DESC;
             """,
             [*params, page_size, offset, user["id"]],
         )

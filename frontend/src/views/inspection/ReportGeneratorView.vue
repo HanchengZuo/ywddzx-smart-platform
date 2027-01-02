@@ -803,21 +803,20 @@
           <p class="finance-scope-text">{{ report.scope_text }}</p>
 
           <div class="report-table-wrap finance-overview-table">
-            <table class="report-table">
-              <thead>
-                <tr>
-                  <th>二级单位</th>
-                  <th>单位类型</th>
-                  <th>检查站点</th>
-                  <th>发现问题</th>
-                  <th>各站问题数量</th>
-                </tr>
-              </thead>
+            <DataTable class="report-table"
+              name="finance-units" :items="financeUnitRows"
+              :fields="[
+                ['unit_name', '二级单位', 180],
+                ['unit_type_label', '单位类型', 125],
+                ['station_count', '检查站点', 120],
+                ['issue_count', '发现问题', 120],
+                ['breakdown', '各站问题数量', 350, false]
+              ]" v-slot="{ rows: gridRows }">
               <tbody>
                 <tr v-if="!financeUnitRows.length">
                   <td colspan="5" class="empty-cell">当前月份暂无财务检查审核通过问题。</td>
                 </tr>
-                <tr v-for="unit in financeUnitRows" :key="`finance-unit-${unit.unit_type}-${unit.unit_name}`">
+                <tr v-for="unit in gridRows" :key="`finance-unit-${unit.unit_type}-${unit.unit_name}`">
                   <td><strong>{{ unit.unit_name }}</strong></td>
                   <td>
                     <span :class="['unit-type-pill', unit.unit_type]">{{ unit.unit_type_label }}</span>
@@ -834,7 +833,7 @@
                   </td>
                 </tr>
               </tbody>
-            </table>
+            </DataTable>
           </div>
 
           <section class="finance-chart-section">
@@ -919,19 +918,18 @@
                 <strong>{{ station.issue_count }}项问题</strong>
               </div>
               <div class="report-table-wrap">
-                <table class="report-table finance-issue-table">
-                  <thead>
-                    <tr>
-                      <th>检查时间</th>
-                      <th>项目</th>
-                      <th>关键环节</th>
-                      <th>管理规范</th>
-                      <th>问题描述</th>
-                      <th>问题照片</th>
-                    </tr>
-                  </thead>
+                <DataTable class="report-table finance-issue-table"
+                  name="finance-issues" :items="station.issues"
+                  :fields="[
+                    ['report_date', '检查时间', 152],
+                    ['project', '项目', 140],
+                    ['key_link', '关键环节', 180],
+                    ['management_standard', '管理规范', 221],
+                    ['description', '问题描述', 268],
+                    ['photo', '问题照片', 128, false]
+                  ]" v-slot="{ rows: gridRows }">
                   <tbody>
-                    <tr v-for="issue in station.issues" :key="`finance-station-issue-${issue.issue_id}`">
+                    <tr v-for="issue in gridRows" :key="`finance-station-issue-${issue.issue_id}`">
                       <td>{{ issue.report_date || '-' }}</td>
                       <td>{{ issue.project || '-' }}</td>
                       <td>{{ issue.key_link || '-' }}</td>
@@ -950,7 +948,7 @@
                       </td>
                     </tr>
                   </tbody>
-                </table>
+                </DataTable>
               </div>
             </section>
             <div v-if="!financeStationReports.length" class="safety-chart-empty">当前月份暂无可通报的站点问题。</div>
@@ -1794,6 +1792,7 @@
 </template>
 
 <script setup>
+import DataTable from '@/components/DataTable.vue'
 import { standardNumber } from '../../utils/standardNumber.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'

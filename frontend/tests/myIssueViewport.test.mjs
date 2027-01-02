@@ -107,7 +107,7 @@ test('post-review refresh retains list height throughout network wait and on err
       const issues = { value: [{ id: 2 }] }, loading = { value: false }, listError = { value: '' }
       const page = { value: 2 }
       const context = {
-        localStorage: { getItem: () => '17' }, listSequence: 0, listController: null, AbortController,
+        grid: { query: {} }, localStorage: { getItem: () => '17' }, listSequence: 0, listController: null, AbortController,
         isReviewQueue: { value: true }, isMobileReview: { value: true }, issues, loading, listError,
         page, pageSize: { value: 5 }, appliedFilters: { value: { keyword: '' } }, notificationIssueId: { value: '' },
         serverTotal: { value: 2 }, acceptingPage: false,
